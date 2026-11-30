@@ -2985,9 +2985,6 @@ host_form.title_edit:
 host_form.page_connection:
   en: Connection
   zh-CN: 连接
-host_form.page_auth:
-  en: Authentication
-  zh-CN: 认证
 host_form.page_advanced:
   en: Advanced
   zh-CN: 高级
@@ -3031,8 +3028,8 @@ host_form.group_basic:
   en: Basic info
   zh-CN: 基本信息
 host_form.group_auth:
-  en: Login & method
-  zh-CN: 登录与认证方式
+  en: Authentication
+  zh-CN: 认证
 host_form.group_jump:
   en: Jump host
   zh-CN: 跳板机

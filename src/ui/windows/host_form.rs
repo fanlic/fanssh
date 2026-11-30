@@ -1,4 +1,5 @@
-//! 新建/编辑主机窗口：把主机项按「连接 / 认证 / 高级 / 标签」分类铺在一扇独立窗口里，
+//! 新建/编辑主机窗口：把主机项按「连接 / 高级 / 标签」分类铺在一扇独立窗口里，
+//! 认证那一段就在「连接」页基本信息下方（同页滚动，不单独成页，所有协议同此规矩）；
 //! 协议专属配置（VNC / RDP / 串口）按当下连接类型单独成一级类目，插在「高级」与「标签」之间。
 //!
 //! 为什么不是对话框：字段越来越多（代理那一段就是后来才加的），再往一个盖在主窗口
@@ -2457,7 +2458,7 @@ impl HostForm {
     /// S3 那一段：服务商预设与寻址风格两个下拉，加 Bucket / Region 两个
     /// 输入框，只在连接类型是 S3 时画（画不画由宿主 `s3_page` 挂不挂整页
     /// 决定）。端点地址在连接页的「Endpoint」那一格，Access Key / Secret
-    /// Key 在认证页。
+    /// Key 在连接页的认证段。
     /// FTP 那一段：加密方式一个下拉，下面一行说明。只在连接类型是 FTP 时画
     /// （画不画由宿主 `ftp_page` 挂不挂整页决定）。
     fn render_ftp_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2563,7 +2564,7 @@ impl HostForm {
 
     /// WebDAV 那一页：认证方式、根目录，以及"跳过证书校验"那个开关。
     ///
-    /// 端点在「连接」页那一格（它就是这个主机的"地址"），账号密码在「认证」页；
+    /// 端点在「连接」页那一格（它就是这个主机的"地址"），账号密码在连接页的认证段；
     /// 这里只放 WebDAV 独有的三样。根目录是"从端点的哪个位置开始算面板的根"，
     /// 留空就落在端点上（端点的路径部分仍然算数，见 [`crate::webdav::client`]）。
     fn render_webdav_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2654,7 +2655,7 @@ impl HostForm {
     }
 
     /// RDP 那一段：五档下拉，只在连接类型是 RDP 时画
-    /// （画不画由宿主 `rdp_page` 挂不挂整页决定）。域那一格在认证页，
+    /// （画不画由宿主 `rdp_page` 挂不挂整页决定）。域那一格在连接页的认证段，
     /// 因为它属于身份，不属于画质。
     fn render_rdp_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
@@ -3060,7 +3061,7 @@ struct ActiveHostFormWindow(WindowHandle<Root>);
 impl Global for ActiveHostFormWindow {}
 
 /// 主机表单窗口外壳：开一扇独立的原生窗，用 Settings 组件把 [`HostForm`] 的字段
-/// 按「连接 / 认证 / 高级 / 标签」分页摆出来（协议专属配置按连接类型单独成页），
+/// 按「连接 / 高级 / 标签」分页摆出来（认证并入「连接」页，协议专属配置按连接类型单独成页），
 /// 底部挂「取消 / 创建（保存）」。
 ///
 /// 自己管单例与开窗选项，业务字段一律在 [`HostForm`] 里，这一屏只搭版式与提交收尾。
@@ -3229,8 +3230,7 @@ impl HostFormWindow {
                 page_ix: 0,
                 group_ix: None,
             })
-            .page(self.connection_page(kind))
-            .page(self.auth_page(kind));
+            .page(self.connection_page(kind));
         // 串口没有跳板机与代理那两组（那是网络协议的概念），但「高级」页
         // 还是要挂 —— 终端主题那一格在里面，串口也是终端。EasyTier 整页
         // 不挂：它自己就是去连别的节点的那一层，不经跳板机也不经上游代理，
@@ -3273,32 +3273,29 @@ impl HostFormWindow {
             }
             _ => group,
         };
-        SettingPage::new(t!("host_form.page_connection"))
-            .icon(AppIcon::Server)
-            .default_open(true)
-            .resettable(false)
-            .group(group.item(self.row(|this, cx| this.render_platform(cx).into_any_element())))
-    }
+        let basic = group.item(self.row(|this, cx| this.render_platform(cx).into_any_element()));
 
-    fn auth_page(&self, kind: HostKind) -> SettingPage {
-        let group = SettingGroup::new().title(t!("host_form.group_auth"));
+        // 认证紧跟基本信息，同一页往下滚就是 —— 地址与账号是填一台主机时
+        // 来回对照的两段，单独成页只添切换。所有协议同此规矩；
         // 组网主机的"认证"就是一把网络密钥：没有账号、也没有密钥/Agent 那几档。
-        let group = match kind {
+        let auth = SettingGroup::new().title(t!("host_form.group_auth"));
+        let auth = match kind {
             HostKind::EasyTier => {
-                group.item(self.row(|this, cx| this.render_network_secret(cx).into_any_element()))
+                auth.item(self.row(|this, cx| this.render_network_secret(cx).into_any_element()))
             }
-            _ => group
+            _ => auth
                 .item(self.row(|this, cx| this.render_auth_row(cx).into_any_element()))
                 .item(self.row(|this, cx| {
                     this.render_auth_detail(cx)
                         .unwrap_or_else(|| div().into_any_element())
                 })),
         };
-        SettingPage::new(t!("host_form.page_auth"))
-            .icon(AppIcon::KeyRound)
+        SettingPage::new(t!("host_form.page_connection"))
+            .icon(AppIcon::Server)
             .default_open(true)
             .resettable(false)
-            .group(group)
+            .group(basic)
+            .group(auth)
     }
 
     fn advanced_page(&self, kind: HostKind) -> SettingPage {
