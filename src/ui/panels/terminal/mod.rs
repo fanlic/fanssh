@@ -125,6 +125,13 @@ pub enum SessionEvent {
     /// 用户扳的那一下就等于没扳（窗格照着手上那份 [`Host`] 决定连上之后
     /// 装不装，见 [`TerminalPane`] 的 `adopt`）。
     HostChanged,
+    /// 用户要"复制会话"：照着同一条主机记录再开一扇标签页、重新拨一条连接。
+    ///
+    /// 标签页自己不造那一扇：开主机要经
+    /// [`HostExplorerView`](crate::ui::views::HostExplorerView)，主机列表才
+    /// 记得住这条新会话（卡片上那颗会话点、关掉之后的清理都靠那份名册）。
+    /// 所以这里只报一声，由视图照 [`TerminalPanel::host`] 去开。
+    Duplicate,
 }
 
 /// 标签页上那个颜色点的直径。
@@ -198,6 +205,18 @@ impl Source {
     /// 后两档也是照着主机拨号，重连就是把它们再拨一次；它们没有 SSH 那组
     /// 附属通道，重连里清监控 / 转发 / SFTP 的那几下对它们是空操作。
     fn can_reconnect(&self) -> bool {
+        match self {
+            Self::Ssh => true,
+            Self::Local | Self::Wsl(_) => false,
+            #[cfg(test)]
+            Self::Detached => true,
+        }
+    }
+
+    /// 这条会话能不能"复制"：照着同一条主机记录再开一扇标签页、重新拨
+    /// 一条连接。和 [`Self::can_reconnect`] 同一档 —— SSH / Telnet / 串口
+    /// 都有主机记录可照；本机 shell 与 WSL 没有，复制出来的那扇不知道去连谁。
+    fn can_duplicate(&self) -> bool {
         match self {
             Self::Ssh => true,
             Self::Local | Self::Wsl(_) => false,
@@ -780,6 +799,21 @@ impl TerminalPanel {
         cx.subscribe_in(&pane, window, Self::on_pane_event).detach();
         self.panes.push(pane);
         self.active = self.panes.len() - 1;
+    }
+
+    /// 这条会话照着哪条主机记录开的。库里的记录被删了、或者本机 Shell 那一档
+    /// 摆样子的 [`Host`] 也照原样交出来 —— 调用方自己决定信不信它。
+    pub fn host(&self) -> &Host {
+        &self.host
+    }
+
+    /// 请求"复制会话"：照着这条会话再开一扇标签页、重新拨一条连接。
+    ///
+    /// 新标签页不在这里造 —— 开主机要经
+    /// [`HostExplorerView`](crate::ui::views::HostExplorerView)，主机列表才记得住
+    /// 这条新会话（见 [`SessionEvent::Duplicate`]）。这里只把话报上去。
+    fn request_duplicate(&mut self, cx: &mut Context<Self>) {
+        cx.emit(SessionEvent::Duplicate);
     }
 
     /// 重拨这条会话（见 [`Source::can_reconnect`]）。保留分屏档位与右栏 /
@@ -2146,6 +2180,7 @@ impl Render for TerminalPanel {
         let split = self.split;
         let over_ssh = self.source.over_ssh();
         let can_reconnect = self.source.can_reconnect();
+        let can_duplicate = self.source.can_duplicate();
         let has_monitor = self.source.has_monitor();
         let has_file_panel = self.source.has_file_panel();
         let has_history = self.history.is_some();
@@ -2215,6 +2250,14 @@ impl Render for TerminalPanel {
                         .on_sftp(cx.listener(|this, _, window, cx| {
                             this.toggle_sftp(window, cx);
                         }))
+                })
+                // 复制会话：照着同一条主机记录再开一扇标签页（见
+                // [`Source::can_duplicate`]）。摆在重连左边 —— 重连是把
+                // 这一扇的旧连接换掉，复制是另起一扇，先复制、后重拨。
+                .when(can_duplicate, |bar| {
+                    bar.on_duplicate(
+                        cx.listener(|this, _, _, cx| this.request_duplicate(cx)),
+                    )
                 })
                 // 重连对需要拨号的会话接（见 [`Source::can_reconnect`]）：
                 // SSH 连同 Telnet / 串口；本机 shell 与 WSL 没有远端可重拨。

@@ -638,6 +638,9 @@ impl TerminalPane {
                 t!("terminal.banner_telnet_hint"),
             );
             em.write_output(msg.as_bytes(), cx);
+            // 占位终端到此为止：接上来的是下面的本机 shell（真 PTY），
+            // 或者什么都没接上 —— 两种都不该再算它"连着"。
+            em.mark_exited(cx);
         });
         match Emulator::spawn(None, cx) {
             Ok(local) => {
@@ -735,6 +738,8 @@ impl TerminalPane {
                 t!("terminal.banner_serial_hint"),
             );
             em.write_output(msg.as_bytes(), cx);
+            // 串口打不开就没有字节源了：同 [`Self::show_ssh_failure`]。
+            em.mark_exited(cx);
         });
         // 占位终端已经挂在 `self.emulator` 上（[`Self::show_placeholder`]
         // 挂的），屏幕上就是"正在打开"加下面这两行错误。
@@ -763,6 +768,9 @@ impl TerminalPane {
                 t!("terminal.banner_ssh_hint"),
             );
             em.write_output(msg.as_bytes(), cx);
+            // 这一趟拨号落空了：占位终端不会再有字节源，记成到头 ——
+            // 标签页那颗点落灰、状态栏说"已断开"。
+            em.mark_exited(cx);
         });
         // 拨号收场了没连上：宿主好把"重连在途"的转圈收掉（首次拨号也走这里，
         // 那时本来就没在转，报了是无害的）。
@@ -785,6 +793,8 @@ impl TerminalPane {
         };
         placeholder.update(cx, |em, cx| {
             em.write_output(format!("\r\n\x1b[33m{banner}\x1b[0m\r\n").as_bytes(), cx);
+            // 用户拒了信任，不会有连接接上来：同 [`Self::show_ssh_failure`]。
+            em.mark_exited(cx);
         });
         // 同 [`Self::show_ssh_failure`]：这趟拨号到此收场，没连上。
         cx.emit(TerminalPaneEvent::DialFinished);
@@ -819,6 +829,8 @@ impl TerminalPane {
                             t!("terminal.banner_max_sessions"),
                         );
                         em.write_output(msg.as_bytes(), cx);
+                        // 第二个 shell 没开出来：这半屏没有字节源，记成到头。
+                        em.mark_exited(cx);
                     });
                     cx.notify();
                 }
@@ -960,6 +972,11 @@ impl TerminalPane {
             },
         )
         .detach();
+        // 换了一条终端，"这条会话还活着吗"可能跟着翻了面：占位换成了真的、
+        // 本机 shell 顶替了拨失败的 Telnet……标签页上那颗点、上下两条 chrome
+        // 与主机列表问的都是这一件事，报一声让它们重新问一遍。
+        cx.emit(TerminalPaneEvent::Changed);
+        cx.notify();
     }
 
     /// 这个窗格手边的终端（ZMODEM 的确认框要拿着它去读提议）。
@@ -1086,11 +1103,15 @@ impl TerminalPane {
         }
     }
 
-    /// 连接还在不在：子进程没退就算活着。
+    /// 连接还在不在：终端背后那条字节源还活着。
+    ///
+    /// 问的是 [`Emulator::live`] 而不是"终端还在不在"：拨号时摆在屏幕上的
+    /// 占位终端也是"在"的，但它背后什么都没有 —— 拿它当连着，标签页上那颗
+    /// 连接点从立项到拨号失败就一直是红的。
     pub fn connected(&self, cx: &App) -> bool {
         self.emulator
             .as_ref()
-            .is_some_and(|emulator| !emulator.read(cx).exited())
+            .is_some_and(|emulator| emulator.read(cx).live())
     }
 
     /// 焦点在这个窗格里（含它自己的搜索框）。

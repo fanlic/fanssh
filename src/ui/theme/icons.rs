@@ -26,6 +26,11 @@ pub enum AppIcon {
     /// 组件库默认图标集没带这一枚（`Cable` 只在全量目录里，默认不内嵌，
     /// 取不到字节），所以自带一份。
     Cable,
+    /// 两份叠着的方框加一个加号：复制会话 —— 照同一台主机再开一份。
+    /// 和组件库默认集里的 `Copy` 分开：那一枚说的是复制文本，信息栏右端
+    /// 的"复制全部输出"已经在用；这一枚说的是再开一条同样的会话。
+    /// 默认图标集没带 `CopyPlus`（只在全量目录里），所以自带一份。
+    CopyPlus,
     /// Docker 鲸鱼标：Docker 容器管理（右活动栏那一枚、详情标签页）。
     /// 用仓库自带的 `assets/icons/docker.svg`（填充式商标），不用组件库的集装箱。
     Docker,
@@ -111,6 +116,7 @@ impl IconNamed for AppIcon {
             Self::Bookmark => "icons/bookmark.svg",
             Self::Brain => "icons/brain.svg",
             Self::Cable => "icons/cable.svg",
+            Self::CopyPlus => "icons/copy-plus.svg",
             Self::Docker => "icons/docker.svg",
             Self::Pause => "icons/pause.svg",
             Self::ArrowDown => "icons/arrow-down.svg",

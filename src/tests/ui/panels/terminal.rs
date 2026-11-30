@@ -1,7 +1,7 @@
     use super::*;
 
     use crate::service::HostService;
-    use crate::ui::bars::{RECONNECT_PROBE, SCHEME_PROBE};
+    use crate::ui::bars::{DUPLICATE_PROBE, RECONNECT_PROBE, SCHEME_PROBE};
 
     /// 把这一栏完整画一遍：layout → prepaint → paint 全走完。
     ///
@@ -111,6 +111,32 @@
             bounds.size.width > px(0.) && bounds.size.height > px(0.),
             "重连按钮被压没了（{:?}）",
             bounds.size
+        );
+    }
+
+    /// 复制会话要挨着重连、摆在它左边：想再开一份时眼睛不必离开这排按钮。
+    #[gpui_kit::test]
+    fn the_bar_draws_a_duplicate_button_left_of_reconnect(cx: &mut gpui_kit::TestAppContext) {
+        let (_panel, cx) = draw_panel(cx);
+        // 再画一帧：理由同 [`the_panel_draws_all_the_way_through`]。
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let duplicate = cx
+            .debug_bounds(DUPLICATE_PROBE)
+            .expect("SSH 会话的信息栏上该有复制会话按钮");
+        let reconnect = cx
+            .debug_bounds(RECONNECT_PROBE)
+            .expect("SSH 会话的信息栏上该有重连按钮");
+        assert!(
+            duplicate.size.width > px(0.) && duplicate.size.height > px(0.),
+            "复制会话按钮被压没了（{:?}）",
+            duplicate.size
+        );
+        assert!(
+            duplicate.origin.x + duplicate.size.width <= reconnect.origin.x,
+            "复制会话该摆在重连左边（{:?} vs {:?}）",
+            duplicate,
+            reconnect
         );
     }
 
@@ -436,12 +462,13 @@
             })
         });
 
-        // 这个壳里的窗格算"连着"（见 [`PaneOrigin::Detached`]：它有一个不连
-        // 任何东西、也没退出的终端），所以先把记录拨回"没连上"再同步一次,
-        // 那就是一次翻面。
+        // 这个壳里的窗格是**占位终端**（见 [`PaneOrigin::Detached`]），背后
+        // 没有字节源，所以它不算活着（`Emulator::live`）。把记录拨成"连着"
+        // 再同步一次，那就是一次翻面 —— 标签页上那颗点、主机卡片上的会话点
+        // 认的都是这一个数。
         cx.update(|_, cx| {
             panel.update(cx, |panel, cx| {
-                panel.alive = false;
+                panel.alive = true;
                 panel.sync_liveness(cx);
             })
         });

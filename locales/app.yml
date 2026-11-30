@@ -198,6 +198,12 @@ session_info.reconnect:
 session_info.reconnect_tooltip:
   en: Close the current SSH connection and reconnect, restarting every terminal pane and its attached channels.
   zh-CN: 断开当前 SSH 连接并重新连接，所有终端窗格及其附属通道都会重新建立。
+session_info.duplicate:
+  en: Duplicate Session
+  zh-CN: 复制会话
+session_info.duplicate_tooltip:
+  en: Open another tab for the same host and dial a new connection.
+  zh-CN: 照同一台主机再开一个标签页，并重新拨一条连接。
 session_info.docker:
   en: Docker
   zh-CN: Docker

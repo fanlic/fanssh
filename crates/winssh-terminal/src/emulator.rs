@@ -769,6 +769,9 @@ impl Emulator {
     }
 
     /// 仅用于测试或无需通道的占位终端，不持有任何传输层。
+    ///
+    /// 它**不是**一条活着的终端（见 [`Self::live`]）：拨号时摆在屏幕上的
+    /// "正在连接"用它，拨失败了留下的也是它。
     pub fn new_empty(cx: &mut App) -> Entity<Self> {
         let bounds = TerminalBounds::default();
         let (events_tx, events_rx) = mpsc::unbounded();
@@ -817,6 +820,31 @@ impl Emulator {
 
     pub fn exited(&self) -> bool {
         self.exited
+    }
+
+    /// 这条终端背后还有一条活着的字节源吗：至少得有一条真的传输
+    /// （PTY / SSH / Telnet / 串口），而且它还没走到头。
+    ///
+    /// 占位终端（[`Self::new_empty`]）**不**算。它从建出来的那一刻就摆在那儿，
+    /// 拨号还没落地、拨失败了也不会走开 —— 拿它当"连着"，标签页上那颗连接点
+    /// 就永远是红的（SSH 会话断没断都看不出来）。
+    pub fn live(&self) -> bool {
+        !self.exited && !matches!(self.transport, Transport::None)
+    }
+
+    /// 把终端记成"到头了"，并报一声 [`EmulatorEvent::Exited`]。
+    ///
+    /// 本机 PTY 的收尾由事件循环报 `AlacEvent::Exit`（见 `Self::handle`）；
+    /// SSH / Telnet / 串口没有事件循环，输出泵**就是**那条流 —— 通道关了、
+    /// 设备断了，泵收尾时就地补这一声（见 `ssh_pump` / `remote_pump`）。
+    /// 占位终端拨号失败时也走这里：那一刻它才真的"到头"。
+    pub fn mark_exited(&mut self, cx: &mut Context<Self>) {
+        if self.exited {
+            return;
+        }
+        self.exited = true;
+        cx.emit(EmulatorEvent::Exited);
+        cx.notify();
     }
 
     pub fn bounds(&self) -> TerminalBounds {
@@ -1836,10 +1864,7 @@ impl Emulator {
                 cx.emit(EmulatorEvent::TitleChanged);
             }
             AlacEvent::Bell => cx.emit(EmulatorEvent::Bell),
-            AlacEvent::Exit | AlacEvent::ChildExit(_) => {
-                self.exited = true;
-                cx.emit(EmulatorEvent::Exited);
-            }
+            AlacEvent::Exit | AlacEvent::ChildExit(_) => self.mark_exited(cx),
             // 终端里的程序请求写回 stdin（比如 `\x1b[6n` 问光标位置），
             // 解析器已经把要回的内容算好了，照原样送回去。
             AlacEvent::PtyWrite(text) => self.send_bytes(text.into_bytes()),
@@ -2094,6 +2119,9 @@ async fn ssh_pump(
         }
         yield_now().await;
     }
+    // 流走到头了：对端关了这条通道，或者整条连接没了。SSH 没有 PTY 事件循环，
+    // 这一声只能由泵来补 —— 少了它，`exited` 永远不翻，标签页上那颗点就一直是红的。
+    let _ = this.update(cx, |this, cx| this.mark_exited(cx));
 }
 
 /// 远端输出泵：把 Telnet / 串口两种桥送来的字节喂回
@@ -2122,6 +2150,8 @@ async fn remote_pump(
         }
         yield_now().await;
     }
+    // 同 `ssh_pump`：Telnet / 串口也没有事件循环，流断了要在这里把终端记成到头。
+    let _ = this.update(cx, |this, cx| this.mark_exited(cx));
 }
 
 /// 只在下一次轮询时就绪的 future。

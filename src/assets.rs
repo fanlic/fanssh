@@ -80,6 +80,10 @@ const OWNED: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/cable.svg"),
     ),
     (
+        "icons/copy-plus.svg",
+        include_bytes!("../assets/icons/copy-plus.svg"),
+    ),
+    (
         "icons/docker.svg",
         include_bytes!("../assets/icons/docker.svg"),
     ),

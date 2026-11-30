@@ -60,6 +60,15 @@
         (root, pane_slot.expect("窗格刚建出来"), cx)
     }
 
+    /// 占位终端不算"连着"：拨号时摆在屏幕上的那层底、拨失败留下的错误页，
+    /// 背后都没有字节源。标签页上那颗连接点问的就是这个答案 —— 曾经它从
+    /// 拨号之前到断开之后一直答"连着"，点上那颗红就一直亮着。
+    #[gpui_kit::test]
+    fn a_placeholder_pane_reports_disconnected(cx: &mut gpui_kit::TestAppContext) {
+        let (_root, pane, cx) = detached_pane(cx);
+        assert!(!pane.read_with(cx, |pane, cx| pane.connected(cx)));
+    }
+
     /// 自动复制档在鼠标选择完成时复制最终选区。
     #[gpui_kit::test]
     fn selection_is_copied_on_mouse_up_in_paste_mode(cx: &mut gpui_kit::TestAppContext) {

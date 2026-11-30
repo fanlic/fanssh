@@ -59,6 +59,9 @@ pub(crate) const SCHEME_PROBE: &str = "session-info-scheme";
 /// 测试，理由同 [`SCHEME_PROBE`]。
 pub(crate) const RECONNECT_PROBE: &str = "session-info-reconnect";
 
+/// 复制会话按钮的测试探针名。理由同 [`RECONNECT_PROBE`]。
+pub(crate) const DUPLICATE_PROBE: &str = "session-info-duplicate";
+
 type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// 点了分屏那一组里的某一档。参数是**点中的那一档**，不是"下一档"
@@ -78,6 +81,7 @@ pub struct SessionInfoBar {
     on_history: Option<Handler>,
     on_sftp: Option<Handler>,
     on_monitor: Option<Handler>,
+    on_duplicate: Option<Handler>,
     on_reconnect: Option<Handler>,
     reconnecting: bool,
     on_scheme: Option<Handler>,
@@ -113,6 +117,7 @@ impl SessionInfoBar {
             on_history: None,
             on_sftp: None,
             on_monitor: None,
+            on_duplicate: None,
             on_reconnect: None,
             reconnecting: false,
             on_scheme: None,
@@ -221,6 +226,17 @@ impl SessionInfoBar {
     ) -> Self {
         self.monitor_active = active;
         self.on_monitor = Some(Box::new(handler));
+        self
+    }
+
+    /// 复制会话：照着同一条主机记录再开一扇标签页、重新拨一条连接。
+    /// 需要拨号的会话（SSH / Telnet / 串口）会接这个回调；本机 shell 与 WSL
+    /// 没有主机记录可照，不画它。
+    pub fn on_duplicate(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_duplicate = Some(Box::new(handler));
         self
     }
 
@@ -472,6 +488,31 @@ impl SessionInfoBar {
         Some(btn.into_any_element())
     }
 
+    /// 复制会话那一颗：两份叠着的方框加一个加号，摆在重连左边。
+    ///
+    /// 它和右端"复制全部输出"那颗不是一个动作：这一颗新开一份会话，
+    /// 那一颗搬走屏幕上的文本，所以图标用的是 `copy-plus`，不是 `Copy`。
+    fn render_duplicate(&mut self, cx: &App) -> Option<AnyElement> {
+        let handler = self.on_duplicate.take()?;
+        let label = t!("session_info.duplicate");
+        Some(
+            Button::new("session-info-duplicate")
+                .ghost()
+                .xsmall()
+                .icon(
+                    Icon::new(AppIcon::CopyPlus)
+                        .with_size(ICON_SIZE)
+                        .text_color(palette::idle(cx)),
+                )
+                .label(label.clone())
+                .tooltip(t!("session_info.duplicate_tooltip"))
+                .accessibility_id(label)
+                .debug_selector(|| DUPLICATE_PROBE.to_owned())
+                .on_click(handler)
+                .into_any_element(),
+        )
+    }
+
     /// 重连那一颗：刷新图标告诉用户"这条连接重拨一次"，而不是只刷新某个列表。
     fn render_reconnect(&mut self, cx: &App) -> Option<AnyElement> {
         let handler = self.on_reconnect.take()?;
@@ -539,6 +580,7 @@ impl RenderOnce for SessionInfoBar {
         let history = self.render_history(cx);
         let sftp = self.render_sftp(cx);
         let monitor = self.render_monitor(cx);
+        let duplicate = self.render_duplicate(cx);
         let reconnect = self.render_reconnect(cx);
         let scheme = self.render_scheme(cx);
 
@@ -616,6 +658,7 @@ impl RenderOnce for SessionInfoBar {
                     .children(history)
                     .children(sftp)
                     .children(monitor)
+                    .children(duplicate)
                     .children(reconnect)
                     .children(scheme)
                     .child(

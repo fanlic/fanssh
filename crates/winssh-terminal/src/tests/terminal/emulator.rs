@@ -743,3 +743,48 @@
         assert_eq!(last_lines("a  \n\n  \n", 5), "a", "行尾空白与末尾空行都剪掉");
         assert_eq!(last_lines("", 5), "");
     }
+
+    /// 占位终端只是屏幕上的一块底 —— 不是一条活着的会话。
+    ///
+    /// 这条守的是"标签页上那颗连接点永远是红的"那个 bug：占位终端从来没被
+    /// 记成到头，`connected` 拿"终端在不在"当"连着没有"，于是拨号之前、拨号
+    /// 失败之后都算连着。`live()` 只认真的传输层。
+    #[gpui_kit::test]
+    fn a_placeholder_is_not_live(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(gpui_kit::init);
+        let emulator = cx.update(Emulator::new_empty);
+        emulator.read_with(cx, |emulator, _| {
+            assert!(!emulator.live(), "没有字节源的占位终端不算活着");
+            assert!(!emulator.exited(), "它只是还没开始，不是已经结束");
+        });
+    }
+
+    /// 记成到头只报一声：拨号的几条失败路径都会调它，重复调不能把订阅方
+    /// 刷成好几遍。
+    #[gpui_kit::test]
+    fn marking_exited_reports_once(cx: &mut gpui_kit::TestAppContext) {
+        use std::{cell::Cell, rc::Rc};
+
+        cx.update(gpui_kit::init);
+        let emulator = cx.update(Emulator::new_empty);
+        let reports = Rc::new(Cell::new(0usize));
+        let seen = reports.clone();
+        let _subscription = cx.update(|cx| {
+            cx.subscribe(&emulator, move |_, event: &EmulatorEvent, _| {
+                if matches!(event, EmulatorEvent::Exited) {
+                    seen.set(seen.get() + 1);
+                }
+            })
+        });
+
+        emulator.update(cx, |emulator, cx| {
+            emulator.mark_exited(cx);
+            emulator.mark_exited(cx);
+        });
+
+        emulator.read_with(cx, |emulator, _| {
+            assert!(emulator.exited());
+            assert!(!emulator.live());
+        });
+        assert_eq!(reports.get(), 1, "到头只该报一声");
+    }

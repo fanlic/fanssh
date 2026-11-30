@@ -28,7 +28,7 @@ use gpui_kit::component::{
     VirtualListScrollHandle, WindowExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants as _},
     dialog::DialogButtonProps,
-    dock::{DockArea, DockPlacement, PanelId, panel_handle},
+    dock::{DockArea, DockPlacement, InsertTarget, PaneRef, PanelId, panel_handle},
     h_flex,
     input::{Input, InputEvent, InputState},
     kbd::Kbd,
@@ -534,6 +534,18 @@ impl HostExplorerView {
     /// 打开一台主机：在中心区新开一个终端标签页。
     /// 列表里双击是这条路，命令面板选中一台主机也是。
     pub fn open_host(&mut self, host: &Host, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = self.open_host_returns(host, window, cx);
+    }
+
+    /// [`Self::open_host`] 的本体，把新开的那一扇的 id 交回来。
+    ///
+    /// 只有"复制会话"要它：新标签页得摆到源标签页右边，光有 `()` 认不出是哪一扇。
+    fn open_host_returns(
+        &mut self,
+        host: &Host,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PanelId> {
         self.select_host(host, cx);
 
         // 主机的类型决定开哪一扇会话窗：SSH / Telnet / 串口都进终端面板
@@ -550,7 +562,7 @@ impl HostExplorerView {
                 .dock_area
                 .update(cx, |area, cx| area.select_panel(id, window, cx));
             self.rebuild_rows(cx);
-            return;
+            return Some(id);
         }
         // 代理选了"经组网"的主机：先把那张网加入（没开就开它的标签页），再开
         // 这台主机自己的会话 —— 后开的在前面，用户看到的是他点的那一台。会话
@@ -603,13 +615,90 @@ impl HostExplorerView {
                 panel_handle(panel)
             }
             // 上面已经由 [`Self::join_network`] 开过、返回了。
-            HostKind::EasyTier => return,
+            HostKind::EasyTier => return None,
         };
+        // 交给 Dock 之前先记下 id：`Arc<dyn PanelView>` 进去之后，
+        // "刚开的是哪一扇"就只剩这一个数了。
+        let id = panel.panel_id(cx);
         _ = self.dock_area.update(cx, |area, cx| {
             area.add_panel_view(panel, DockPlacement::Center, None, window, cx);
         });
 
         self.rebuild_rows(cx);
+        Some(id)
+    }
+
+    /// 复制会话：照着这条会话再开一扇 —— 同一条主机记录、重新拨一条连接。
+    ///
+    /// 走 [`Self::open_host`] 而不是自己造一个面板：名册要记上这一条（卡片上
+    /// 那颗会话点才数得到它），代理选了"经组网"的主机也要先把网拉起来。
+    /// 开出来的标签页摆在源标签页右边。
+    fn duplicate_session(
+        &mut self,
+        source: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(panel) = self
+            .sessions
+            .iter()
+            .find(|session| session.panel.entity_id() == source)
+        else {
+            return;
+        };
+        // 这一声只有终端标签页会报（见 [`SessionEvent::Duplicate`]），别的类型
+        // 进来是逻辑错误，当没听见。
+        let TrackedPanel::Terminal(panel) = &panel.panel else {
+            return;
+        };
+        let Some(panel) = panel.upgrade() else {
+            return;
+        };
+        // 库里那份是正本（开会话之后用户可能改过配置）；记录被删了才退回
+        // 面板手上那一份 —— 照旧能再拨一次，只是配置停在开会话那一刻。
+        let host = panel.read(cx).host().clone();
+        let host = self
+            .host(&host.id)
+            .map(|(_, host)| host.clone())
+            .unwrap_or(host);
+        let Some(duplicate) = self.open_host_returns(&host, window, cx) else {
+            return;
+        };
+        self.place_after(PanelId::from(source), duplicate, window, cx);
+    }
+
+    /// 把 `panel` 挪到 `source` 右边 —— "复制"出来的那一份就该挨着原件，
+    /// 而不是排到标签条末尾去。落地方式与 SFTP 编辑器那次"开在宿主旁边"
+    /// （`sftp_editor::open_after_host`）同一条：先让 Dock 把它收下（落在第一个
+    /// 标签组的末尾），再按源标签页的位置挪。
+    fn place_after(
+        &self,
+        source: PanelId,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(area) = self.dock_area.upgrade() else {
+            return;
+        };
+        area.update(cx, |area, cx| {
+            // 源标签页已经不在了（关掉了之类）就按 Dock 自己的落点来，不再挪。
+            let target = area.layout(DockPlacement::Center).and_then(|tree| {
+                let node = tree.find_panel_node(source)?;
+                let PaneRef::Tabs { panels, .. } = tree.find_node(node)?.kind() else {
+                    return None;
+                };
+                let ix = panels.iter().position(|held| *held == source)?;
+                Some(InsertTarget::Tabs {
+                    node,
+                    ix: Some(ix + 1),
+                    activate: true,
+                })
+            });
+            if let Some(target) = target {
+                area.move_panel(panel, target, window, cx);
+            }
+        });
     }
 
     /// 把本机接进一张网：那台组网主机已经开着一扇就交给它（退出了的重新加入、
@@ -718,6 +807,7 @@ impl HostExplorerView {
                 .sessions
                 .retain(|session| session.panel.entity_id() != closed),
             SessionEvent::HostChanged => self.reload(window, cx),
+            SessionEvent::Duplicate => self.duplicate_session(closed, window, cx),
             SessionEvent::LivenessChanged => {}
         }
         // 顺手清掉已经被回收的那几条：窗口整个关掉时没有谁来报 `Ended`。
