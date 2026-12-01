@@ -54,7 +54,7 @@ pub async fn generate_title(target: ModelTarget, excerpt: String) -> Result<Opti
     if clipped.is_empty() {
         return Ok(None);
     }
-    let model = crate::agent::completion_model(&target);
+    let model = crate::agent::completion_model(&target)?;
     match tokio::time::timeout(
         TITLE_TIMEOUT,
         generate_with_model(model, &target, &clipped),

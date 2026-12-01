@@ -12,9 +12,13 @@ winssh-ssh = { workspace = true }
 winssh-sftp = { workspace = true }
 # Agent 运行循环要经应用级 tokio runtime 跑。
 winssh-db = { workspace = true }
-# 供应商无关的模型/工具契约 + builder + 运行循环。
+# 供应商维度代理复用进程级全局代理缓存与 Clash 混合口钩子。
+winssh-proxy = { workspace = true }
+# 供应商无关的模型/工具契约 + builder + 运行循环 + reqwest 传输包装。
 rig-agent = { workspace = true }
 rig-core = { workspace = true }
+rig-reqwest = { workspace = true }
+reqwest = { workspace = true }
 # 工具那侧直接用 russh 的通道类型。
 russh = { workspace = true }
 serde = { workspace = true }

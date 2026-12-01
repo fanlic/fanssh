@@ -31,12 +31,12 @@ pub mod transfer;
 
 pub use agent::{
     AgentEvent, ApprovalRequest, CurrentSession, Proposal, RunInput, SessionTarget,
-    TerminalRequest, TransferUpdate, Turn, TurnOutput, run,
+    TerminalRequest, TransferUpdate, Turn, TurnOutput, run, test_provider,
 };
 pub use config::{
     AssistantConfig, ChatMessage, ChatRole, CommandStatus, Conversation, MessageBody,
-    ModelConfig, ModelTarget, PRESETS, Provider, ProviderPreset, ProviderProtocol,
-    matching_preset, preset,
+    ModelConfig, ModelTarget, PRESETS, Provider, ProviderPreset, ProviderProtocol, ProviderProxy,
+    ProviderProxyMode, ProviderProxyScheme, matching_preset, preset,
 };
 pub use thinking::{ThinkingEffort, ThinkingSwitch};
 pub use title::generate_title;

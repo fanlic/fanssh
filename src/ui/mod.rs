@@ -54,7 +54,8 @@ use panels::{
     ToggleHistory, ToggleMonitor, ToggleSftp,
 };
 use workspace::{
-    OpenSettingsWindow, OpenTrustedHosts, OpenVaultWindow, ToggleCommandPalette, ToggleSidebar,
+    OpenLlmConfigWindow, OpenSettingsWindow, OpenTrustedHosts, OpenVaultWindow,
+    ToggleCommandPalette, ToggleSidebar,
 };
 
 /// 主修饰键：macOS 用 Command，其余平台用 Ctrl。
@@ -114,6 +115,7 @@ fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new(CMD_COMMA, OpenSettingsWindow, None),
         KeyBinding::new("alt-3", OpenVaultWindow, None),
         KeyBinding::new("alt-4", OpenTrustedHosts, None),
+        KeyBinding::new("alt-5", OpenLlmConfigWindow, None),
         KeyBinding::new(CMD_W, ClosePanel, None),
         KeyBinding::new("shift-escape", ToggleZoom, None),
         // 主机面板内的搜索聚焦。⌘K 已经是全局命令面板的键位，不在面板里抢；

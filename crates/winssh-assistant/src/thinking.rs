@@ -104,6 +104,17 @@ impl ThinkingSwitch {
             _ => Self::ThinkingType,
         }
     }
+
+    pub fn index(&self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|candidate| candidate == self)
+            .unwrap_or_default()
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
 }
 
 /// 想要 `wanted`、模型只认 `supported` 时实际用哪一档。

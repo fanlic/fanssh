@@ -1,42 +1,32 @@
-//! 可嵌入的模型表单：模型名、能不能看图、认哪几档思考强度、最多输出多少 token。
+//! 模型编辑表单：模型 ID、图片输入支持、思考强度档位、最大输出 tokens。
 //!
-//! 设置页的服务商详情里点"编辑"后，这张表单在那一行下面展开
-//! （见 [`crate::ui::windows::SettingsWindow`]）。它自己不落库：存的时候把
-//! 这一条交给宿主（[`ModelSavedHandler`]），由宿主塞进那一家服务商、写回
-//! 配置；取消也交回宿主，由它把这一块收起来。
+//! 嵌入在 [`crate::ui::windows::LlmConfigWindow`] 右侧滑出的 [`gpui_kit::component::sheet::Sheet`]
+//! 抽屉里，不自己落库：保存时把校验通过的 [`ModelConfig`] 交给宿主（[`ModelSavedHandler`]），
+//! 由宿主写回所属服务商并持久化；取消交回宿主收起抽屉。
 //!
-//! 一个模型只有四样要填。连接信息（地址、密钥、协议）归它所属的服务商，
-//! 不在这张表上 —— 同一家下面的 A、B、C 三个模型共用那一份。
-//!
-//! 思考强度是六个勾（[`ThinkingEffort::ALL`]），原样写英文：同一个词在不同
-//! 模型上的支持参差不齐（`none` 有的关不掉、`xhigh` / `max` 只有新一代才认），
-//! 只能由用户照着服务商的文档勾。一个不勾就是"不发思考参数"，对话输入框上
-//! 也不摆强度键。
-//!
-//! 最大输出 tokens 是可选的一格，旁边三个快捷值（[`MAX_TOKENS_PRESETS`]），
-//! 也能自己填。空着时 Anthropic 协议按 [`DEFAULT_MAX_TOKENS`] 发（它的接口
-//! 必填），别的协议不发、用服务商自己的默认。
-//!
-//! 模型名在这一家里撞了就不收，当场说一声。
+//! 思考强度用一排 6 枚紧凑可切换药丸（[`ThinkingEffort::ALL`]），原样写英文
+//! 与各家接口参数值对齐，并提供「仅开/关 / 常用 4 档 / 清空」快捷预设。
+//! 最大输出 tokens 右侧附 `8k / 64k / 128k` 三颗一键值，提示文案随所属服务商协议
+//! 区分 Anthropic 的必填 8192 兜底与其它协议的留空省略。
 
 use std::rc::Rc;
 
 use gpui_kit::component::{
     ActiveTheme as _, Colorize as _, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
-    checkbox::Checkbox,
     h_flex,
     input::{Input, InputEvent, InputState},
     switch::Switch,
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window, div,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::assistant::{
-    ModelConfig, ThinkingEffort,
+    ModelConfig, ProviderProtocol, ThinkingEffort,
     config::{DEFAULT_MAX_TOKENS, new_id},
 };
 use crate::ui::theme::palette;
@@ -45,7 +35,7 @@ use rust_i18n::t;
 /// 存好的那一条交回宿主。
 pub type ModelSavedHandler = Rc<dyn Fn(ModelConfig, &mut Window, &mut App)>;
 
-/// 取消这一下交回宿主：宿主把展开的那一块收起来。
+/// 取消这一下交回宿主：宿主收起抽屉。
 pub type ModelCancelHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// 最大输出 tokens 的快捷值。64k / 128k 取的是 Claude 官方的上限原数
@@ -56,10 +46,24 @@ const MAX_TOKENS_PRESETS: [(&str, u64); 3] = [
     ("128k", 128_000),
 ];
 
-/// 模型表单的正文。宿主负责把它放进版式里（详情页那一行的下面）。
+/// 常用 4 档思考强度快捷组合。
+const COMMON_EFFORTS: &[ThinkingEffort] = &[
+    ThinkingEffort::None,
+    ThinkingEffort::Low,
+    ThinkingEffort::Medium,
+    ThinkingEffort::High,
+];
+
+/// 仅开/关两档混合思考快捷组合。
+const ON_OFF_EFFORTS: &[ThinkingEffort] = &[ThinkingEffort::None, ThinkingEffort::High];
+
+/// 模型表单主体。宿主可放在 [`gpui_kit::component::sheet::Sheet`] 里，并将底栏按钮
+/// 挂到 `Sheet::footer`（通过 [`Self::without_footer`] 隐藏内置底栏）。
 pub struct ModelForm {
     /// 编辑的是哪一条；新建时是现生成的 id。
     id: String,
+    /// 所属服务商的协议：用于区分 Anthropic 必填 `max_tokens` 的提示语。
+    protocol: ProviderProtocol,
     name: Entity<InputState>,
     vision: bool,
     efforts: Vec<ThinkingEffort>,
@@ -67,6 +71,8 @@ pub struct ModelForm {
     max_tokens: Entity<InputState>,
     /// 这一家里别的模型已经占了的名字，撞了不收。
     taken: Vec<String>,
+    /// 是否在表单底部自己画取消/保存行（嵌入 `Sheet` 时由 `Sheet::footer` 吸底绘制）。
+    show_footer: bool,
     on_saved: ModelSavedHandler,
     on_cancel: ModelCancelHandler,
 }
@@ -76,6 +82,7 @@ impl ModelForm {
     /// 里别的模型的名字。
     pub(crate) fn new(
         model: Option<ModelConfig>,
+        protocol: ProviderProtocol,
         taken: Vec<String>,
         on_saved: ModelSavedHandler,
         on_cancel: ModelCancelHandler,
@@ -97,9 +104,19 @@ impl ModelForm {
             }
         })
         .detach();
+        let max_tokens_placeholder: SharedString = match protocol {
+            ProviderProtocol::Anthropic => t!(
+                "model_form.max_tokens_placeholder_anthropic",
+                value => DEFAULT_MAX_TOKENS
+            )
+            .into(),
+            ProviderProtocol::OpenAi | ProviderProtocol::OpenAiResponses => {
+                t!("model_form.max_tokens_placeholder_other").into()
+            }
+        };
         let max_tokens = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(t!("model_form.max_tokens_placeholder", value => DEFAULT_MAX_TOKENS))
+                .placeholder(max_tokens_placeholder)
                 .default_value(
                     model
                         .max_tokens
@@ -120,14 +137,22 @@ impl ModelForm {
         .detach();
         Self {
             id: model.id,
+            protocol,
             name,
             vision: model.vision,
             efforts: model.efforts,
             max_tokens,
             taken,
+            show_footer: true,
             on_saved,
             on_cancel,
         }
+    }
+
+    /// 嵌入 `Sheet` 时隐藏内置底部按钮行，由 `Sheet::footer` 吸底承载。
+    pub(crate) fn without_footer(mut self) -> Self {
+        self.show_footer = false;
+        self
     }
 
     /// 展开时把焦点放进模型名那一格。
@@ -135,8 +160,7 @@ impl ModelForm {
         self.name.update(cx, |input, cx| input.focus(window, cx))
     }
 
-    /// 这一张表在编辑（或将要新建）的那个模型的 id。宿主按它认"展开的是哪
-    /// 一行"，删掉那个模型时也好把这一块一起收起来。
+    /// 这一张表在编辑（或将要新建）的那个模型的 id。
     pub(crate) fn model_id(&self) -> &str {
         &self.id
     }
@@ -161,16 +185,22 @@ impl ModelForm {
         cx.notify();
     }
 
-    fn toggle_effort(&mut self, effort: ThinkingEffort, on: bool, cx: &mut Context<Self>) {
-        self.efforts.retain(|known| *known != effort);
-        if on {
+    fn toggle_effort(&mut self, effort: ThinkingEffort, cx: &mut Context<Self>) {
+        if let Some(pos) = self.efforts.iter().position(|known| *known == effort) {
+            self.efforts.remove(pos);
+        } else {
             self.efforts.push(effort);
             self.efforts.sort();
         }
         cx.notify();
     }
 
-    /// 校验、交给宿主。收起那一块由宿主的 `on_saved` 自己做。
+    fn set_efforts(&mut self, efforts: &[ThinkingEffort], cx: &mut Context<Self>) {
+        self.efforts = efforts.to_vec();
+        cx.notify();
+    }
+
+    /// 校验并交给宿主。收起抽屉由宿主的 `on_saved` 自己做。
     pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.name.read(cx).value().trim().to_string();
         if name.is_empty() {
@@ -195,7 +225,7 @@ impl ModelForm {
         (self.on_saved)(model, window, cx);
     }
 
-    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.on_cancel)(window, cx);
     }
 }
@@ -204,7 +234,7 @@ impl Render for ModelForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let tone = palette::blue();
-        let variant = ButtonCustomVariant::new(cx)
+        let save_variant = ButtonCustomVariant::new(cx)
             .color(tone)
             .foreground(palette::on_accent())
             .hover(tone.lighten(0.08))
@@ -213,15 +243,16 @@ impl Render for ModelForm {
         v_flex()
             .w_full()
             .gap_4()
-            .p_3()
-            .rounded(cx.theme().radius)
-            .border_1()
-            .border_color(cx.theme().border)
+            .py_2()
             .child(
                 v_flex()
-                    .gap_1()
+                    .gap_1p5()
                     .child(field_label(t!("model_form.name").into(), cx))
-                    .child(Input::new(&self.name).font_family(cx.theme().mono_font_family.clone()).w_full())
+                    .child(
+                        Input::new(&self.name)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .w_full(),
+                    )
                     .child(
                         div()
                             .text_xs()
@@ -231,14 +262,24 @@ impl Render for ModelForm {
             )
             .child(
                 h_flex()
+                    .w_full()
                     .gap_3()
+                    .items_center()
+                    .px_3()
+                    .py_2p5()
+                    .rounded(px(7.))
+                    .bg(palette::surface(cx))
+                    .border_1()
+                    .border_color(cx.theme().border)
                     .child(
                         v_flex()
                             .flex_1()
+                            .min_w_0()
                             .gap_0p5()
                             .child(
                                 div()
                                     .text_sm()
+                                    .font_medium()
                                     .child(SharedString::from(t!("settings.assistant_vision"))),
                             )
                             .child(
@@ -257,77 +298,167 @@ impl Render for ModelForm {
                             })),
                     ),
             )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(field_label(t!("model_form.efforts").into(), cx))
-                    .child(h_flex().flex_wrap().gap_x_4().gap_y_2().children(
-                        ThinkingEffort::ALL.into_iter().map(|effort| {
-                            Checkbox::new(SharedString::from(format!(
-                                "model-form-effort-{}",
-                                effort.as_str()
-                            )))
-                            .label(effort.as_str())
-                            .checked(self.efforts.contains(&effort))
-                            .on_click(cx.listener(
-                                move |this, checked: &bool, _, cx| {
-                                    this.toggle_effort(effort, *checked, cx)
-                                },
-                            ))
-                        }),
-                    ))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(SharedString::from(t!("model_form.efforts_hint"))),
-                    ),
-            )
+            .child(self.render_efforts(cx))
             .child(self.render_max_tokens(cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Button::new("model-form-cancel")
-                            .ghost()
-                            .label(t!("model_form.cancel"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.cancel(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("model-form-save")
-                            .custom(variant)
-                            .bg(tone)
-                            .rounded(cx.theme().radius)
-                            .label(t!("model_form.save"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.submit(window, cx);
-                            })),
-                    ),
-            )
+            .when(self.show_footer, |this| {
+                this.child(
+                    h_flex()
+                        .w_full()
+                        .justify_end()
+                        .gap_2()
+                        .pt_3()
+                        .border_t_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            Button::new("model-form-cancel")
+                                .ghost()
+                                .label(t!("model_form.cancel"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.cancel(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("model-form-save")
+                                .custom(save_variant)
+                                .bg(tone)
+                                .rounded(cx.theme().radius)
+                                .label(t!("model_form.save"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.submit(window, cx);
+                                })),
+                        ),
+                )
+            })
     }
 }
 
 impl ModelForm {
+    /// 思考强度：一排 6 枚可切换药丸 + 顶行快捷预设（「仅开/关 / 常用 4 档 / 清空」）。
+    fn render_efforts(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let sky = palette::sky();
+        let quick_link = |id: &'static str, label: SharedString, preset: &'static [ThinkingEffort]| {
+            div()
+                .id(id)
+                .px_1()
+                .py_0p5()
+                .rounded(px(4.))
+                .text_xs()
+                .text_color(sky)
+                .cursor_pointer()
+                .hover(|this| this.bg(sky.opacity(0.14)))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_efforts(preset, cx)))
+                .child(label)
+        };
+
+        v_flex()
+            .gap_1p5()
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(field_label(t!("model_form.efforts").into(), cx))
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .child(quick_link(
+                                "model-form-effort-preset-on-off",
+                                t!("model_form.effort_preset_on_off").into(),
+                                ON_OFF_EFFORTS,
+                            ))
+                            .child(quick_link(
+                                "model-form-effort-preset-common",
+                                t!("model_form.effort_preset_common").into(),
+                                COMMON_EFFORTS,
+                            ))
+                            .child(quick_link(
+                                "model-form-effort-preset-clear",
+                                t!("model_form.effort_preset_clear").into(),
+                                &[],
+                            )),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap(px(5.))
+                    .children(ThinkingEffort::ALL.into_iter().map(|effort| {
+                        let active = self.efforts.contains(&effort);
+                        let blue = palette::blue();
+                        div()
+                            .id(SharedString::from(format!(
+                                "model-form-effort-{}",
+                                effort.as_str()
+                            )))
+                            .flex_1()
+                            .h(px(28.))
+                            .rounded(px(5.))
+                            .border_1()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(px(11.))
+                            .when(active, |this| {
+                                this.border_color(blue)
+                                    .bg(blue.opacity(0.18))
+                                    .text_color(cx.theme().foreground)
+                                    .font_semibold()
+                            })
+                            .when(!active, |this| {
+                                this.border_color(cx.theme().border)
+                                    .bg(palette::surface(cx))
+                                    .text_color(muted)
+                                    .hover(|hover| {
+                                        hover
+                                            .border_color(cx.theme().ring)
+                                            .text_color(cx.theme().foreground)
+                                    })
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_effort(effort, cx)
+                            }))
+                            .child(effort.as_str())
+                    })),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(SharedString::from(t!("model_form.efforts_hint"))),
+            )
+    }
+
     /// 最大输出 tokens：一格输入，右边三个快捷值，和那一格的值对上的那颗亮着。
     fn render_max_tokens(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.parsed_max_tokens(cx).ok().flatten();
+        let hint: SharedString = match self.protocol {
+            ProviderProtocol::Anthropic => t!(
+                "model_form.max_tokens_hint_anthropic",
+                value => DEFAULT_MAX_TOKENS
+            )
+            .into(),
+            ProviderProtocol::OpenAi | ProviderProtocol::OpenAiResponses => {
+                t!("model_form.max_tokens_hint_other").into()
+            }
+        };
+
         v_flex()
-            .gap_1()
+            .gap_1p5()
             .child(field_label(t!("model_form.max_tokens").into(), cx))
             .child(
                 h_flex()
-                    .gap_1()
+                    .gap_1p5()
+                    .items_center()
                     .child(
-                        div()
-                            .flex_1()
-                            .child(Input::new(&self.max_tokens).font_family(cx.theme().mono_font_family.clone())),
+                        div().flex_1().child(
+                            Input::new(&self.max_tokens)
+                                .font_family(cx.theme().mono_font_family.clone()),
+                        ),
                     )
                     .children(MAX_TOKENS_PRESETS.map(|(label, value)| {
                         Button::new(SharedString::from(format!("model-form-max-tokens-{label}")))
@@ -344,10 +475,7 @@ impl ModelForm {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(SharedString::from(t!(
-                        "model_form.max_tokens_hint",
-                        value => DEFAULT_MAX_TOKENS
-                    ))),
+                    .child(hint),
             )
     }
 }
@@ -356,7 +484,7 @@ fn field_label(label: SharedString, cx: &App) -> impl IntoElement {
     div()
         .text_xs()
         .font_medium()
-        .text_color(cx.theme().muted_foreground)
+        .text_color(cx.theme().foreground)
         .child(label)
 }
 

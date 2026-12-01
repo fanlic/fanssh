@@ -270,6 +270,10 @@ rand = "0.10"
 # 不开：工具都是手写的 `Tool` impl，用不着再拖一份宏展开的依赖。
 rig-agent = { version = "0.47", default-features = false }
 rig-core = { version = "0.47", default-features = false, features = ["reqwest", "rustls"] }
+# rig 0.43 起把 reqwest 传输拆成独立 crate（本来已由 rig-core/reqwest 拉进依赖树）：
+# 按供应商维度配置独立 HTTP/SOCKS5 代理时，用自定义 `reqwest::Client` 包装成
+# `ReqwestClient` 再经 `connect(http)` 喂给 OpenAIConfig / AnthropicConfig。
+rig-reqwest = { version = "0.47", default-features = false, features = ["rustls"] }
 
 # 界面文案的多语言查表。选 rust-i18n 是因为组件库自己就在用它（见
 # `refs/gpui-kit/crates/component/src/lib.rs` 的 `i18n!`）：同一个库意味着
@@ -534,7 +538,10 @@ bytes = "1"
 # `stream` 是 WebDAV 传输要的：下载走 `Response::bytes_stream()`、上传用
 # `Body::wrap_stream()` 一块一块喂，都不把整个文件读进内存（见
 # `src/service/webdav_service.rs`）。reqwest 0.13 里这几个入口都挂在这个特性下。
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
+# `socks` 是大模型供应商独立代理要的：走全局 SOCKS5、内置 Clash 混合口或自定义
+# SOCKS5 代理时经 `reqwest::Proxy::all("socks5h://...")` 转发（reqwest 0.13 内置
+# SOCKS5 支持，不新增额外第三方 crate）。
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "socks"] }
 
 # Docker 容器管理（见 crates/winssh-docker）。bollard 是 Rust 事实标准的异步
 # Docker Engine API 客户端（Apache-2.0，活跃维护）。**默认特性关掉、只点 http 与

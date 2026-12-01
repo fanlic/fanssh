@@ -116,10 +116,10 @@ pub fn exclusive_for_test() -> impl Drop {
     )
 }
 
-/// 此刻的 Clash 实例能不能当 SOCKS5 代理用。能的话给回它的入口。
+/// 此刻的 Clash 实例能不能当代理用。能的话给回它的混合端口入口（SOCKS5 与 HTTP 共用）。
 ///
 /// 没登记查询钩子（应用没起、或测试进程里）就是 `None`，与"实例没在跑"同义。
-fn clash_proxy() -> Option<ProxyConfig> {
+pub fn clash_proxy() -> Option<ProxyConfig> {
     CLASH_PROVIDER
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())

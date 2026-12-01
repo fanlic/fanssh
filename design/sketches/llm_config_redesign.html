@@ -1,0 +1,3172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WinSSH Pro · 大模型接口配置面板重设计视觉稿</title>
+<style>
+  :root {
+    /* 严格对齐 gpui-kit shadcn neutral dark + src/ui/theme/palette.rs */
+    --page-bg: #080809;
+    --page-card: #111113;
+    --win-bg: #0e0e10;            /* 右主区统一单底色 */
+    --rail-bg: #0a0a0c;           /* 左服务商栏，微深半档 */
+    --titlebar-bg: #0a0a0c;       /* 原生标题栏 */
+    --field-bg: #141417;          /* 输入框与分段底槽 */
+    --field-hover: #18181c;
+    --surface: rgba(255, 255, 255, 0.04);
+    --surface-hover: #18181c;     /* 实色，无叠加色差 */
+    --surface-selected: #1c1d22;  /* 选中行实色 */
+    --surface-elevated: #16161a;  /* 弹层 / 抽屉表面 */
+    --seg-active: #23242a;        /* 分段控件选中块 */
+    --border: #232328;
+    --border-strong: #2e2e35;
+    --hairline: rgba(255, 255, 255, 0.065);
+    --fg: #f4f4f5;
+    --soft: #d4d4d8;
+    --idle: #8e8e96;
+    --faint: #5e5e66;
+
+    /* src/ui/theme/palette.rs 固定语义色 */
+    --blue: #0c64c0;
+    --blue-bright: #1a73e8;
+    --blue-ring: rgba(26, 115, 232, 0.35);
+    --teal: #43c1a0;
+    --sky: #4c8dc0;
+    --green: #29c231;
+    --amber: #d9a03c;
+    --coral: #c27e65;
+    --magenta: #e42b87;
+    --danger: #e55353;
+
+    --radius: 6px;
+    --radius-lg: 10px;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  body.light {
+    --page-bg: #eceef2;
+    --page-card: #ffffff;
+    --win-bg: #ffffff;
+    --rail-bg: #f6f6f8;
+    --titlebar-bg: #f6f6f8;
+    --field-bg: #ffffff;
+    --field-hover: #fafafa;
+    --surface: rgba(0, 0, 0, 0.03);
+    --surface-hover: #eceef2;
+    --surface-selected: #e6eaf2;
+    --surface-elevated: #ffffff;
+    --seg-active: #ffffff;
+    --border: #e2e4e9;
+    --border-strong: #cfd3dc;
+    --hairline: rgba(0, 0, 0, 0.065);
+    --fg: #18181b;
+    --soft: #3f3f46;
+    --idle: #71717a;
+    --faint: #9ca3af;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    background: var(--page-bg);
+    color: var(--soft);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    padding: 32px 28px 80px;
+    transition: background .16s ease, color .16s ease;
+  }
+
+  .page { max-width: 1380px; margin: 0 auto; }
+
+  .ic {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+    display: block;
+  }
+  .ic-fill { fill: currentColor; stroke: none; flex: none; display: block; }
+
+  /* ── 页头与交互预览条 ── */
+  .topbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .headline h1 {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--fg);
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .headline h1 .ver {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--teal);
+    background: rgba(67, 193, 160, 0.12);
+    border: 1px solid rgba(67, 193, 160, 0.24);
+    padding: 1px 8px;
+    border-radius: 99px;
+  }
+  .headline p {
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--idle);
+    line-height: 1.65;
+    max-width: 780px;
+  }
+  .headline p b { color: var(--soft); font-weight: 500; }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    background: var(--page-card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 5px 8px;
+  }
+  .tb-group { display: flex; align-items: center; gap: 3px; }
+  .tb-label { font-size: 11px; color: var(--faint); margin: 0 4px 0 2px; }
+  .tb-sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+  .tbtn {
+    height: 25px;
+    padding: 0 9px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--idle);
+    font-family: var(--sans);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all .12s ease;
+  }
+  .tbtn:hover { background: var(--surface-hover); color: var(--fg); }
+  .tbtn.on {
+    background: var(--surface-selected);
+    border-color: var(--border-strong);
+    color: var(--fg);
+  }
+  .tbtn.accent.on {
+    border-color: rgba(26, 115, 232, 0.55);
+    color: var(--fg);
+    background: rgba(12, 100, 192, 0.16);
+  }
+
+  /* ── 痛点诊断条 ── */
+  .summary-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 26px;
+  }
+  @media (max-width: 1024px) {
+    .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .sum-card {
+    background: var(--page-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 13px;
+  }
+  .sum-card .k {
+    font-size: 11px;
+    color: var(--teal);
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .sum-card .v {
+    font-size: 12px;
+    color: var(--idle);
+    line-height: 1.55;
+  }
+  .sum-card .v b { color: var(--fg); font-weight: 500; }
+
+  /* ── 章节标题 ── */
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 34px 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .sec-head.first { margin-top: 0; }
+  .sec-head h2 {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sec-head .hint { font-size: 12px; color: var(--idle); }
+  .pill-tag {
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 1px 7px;
+    border-radius: 4px;
+    border: 1px solid;
+  }
+  .pill-tag.rec { color: var(--teal); border-color: rgba(67,193,160,.35); background: rgba(67,193,160,.1); }
+  .pill-tag.info { color: var(--sky); border-color: rgba(76,141,192,.35); background: rgba(76,141,192,.1); }
+  .pill-tag.warn { color: var(--amber); border-color: rgba(217,160,60,.35); background: rgba(217,160,60,.1); }
+
+  /* =====================================================================
+     核心交互主窗：LlmConfigWindow (940 × 630, Master-Detail)
+     ===================================================================== */
+  .stage-main {
+    display: grid;
+    grid-template-columns: minmax(0, 960px) minmax(280px, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  @media (max-width: 1280px) {
+    .stage-main { grid-template-columns: 1fr; }
+  }
+
+  .app-window {
+    width: 100%;
+    max-width: 960px;
+    height: 640px;
+    background: var(--win-bg);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    box-shadow: 0 22px 64px rgba(0, 0, 0, 0.48);
+  }
+  body.light .app-window {
+    box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
+  }
+
+  /* 原生标题栏 36px */
+  .win-titlebar {
+    height: 36px;
+    flex: none;
+    background: var(--titlebar-bg);
+    border-bottom: 1px solid var(--border);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+  }
+  .mac-dots { display: flex; align-items: center; gap: 7px; width: 120px; }
+  .mac-dot { width: 11px; height: 11px; border-radius: 50%; }
+  .mac-dot.r { background: #ff5f57; }
+  .mac-dot.y { background: #febc2e; }
+  .mac-dot.g { background: #28c840; }
+  .win-title-center {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg);
+  }
+  .win-title-center .brand-ic { color: var(--teal); }
+  .win-title-right {
+    width: 120px;
+    display: flex;
+    justify-content: flex-end;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--faint);
+  }
+
+  /* 主从双栏容器 */
+  .win-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
+  }
+
+  /* ── 左栏：服务商列表 (252px) ── */
+  .rail {
+    width: 252px;
+    flex: none;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    position: relative;
+  }
+  .rail-head {
+    padding: 10px 10px 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 1px solid var(--hairline);
+    position: relative;
+  }
+  .search-box {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    background: var(--field-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--faint);
+    transition: border-color .12s ease;
+  }
+  .search-box:focus-within {
+    border-color: var(--blue-bright);
+    box-shadow: 0 0 0 2px var(--blue-ring);
+  }
+  .search-box input {
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--fg);
+    font-size: 12px;
+    font-family: var(--sans);
+    width: 100%;
+    min-width: 0;
+  }
+  .search-box input::placeholder { color: var(--faint); }
+
+  .add-btn {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--field-bg);
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 500;
+    font-family: var(--sans);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    transition: all .12s ease;
+  }
+  .add-btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  .add-btn.open { border-color: var(--blue-bright); background: var(--surface-selected); }
+
+  /* 预填弹出菜单 */
+  .preset-menu {
+    display: none;
+    position: absolute;
+    top: 44px;
+    right: 10px;
+    width: 224px;
+    z-index: 40;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  }
+  body.light .preset-menu { box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14); }
+  .preset-menu.open { display: block; }
+  .pm-label {
+    padding: 5px 8px 4px;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--faint);
+    letter-spacing: 0.02em;
+  }
+  .pm-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 12.5px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+  }
+  .pm-item:hover { background: var(--surface-hover); }
+  .pm-item .left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .pm-mono {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--soft);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .pm-meta {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--faint);
+    flex: none;
+  }
+  .pm-sep { height: 1px; background: var(--hairline); margin: 4px 2px; }
+
+  /* 服务商列表滚动区 */
+  .rail-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .prov-row {
+    position: relative;
+    padding: 8px 10px 8px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    transition: background .1s ease;
+    border: 1px solid transparent;
+  }
+  .prov-row:hover { background: var(--surface-hover); }
+  .prov-row.sel {
+    background: var(--surface-selected);
+    border-color: var(--hairline);
+  }
+  .prov-row.sel::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--blue-bright);
+  }
+  .pr-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .sdot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .sdot.ready { background: var(--green); }
+  .sdot.warn { background: var(--amber); }
+  .sdot.idle { background: var(--faint); }
+  .pr-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--soft);
+  }
+  .prov-row.sel .pr-name { color: var(--fg); font-weight: 600; }
+  .pr-star { color: var(--teal); flex: none; }
+  .pr-count {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--idle);
+    background: var(--surface);
+    padding: 0 5px;
+    height: 17px;
+    line-height: 17px;
+    border-radius: 4px;
+    flex: none;
+  }
+  .pr-sub {
+    padding-left: 13px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .pr-proto {
+    font-size: 10px;
+    color: var(--idle);
+    flex: none;
+  }
+  .pr-dotsep { color: var(--faint); font-size: 10px; flex: none; }
+  .pr-host {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .pr-proxy {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 9.5px;
+    color: var(--sky);
+    background: rgba(76, 141, 192, 0.1);
+    border: 1px solid rgba(76, 141, 192, 0.22);
+    border-radius: 3px;
+    padding: 0 4px;
+    height: 15px;
+    line-height: 14px;
+  }
+  .pr-proxy.warn {
+    color: var(--amber);
+    background: rgba(217, 160, 60, 0.1);
+    border-color: rgba(217, 160, 60, 0.28);
+  }
+  .rail-empty-filter {
+    padding: 24px 12px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--faint);
+  }
+
+  /* 左栏底部：当前默认模型锚点 */
+  .rail-foot {
+    flex: none;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+    background: var(--rail-bg);
+  }
+  .def-jump {
+    width: 100%;
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    border-radius: 6px;
+    padding: 6px 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    text-align: left;
+    transition: background .12s ease, border-color .12s ease;
+  }
+  .def-jump:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  .def-jump .star-ic { color: var(--teal); flex: none; }
+  .def-jump .meta { min-width: 0; flex: 1; }
+  .def-jump .lbl { font-size: 10px; color: var(--faint); line-height: 1.2; }
+  .def-jump .val {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 1px;
+  }
+
+  /* ── 右主区：详情工作台 ── */
+  .detail {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--win-bg);
+    position: relative;
+  }
+
+  /* 详情吸顶头 56px */
+  .detail-head {
+    height: 58px;
+    flex: none;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .dh-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .prov-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .dh-titles { min-width: 0; }
+  .dh-row1 { display: flex; align-items: center; gap: 8px; }
+  .dh-name {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status-pill {
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+  }
+  .status-pill.ready {
+    color: var(--green);
+    background: rgba(41, 194, 49, 0.1);
+    border: 1px solid rgba(41, 194, 49, 0.25);
+  }
+  .status-pill.warn {
+    color: var(--amber);
+    background: rgba(217, 160, 60, 0.1);
+    border: 1px solid rgba(217, 160, 60, 0.28);
+  }
+  .dh-sub {
+    font-size: 11.5px;
+    color: var(--idle);
+    margin-top: 1px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dh-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+
+  /* 通用按钮 */
+  .btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--soft);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all .12s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-hover); color: var(--fg); border-color: var(--border-strong); }
+  .btn.primary {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+  }
+  .btn.primary:hover { background: var(--blue-bright); border-color: var(--blue-bright); }
+  .btn.ghost { border-color: transparent; }
+  .btn.ghost:hover { border-color: transparent; background: var(--surface-hover); }
+  .btn.danger-ghost { border-color: transparent; color: var(--idle); width: 28px; padding: 0; justify-content: center; }
+  .btn.danger-ghost:hover { background: rgba(229, 83, 83, 0.12); color: var(--danger); }
+  .btn.icon-only { width: 26px; height: 26px; padding: 0; justify-content: center; border-color: transparent; color: var(--idle); }
+  .btn.icon-only:hover { background: var(--surface-hover); color: var(--fg); }
+  .btn.icon-only.del:hover { background: rgba(229, 83, 83, 0.12); color: var(--danger); }
+  .btn.test-ok { color: var(--green); border-color: rgba(41, 194, 49, 0.35); background: rgba(41, 194, 49, 0.08); }
+  .btn.test-err { color: var(--danger); border-color: rgba(229, 83, 83, 0.35); background: rgba(229, 83, 83, 0.08); }
+
+  /* 详情主体滚动区 */
+  .detail-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 24px 28px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  .section-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--idle);
+    letter-spacing: 0.02em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .section-label .left { display: flex; align-items: center; gap: 7px; }
+  .count-chip {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--idle);
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    padding: 0 6px;
+    height: 18px;
+    line-height: 17px;
+  }
+
+  .divider {
+    height: 1px;
+    background: var(--hairline);
+    margin: 22px 0 18px;
+  }
+
+  /* 表单布局 */
+  .form-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .form-row-2 {
+    display: grid;
+    grid-template-columns: minmax(160px, 0.9fr) minmax(260px, 1.45fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .flabel {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--soft);
+  }
+  .fhint-inline { font-size: 11px; color: var(--amber); }
+
+  .input-wrap {
+    height: 32px;
+    background: var(--field-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0 9px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: border-color .12s ease, box-shadow .12s ease;
+  }
+  .input-wrap:hover { border-color: var(--border-strong); }
+  .input-wrap:focus-within {
+    border-color: var(--blue-bright);
+    box-shadow: 0 0 0 2px var(--blue-ring);
+  }
+  .input-wrap.warn-border { border-color: rgba(217, 160, 60, 0.5); }
+  .input-wrap input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--fg);
+    font-size: 12.5px;
+    font-family: var(--sans);
+  }
+  .input-wrap input.mono { font-family: var(--mono); font-size: 12px; }
+  .input-wrap input::placeholder { color: var(--faint); }
+  .field-btn {
+    width: 22px;
+    height: 22px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--idle);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .field-btn:hover { background: var(--surface-hover); color: var(--fg); }
+
+  .endpoint-preview {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--faint);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-left: 2px;
+    overflow: hidden;
+  }
+  .endpoint-preview .method {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--sky);
+    background: rgba(76, 141, 192, 0.12);
+    padding: 0 5px;
+    height: 16px;
+    line-height: 16px;
+    border-radius: 3px;
+    flex: none;
+  }
+  .endpoint-preview .url {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .endpoint-preview .path { color: var(--idle); }
+
+  /* Segmented Control (对应 gpui-kit TabBar::segmented()) */
+  .seg-control {
+    height: 32px;
+    padding: 3px;
+    background: var(--field-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    gap: 2px;
+  }
+  .seg-opt {
+    flex: 1;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--idle);
+    font-family: var(--sans);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 0 8px;
+    transition: all .12s ease;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .seg-opt.mono { font-family: var(--mono); font-size: 11px; }
+  .seg-opt:hover { color: var(--fg); }
+  .seg-opt.on {
+    background: var(--seg-active);
+    color: var(--fg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  }
+  body.light .seg-opt.on {
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    border: 1px solid var(--border);
+  }
+
+  .fdesc {
+    font-size: 11.5px;
+    color: var(--idle);
+    line-height: 1.5;
+  }
+  .fdesc code {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--soft);
+    background: var(--surface);
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+
+  /* ── 供应商维度网络代理块 ── */
+  .proxy-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    font-size: 11.5px;
+    color: var(--idle);
+  }
+  .proxy-status-bar.warn {
+    border-color: rgba(217, 160, 60, 0.32);
+    background: rgba(217, 160, 60, 0.06);
+    color: var(--soft);
+  }
+  .psb-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .psb-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .psb-text code {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg);
+    background: var(--field-bg);
+    border: 1px solid var(--hairline);
+    padding: 0 5px;
+    border-radius: 3px;
+  }
+  .psb-sim {
+    border: none;
+    background: transparent;
+    color: var(--sky);
+    font-family: var(--sans);
+    font-size: 11px;
+    cursor: pointer;
+    padding: 1px 6px;
+    border-radius: 4px;
+    flex: none;
+  }
+  .psb-sim:hover { background: rgba(76, 141, 192, 0.14); }
+
+  .proxy-custom-panel {
+    margin-top: 2px;
+    padding: 11px 12px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .proxy-row-top {
+    display: grid;
+    grid-template-columns: 128px minmax(0, 1fr) 92px;
+    gap: 10px;
+    align-items: end;
+  }
+  .proxy-row-auth {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: end;
+  }
+  .sub-flabel {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--idle);
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sub-flabel .opt { font-weight: 400; color: var(--faint); font-size: 10.5px; }
+
+  /* ── 模型列表（表格化高密度行） ── */
+  .model-table {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--win-bg);
+  }
+  .model-row {
+    min-height: 46px;
+    padding: 8px 10px 8px 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--hairline);
+    transition: background .1s ease;
+  }
+  .model-row:last-child { border-bottom: none; }
+  .model-row:hover { background: var(--surface); }
+  .model-row.editing { background: var(--surface-selected); }
+  .model-row.flash { animation: rowflash .9s ease; }
+  @keyframes rowflash {
+    0%, 100% { background: transparent; }
+    30% { background: rgba(67, 193, 160, 0.18); }
+  }
+
+  .star-btn {
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--faint);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    opacity: 0.45;
+    transition: all .12s ease;
+  }
+  .model-row:hover .star-btn { opacity: 1; }
+  .star-btn:hover { background: var(--surface-hover); color: var(--teal); }
+  .star-btn.is-def { opacity: 1; color: var(--teal); }
+
+  .m-id-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .m-id {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .def-badge {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--teal);
+    background: rgba(67, 193, 160, 0.12);
+    border: 1px solid rgba(67, 193, 160, 0.28);
+    padding: 0 5px;
+    height: 17px;
+    line-height: 16px;
+    border-radius: 4px;
+    flex: none;
+  }
+
+  .m-caps {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+  }
+  .cap-tag {
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    color: var(--idle);
+    white-space: nowrap;
+  }
+  .cap-tag.vision {
+    color: var(--teal);
+    background: rgba(67, 193, 160, 0.09);
+    border-color: rgba(67, 193, 160, 0.24);
+  }
+  .cap-tag.think {
+    color: var(--sky);
+    background: rgba(76, 141, 192, 0.1);
+    border-color: rgba(76, 141, 192, 0.25);
+  }
+  .cap-tag.mono { font-family: var(--mono); font-size: 10.5px; }
+  .cap-tag.faint { color: var(--faint); border-style: dashed; background: transparent; }
+
+  .m-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    margin-left: 4px;
+  }
+
+  .models-empty {
+    padding: 26px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    text-align: center;
+    color: var(--idle);
+    font-size: 12.5px;
+  }
+  .models-empty .sub { font-size: 11.5px; color: var(--faint); }
+
+  /* ── 模型编辑器：行内紧凑版（可切换体验） ── */
+  .inline-editor {
+    padding: 14px 16px;
+    background: var(--field-bg);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .inline-editor:last-child { border-bottom: none; }
+
+  /* ── 模型编辑器：右侧滑出抽屉 Sheet（推荐方案，对应 gpui-kit Sheet） ── */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.42);
+    z-index: 30;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .16s ease;
+  }
+  body.light .sheet-backdrop { background: rgba(15, 23, 42, 0.2); }
+  .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+
+  .sheet {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 372px;
+    z-index: 35;
+    background: var(--surface-elevated);
+    border-left: 1px solid var(--border-strong);
+    display: flex;
+    flex-direction: column;
+    transform: translateX(100%);
+    transition: transform .18s cubic-bezier(0.2, 0, 0, 1);
+    box-shadow: -14px 0 38px rgba(0, 0, 0, 0.42);
+  }
+  body.light .sheet { box-shadow: -10px 0 28px rgba(15, 23, 42, 0.12); }
+  .sheet.open { transform: translateX(0); }
+
+  .sheet-head {
+    height: 50px;
+    flex: none;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sheet-head .t { font-size: 13.5px; font-weight: 600; color: var(--fg); }
+  .sheet-head .sub { font-size: 11px; color: var(--idle); font-family: var(--mono); }
+  .sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .sheet-foot {
+    flex: none;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    background: var(--rail-bg);
+  }
+
+  /* Switch 组件 */
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .switch-row .title { font-size: 12.5px; font-weight: 500; color: var(--fg); }
+  .switch-row .desc { font-size: 11px; color: var(--idle); margin-top: 2px; line-height: 1.4; }
+  .switch {
+    width: 34px;
+    height: 19px;
+    border-radius: 99px;
+    border: none;
+    background: var(--border-strong);
+    position: relative;
+    cursor: pointer;
+    flex: none;
+    transition: background .15s ease;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform .15s ease;
+  }
+  .switch.on { background: var(--blue-bright); }
+  .switch.on::after { transform: translateX(15px); }
+
+  /* 思考强度药丸组（取代 6 个传统 Checkbox） */
+  .effort-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .quick-links { display: flex; align-items: center; gap: 6px; }
+  .qlink {
+    border: none;
+    background: transparent;
+    color: var(--sky);
+    font-size: 11px;
+    font-family: var(--sans);
+    cursor: pointer;
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .qlink:hover { background: rgba(76, 141, 192, 0.14); }
+  .effort-pills {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .epill {
+    height: 28px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--field-bg);
+    color: var(--idle);
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+    transition: all .1s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .epill:hover { border-color: var(--border-strong); color: var(--fg); }
+  .epill.on {
+    border-color: var(--blue-bright);
+    background: rgba(26, 115, 232, 0.16);
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  /* Max tokens 行 */
+  .token-row { display: flex; align-items: center; gap: 6px; }
+  .token-row .input-wrap { flex: 1; }
+  .tpill {
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--field-bg);
+    color: var(--idle);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    cursor: pointer;
+    flex: none;
+    transition: all .1s ease;
+  }
+  .tpill:hover { border-color: var(--border-strong); color: var(--fg); }
+  .tpill.on {
+    border-color: var(--blue-bright);
+    background: rgba(26, 115, 232, 0.16);
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  /* ── 零服务商空状态（一键预填网格） ── */
+  .onboard {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 44px;
+    text-align: center;
+  }
+  .onboard-ic {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: rgba(67, 193, 160, 0.1);
+    border: 1px solid rgba(67, 193, 160, 0.25);
+    color: var(--teal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 14px;
+  }
+  .onboard h3 { font-size: 15.5px; font-weight: 600; color: var(--fg); }
+  .onboard p {
+    font-size: 12.5px;
+    color: var(--idle);
+    margin-top: 5px;
+    max-width: 440px;
+    line-height: 1.6;
+  }
+  .preset-grid {
+    margin-top: 22px;
+    width: 100%;
+    max-width: 580px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .preset-card {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 12px 13px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: all .12s ease;
+  }
+  .preset-card:hover {
+    border-color: var(--blue-bright);
+    background: var(--surface-selected);
+  }
+  .preset-card .top { display: flex; align-items: center; justify-content: space-between; }
+  .preset-card .name { font-size: 13px; font-weight: 600; color: var(--fg); }
+  .preset-card .proto { font-family: var(--mono); font-size: 10px; color: var(--sky); }
+  .preset-card .desc { font-family: var(--mono); font-size: 10.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preset-card.custom { border-style: dashed; }
+  .preset-card.custom .proto { color: var(--idle); }
+
+  /* ── 确认删除弹窗（模拟 AlertDialog） ── */
+  .modal-backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    background: rgba(0, 0, 0, 0.56);
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    width: 380px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 18px 20px;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.55);
+  }
+  .modal-box h4 { font-size: 14px; font-weight: 600; color: var(--fg); }
+  .modal-box p { font-size: 12.5px; color: var(--idle); margin-top: 7px; line-height: 1.6; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .btn.danger:hover { opacity: .9; }
+
+  /* ── 右侧说明栏：规格与映射 ── */
+  .spec-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .spec-card {
+    background: var(--page-card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 14px 16px;
+  }
+  .spec-card h3 {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg);
+    margin-bottom: 9px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .spec-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .spec-list li {
+    font-size: 12px;
+    color: var(--idle);
+    line-height: 1.55;
+    padding-left: 12px;
+    position: relative;
+  }
+  .spec-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--teal);
+  }
+  .spec-list li b { color: var(--fg); font-weight: 500; }
+  .spec-list li code {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--sky);
+    background: var(--surface);
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  .spec-note {
+    margin-top: 10px;
+    padding: 9px 11px;
+    border-radius: 6px;
+    border: 1px solid rgba(217, 160, 60, 0.28);
+    background: rgba(217, 160, 60, 0.06);
+    font-size: 11.5px;
+    color: var(--soft);
+    line-height: 1.55;
+  }
+  .spec-note b { color: var(--amber); font-weight: 600; }
+
+  /* =====================================================================
+     第二部分：剥离方案与入口全览（Settings 瘦身 + 三个直达入口）
+     ===================================================================== */
+  .arch-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    align-items: stretch;
+  }
+  @media (max-width: 1100px) {
+    .arch-grid { grid-template-columns: 1fr; }
+  }
+  .arch-card {
+    background: var(--page-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .arch-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .arch-desc { font-size: 12px; color: var(--idle); line-height: 1.55; }
+
+  /* 迷你设置窗示意 */
+  .mini-settings {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--win-bg);
+    overflow: hidden;
+    display: flex;
+    height: 196px;
+  }
+  .ms-nav {
+    width: 118px;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+    padding: 8px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ms-item {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    color: var(--idle);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ms-item.on { background: var(--surface-selected); color: var(--fg); font-weight: 500; }
+  .ms-item.removed {
+    color: var(--danger);
+    opacity: 0.65;
+    text-decoration: line-through;
+    border: 1px dashed rgba(229, 83, 83, 0.35);
+    background: rgba(229, 83, 83, 0.05);
+  }
+  .ms-body {
+    flex: 1;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--idle);
+  }
+  .ms-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .ms-row:last-child { border-bottom: none; }
+  .ms-val { font-family: var(--mono); font-size: 11px; color: var(--soft); }
+
+  /* 迷你设置齿轮菜单示意 */
+  .mini-menu-stage {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--win-bg);
+    height: 196px;
+    display: flex;
+    align-items: flex-end;
+    padding: 12px;
+    gap: 10px;
+  }
+  .mini-abar {
+    width: 38px;
+    height: 100%;
+    background: var(--rail-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 6px 0;
+  }
+  .mini-gear {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: var(--blue);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mini-popup {
+    flex: 1;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+  }
+  .mp-row {
+    height: 29px;
+    padding: 0 8px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--soft);
+  }
+  .mp-row.highlight {
+    background: rgba(67, 193, 160, 0.11);
+    border: 1px solid rgba(67, 193, 160, 0.32);
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .mp-row .l { display: flex; align-items: center; gap: 7px; }
+  .mp-kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--idle);
+    background: var(--win-bg);
+    border: 1px solid var(--border);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .mp-sep { height: 1px; background: var(--hairline); margin: 4px 2px; }
+
+  /* 迷你助手输入行入口示意 */
+  .mini-assist {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--win-bg);
+    height: 196px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .mini-model-pop {
+    width: 224px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    padding: 4px;
+    font-size: 11.5px;
+  }
+  .mmp-grp { padding: 3px 7px; font-size: 10px; color: var(--faint); }
+  .mmp-it {
+    padding: 4px 7px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--soft);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .mmp-it.on { color: var(--fg); background: var(--surface); }
+  .mmp-manage {
+    margin-top: 3px;
+    padding: 5px 7px;
+    border-top: 1px solid var(--hairline);
+    color: var(--teal);
+    font-family: var(--sans);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .mini-composer {
+    border: 1px solid var(--border);
+    background: var(--field-bg);
+    border-radius: 7px;
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--idle);
+  }
+  .mc-pill {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--soft);
+    font-family: var(--mono);
+    font-size: 10.5px;
+  }
+
+  /* Toast 提示 */
+  .toast {
+    position: absolute;
+    bottom: 14px;
+    right: 16px;
+    z-index: 60;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--fg);
+    font-size: 12px;
+    padding: 7px 12px;
+    border-radius: 7px;
+    box-shadow: 0 10px 28px rgba(0,0,0,.45);
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: all .18s ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ══ 页头与全局预览控制条 ══ -->
+  <div class="topbar">
+    <div class="headline">
+      <h1>
+        大模型接口配置面板 · 独立重构视觉稿
+        <span class="ver">LlmConfigWindow · 940×640</span>
+      </h1>
+      <p>
+        将原本塞在「设置」弹窗二级钻取页里的 <b>服务商与模型配置</b> 剥离为与「保险箱」「可信主机」同级的独立原生窗口：
+        采用 <b>主从双栏 + 实时端点预览 + 供应商级网络代理 + 表格化模型能力行 + 滑出模型抽屉</b>，与终端及 AI 助手并排使用互不遮挡。下方窗口全部可点击交互。
+      </p>
+    </div>
+
+    <div class="toolbar">
+      <div class="tb-group">
+        <span class="tb-label">场景</span>
+        <button class="tbtn accent on" data-scene="populated" onclick="setScene('populated')">多服务商态</button>
+        <button class="tbtn accent" data-scene="empty" onclick="setScene('empty')">首次空态引导</button>
+      </div>
+      <div class="tb-sep"></div>
+      <div class="tb-group">
+        <span class="tb-label">模型编辑交互</span>
+        <button class="tbtn on" data-edmode="sheet" onclick="setEditorMode('sheet')">右侧抽屉（推荐）</button>
+        <button class="tbtn" data-edmode="inline" onclick="setEditorMode('inline')">行内展开</button>
+      </div>
+      <div class="tb-sep"></div>
+      <div class="tb-group">
+        <span class="tb-label">主题</span>
+        <button class="tbtn on" data-theme="dark" onclick="setTheme('dark')">深色</button>
+        <button class="tbtn" data-theme="light" onclick="setTheme('light')">浅色</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ 核心改造亮点 ══ -->
+  <div class="summary-strip">
+    <div class="sum-card">
+      <div class="k">01 · 告别二级钻取</div>
+      <div class="v">左栏常驻服务商与健康点，<b>一次点击直切</b>各家中转站与官方接口，不再反复「点进去 → 点返回」。</div>
+    </div>
+    <div class="sum-card">
+      <div class="k">02 · 释放宽度 + 独立代理</div>
+      <div class="v">Base URL / API Key <b>通栏展示并实时拼路径</b>；按供应商独立选 <code>直连 / 全局 / Clash / 自定义</code> 代理。</div>
+    </div>
+    <div class="sum-card">
+      <div class="k">03 · 能力与默认显性化</div>
+      <div class="v">星标一键指定 <b>新对话默认模型</b>，模型行右对齐展示 <code>图片</code> / <code>思考档位</code> / <code>最大输出</code>。</div>
+    </div>
+    <div class="sum-card">
+      <div class="k">04 · 编辑不跳动</div>
+      <div class="v">复用 <code>gpui-kit::Sheet</code> 右侧抽屉编辑模型，思考强度改为 <b>6 枚一排药丸</b>，列表高度零抖动。</div>
+    </div>
+  </div>
+
+  <!-- ══ 第一部分：交互式主窗视觉稿 ══ -->
+  <div class="sec-head first">
+    <h2>
+      主视觉稿 · 独立原生窗口
+      <span class="pill-tag rec">推荐方案 · 主从双栏</span>
+    </h2>
+    <span class="hint">试试点击：左侧切换服务商对比 4 种代理模式 / 点「+ 添加」 / 切协议观察「思考参数开关」显隐 / 点星标设默认 / 点模型铅笔或「+ 添加模型」</span>
+  </div>
+
+  <div class="stage-main">
+    <!-- 真实比例交互窗口 -->
+    <div class="app-window" id="appWindow">
+      <!-- 原生标题栏 -->
+      <div class="win-titlebar">
+        <div class="mac-dots">
+          <span class="mac-dot r"></span>
+          <span class="mac-dot y"></span>
+          <span class="mac-dot g"></span>
+        </div>
+        <div class="win-title-center">
+          <svg class="ic brand-ic" width="14" height="14" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg>
+          <span>大模型接口配置</span>
+        </div>
+        <div class="win-title-right" id="winSummary">5 家 · 7 模型</div>
+      </div>
+
+      <!-- 主体：由 JS 按 scene 渲染 -->
+      <div class="win-body" id="winBody"></div>
+
+      <!-- 右侧滑出抽屉（编辑 / 新建模型） -->
+      <div class="sheet-backdrop" id="sheetBackdrop" onclick="closeSheet()"></div>
+      <div class="sheet" id="modelSheet"></div>
+
+      <!-- 删除服务商确认弹窗 -->
+      <div class="modal-backdrop" id="deleteModal">
+        <div class="modal-box">
+          <h4>删除此服务商？</h4>
+          <p id="deleteModalDesc"></p>
+          <div class="modal-actions">
+            <button class="btn" onclick="closeDeleteModal()">取消</button>
+            <button class="btn danger" onclick="confirmDeleteProvider()">删除</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </div>
+
+    <!-- 右侧规格与待确认点 -->
+    <div class="spec-col">
+      <div class="spec-card">
+        <h3>
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" style="color:var(--teal)"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+          布局尺寸与视觉规范
+        </h3>
+        <ul class="spec-list">
+          <li><b>窗口尺寸</b>：默认 <code>920 × 620</code>，最小 <code>720 × 480</code>，落点 <code>src/ui/windows/llm_config.rs</code>，单例管理。</li>
+          <li><b>左栏 (248px)</b>：微深底色 <code>sidebar</code>，上搜索+添加、中单底色行（左侧 <code>3px</code> 蓝条表选中）、底常驻「当前默认模型」快速定位卡。</li>
+          <li><b>右主区 (flex-1)</b>：吸顶 <code>58px</code> 头部（标题 + 就绪状态 + 测试连接 + 删除）；内容区单底色，仅「连接配置」与「模型列表」两段，用细线分隔不套娃。</li>
+          <li><b>条件字段</b>：「思考参数开关」仅在 <code>Chat Completions</code> 下显示；「自定义代理」表单仅在选中自定义档时展开，切走保留已填值不清空。</li>
+          <li><b>供应商级代理</b>：支持 <code>直连 / 跟随全局 / 经 Clash / 自定义</code> 四档；左栏仅对走代理的服务商挂极简路由微标，直连保持安静。</li>
+          <li><b>状态点语义</b>：绿点 = 密钥、代理与模型均就绪；琥珀点 = 缺密钥、代理配置不完整 / Clash 未运行、或尚未添加模型。</li>
+        </ul>
+      </div>
+
+      <div class="spec-card">
+        <h3>
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" style="color:var(--sky)"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+          gpui-kit 与后端复用映射
+        </h3>
+        <ul class="spec-list">
+          <li>窗口外壳：<code>TitleBar</code> + <code>Root</code>（与 <code>CredentialVaultWindow</code> 同构）</li>
+          <li>协议 / 开关 / 代理模式：<code>TabBar::segmented()</code></li>
+          <li>API Key / 代理密码：<code>Input::content_type(Password).mask_toggle()</code></li>
+          <li>代理路由解析：复用 <code>winssh-proxy</code>（全局代理缓存 + Clash 混合口钩子）与 <code>reqwest::Proxy</code>（为 <code>reqwest</code> 增开 <code>socks</code> 特性，支持 SOCKS5 与 HTTP）</li>
+          <li>模型编辑抽屉：<code>Sheet</code>（或复用重构后的 <code>ModelForm</code>）</li>
+          <li>删除二次确认：<code>window.open_alert_dialog</code></li>
+        </ul>
+      </div>
+
+      <div class="spec-card">
+        <h3>
+          <svg class="ic" width="14" height="14" viewBox="0 0 24 24" style="color:var(--amber)"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+          落地前想和你确认的 4 处细节
+        </h3>
+        <ul class="spec-list">
+          <li><b>「自动执行命令」开关归属</b>：剥离后「设置 → AI 助手」仅剩这 1 个开关。建议删掉该设置页（输入框左下角已有常驻切换），或并入「设置 → 通用」。</li>
+          <li><b>代理档位范围</b>：目前 4 档（直连 / 跟随全局 / 经 Clash / 自定义 SOCKS5·HTTP）覆盖主流场景，且老配置默认 <code>跟随全局</code> 或 <code>不使用代理</code>（建议默认 <b>不使用代理</b> 避免老用户突然断连，新建海外预设可选跟随全局）。是否还需要加「经 EasyTier 组网」？</li>
+          <li><b>「测试连接」按钮</b>：测试请求会按当前所选代理实际发出，正好顺带验证代理是否通畅；若确认需要，开发时一并在 <code>winssh-assistant</code> 补上。</li>
+          <li><b>模型编辑交互</b>：可在上方切换「右侧抽屉」与「行内展开」亲自体验，确认更喜欢哪一种。</li>
+        </ul>
+        <div class="spec-note">
+          <b>向后兼容：</b> <code>Provider</code> 新增 <code>#[serde(default)] pub proxy: ProviderProxy</code>，旧库 JSON 缺少该字段时平滑反序列化为默认直连，不破坏已有配置。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ 第二部分：剥离方案与入口全览 ══ -->
+  <div class="sec-head">
+    <h2>
+      剥离后的应用入口与设置瘦身
+      <span class="pill-tag info">全链路联动</span>
+    </h2>
+    <span class="hint">设置窗回归纯粹偏好设置，大模型配置与「保险箱」「可信主机」并列独立管理</span>
+  </div>
+
+  <div class="arch-grid">
+    <!-- 1. 设置窗口瘦身 -->
+    <div class="arch-card">
+      <div class="arch-title">
+        <span>1. 设置窗口（SettingsWindow）瘦身</span>
+        <span class="pill-tag warn">移除 AI 助手页</span>
+      </div>
+      <div class="arch-desc">
+        左侧分类从 6 项收敛为 5 项，彻底移除 <code>SettingsTab::Assistant</code> 及其中 700+ 行服务商/模型状态代码。
+      </div>
+      <div class="mini-settings">
+        <div class="ms-nav">
+          <div class="ms-item on">通用</div>
+          <div class="ms-item">终端</div>
+          <div class="ms-item">网络代理</div>
+          <div class="ms-item removed">AI 助手</div>
+          <div class="ms-item">备份同步</div>
+          <div class="ms-item">关于软件</div>
+        </div>
+        <div class="ms-body">
+          <div>
+            <div style="font-weight:600;color:var(--fg);margin-bottom:6px">通用设置</div>
+            <div class="ms-row"><span>外观主题</span><span class="ms-val">跟随系统</span></div>
+            <div class="ms-row"><span>界面字体</span><span class="ms-val">系统默认 · 14px</span></div>
+            <div class="ms-row"><span>界面语言</span><span class="ms-val">简体中文</span></div>
+          </div>
+          <div style="font-size:10.5px;color:var(--faint)">偏好设置只管全局外观、终端、代理与备份</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. 左下角设置齿轮菜单新增入口 -->
+    <div class="arch-card">
+      <div class="arch-title">
+        <span>2. 活动栏设置菜单（SettingsMenu）</span>
+        <span class="pill-tag rec">新增独立入口</span>
+      </div>
+      <div class="arch-desc">
+        与「保险箱」「可信主机」同列为独立管理窗口入口，同时注册命令面板动作与快捷键。
+      </div>
+      <div class="mini-menu-stage">
+        <div class="mini-abar">
+          <div class="mini-gear">
+            <svg class="ic" width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </div>
+        </div>
+        <div class="mini-popup">
+          <div class="mp-row">
+            <span class="l"><span style="color:var(--sky)">●</span> 设置</span>
+            <span class="mp-kbd">⌘,</span>
+          </div>
+          <div class="mp-sep"></div>
+          <div class="mp-row">
+            <span class="l"><span style="color:var(--teal)">●</span> 保险箱</span>
+            <span class="mp-kbd">Alt+3</span>
+          </div>
+          <div class="mp-row">
+            <span class="l"><span style="color:var(--green)">●</span> 可信主机</span>
+            <span class="mp-kbd">Alt+4</span>
+          </div>
+          <div class="mp-row highlight">
+            <span class="l">
+              <svg class="ic" width="13" height="13" viewBox="0 0 24 24" style="color:var(--teal)"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+              大模型配置
+            </span>
+            <span class="mp-kbd">Alt+5</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. AI 助手内直达 -->
+    <div class="arch-card">
+      <div class="arch-title">
+        <span>3. AI 助手面板内无缝直达</span>
+        <span class="pill-tag rec">零跳转成本</span>
+      </div>
+      <div class="arch-desc">
+        模型菜单底部「管理模型…」由打开设置页改为直开 <code>LlmConfigWindow::open(cx)</code>，所有改动经 <code>persist_assistant_config</code> 实时刷新助手面板。
+      </div>
+      <div class="mini-assist">
+        <div class="mini-model-pop">
+          <div class="mmp-grp">Anthropic</div>
+          <div class="mmp-it on"><span>claude-sonnet-4-5</span><span style="color:var(--teal)">✓</span></div>
+          <div class="mmp-it"><span>claude-opus-4-5</span></div>
+          <div class="mmp-grp">DeepSeek</div>
+          <div class="mmp-it"><span>deepseek-reasoner</span></div>
+          <div class="mmp-manage">
+            <svg class="ic" width="12" height="12" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+            管理模型… → 打开大模型配置窗
+          </div>
+        </div>
+        <div class="mini-composer">
+          <span class="mc-pill" style="color:var(--teal)">手动确认</span>
+          <span class="mc-pill">claude-sonnet-4-5 ▾</span>
+          <span class="mc-pill">medium ▾</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+const PROTOCOLS = {
+  openai: {
+    short: 'Completions',
+    label: 'Chat Completions',
+    full: 'OpenAI Chat Completions',
+    defaultBase: 'https://api.openai.com/v1',
+    suffix: '/chat/completions',
+  },
+  responses: {
+    short: 'Responses',
+    label: 'Responses',
+    full: 'OpenAI Responses',
+    defaultBase: 'https://api.openai.com/v1',
+    suffix: '/responses',
+  },
+  anthropic: {
+    short: 'Anthropic',
+    label: 'Anthropic',
+    full: 'Anthropic Messages',
+    defaultBase: 'https://api.anthropic.com',
+    suffix: '/v1/messages',
+  },
+};
+
+const THINKING_SWITCHES = {
+  thinking_type: {
+    label: 'thinking.type',
+    hint: '发送 <code>{"thinking":{"type":"enabled|disabled"}}</code> — 适用于智谱、DeepSeek、豆包及多数中转站。',
+  },
+  enable_thinking: {
+    label: 'enable_thinking',
+    hint: '发送 <code>{"enable_thinking":true|false}</code> — 适用于千问（DashScope）与硅基流动。',
+  },
+  off: {
+    label: '不发送',
+    hint: '仅发送 <code>reasoning_effort</code>，不附带开关字段 — 适用于 OpenAI 官方接口。',
+  },
+};
+
+const PROXY_MODES = {
+  disabled: { label: '不使用代理', short: '直连', railTag: null },
+  global:   { label: '跟随全局',   short: '跟随全局', railTag: '全局' },
+  clash:    { label: '经 Clash',   short: '经 Clash', railTag: 'Clash' },
+  custom:   { label: '自定义',     short: '自定义代理', railTag: '代理' },
+};
+
+function defaultProxy(mode = 'disabled') {
+  return {
+    mode,
+    scheme: 'socks5', // 'socks5' | 'http'
+    host: '127.0.0.1',
+    port: '1080',
+    username: '',
+    password: '',
+  };
+}
+
+const PRESETS = [
+  {
+    id: 'openai', mono: 'OA', name: 'OpenAI', protocol: 'openai',
+    base_url: 'https://api.openai.com/v1', thinking_switch: 'off',
+    defaultProxyMode: 'global',
+    models: [{ name: 'gpt-4o', vision: true, efforts: [], max_tokens: null }],
+  },
+  {
+    id: 'anthropic', mono: 'AN', name: 'Anthropic', protocol: 'anthropic',
+    base_url: 'https://api.anthropic.com', thinking_switch: 'thinking_type',
+    defaultProxyMode: 'global',
+    models: [{ name: 'claude-sonnet-4-5', vision: true, efforts: ['none','low','medium','high'], max_tokens: 64000 }],
+  },
+  {
+    id: 'deepseek', mono: 'DS', name: 'DeepSeek', protocol: 'openai',
+    base_url: 'https://api.deepseek.com/v1', thinking_switch: 'thinking_type',
+    defaultProxyMode: 'disabled',
+    models: [
+      { name: 'deepseek-chat', vision: false, efforts: [], max_tokens: null },
+      { name: 'deepseek-reasoner', vision: false, efforts: [], max_tokens: 64000 },
+    ],
+  },
+  {
+    id: 'zhipu', mono: 'ZP', name: 'Zhipu', protocol: 'openai',
+    base_url: 'https://open.bigmodel.cn/api/paas/v4', thinking_switch: 'thinking_type',
+    defaultProxyMode: 'disabled',
+    models: [{ name: 'glm-4.5', vision: false, efforts: ['none','high'], max_tokens: null }],
+  },
+  {
+    id: 'qwen', mono: 'QW', name: '千问', protocol: 'openai',
+    base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', thinking_switch: 'enable_thinking',
+    defaultProxyMode: 'disabled',
+    models: [{ name: 'qwen-plus', vision: false, efforts: ['none','high'], max_tokens: null }],
+  },
+];
+
+let uidSeq = 100;
+function uid(prefix) { return `${prefix}-${++uidSeq}`; }
+
+function initialProviders() {
+  return [
+    {
+      id: 'p-anthropic',
+      name: 'Anthropic',
+      protocol: 'anthropic',
+      base_url: 'https://api.anthropic.com',
+      api_key: 'sk-ant-api03-8kQ9xLm2vN7pR4wZ1yB6cF0dE3hJ5tU',
+      thinking_switch: 'thinking_type',
+      proxy: defaultProxy('clash'),
+      models: [
+        { id: 'm-sonnet', name: 'claude-sonnet-4-5', vision: true, efforts: ['none','low','medium','high'], max_tokens: 64000 },
+        { id: 'm-opus', name: 'claude-opus-4-5', vision: true, efforts: ['low','medium','high','max'], max_tokens: 128000 },
+      ],
+    },
+    {
+      id: 'p-relay',
+      name: '公司中转站',
+      protocol: 'openai',
+      base_url: 'https://relay.acme-ops.internal/v1',
+      api_key: 'sk-relay-99201a7bc44f18e0d2219c8a',
+      thinking_switch: 'thinking_type',
+      proxy: {
+        mode: 'custom',
+        scheme: 'http',
+        host: '10.20.0.5',
+        port: '8080',
+        username: 'ops-bot',
+        password: '••••••••',
+      },
+      models: [
+        { id: 'm-gpt4o', name: 'gpt-4o', vision: true, efforts: [], max_tokens: null },
+        { id: 'm-glm', name: 'glm-4.5', vision: false, efforts: ['none','high'], max_tokens: null },
+      ],
+    },
+    {
+      id: 'p-deepseek',
+      name: 'DeepSeek',
+      protocol: 'openai',
+      base_url: 'https://api.deepseek.com/v1',
+      api_key: 'sk-ds-4410f8c2a19d773e6501bc4d',
+      thinking_switch: 'thinking_type',
+      proxy: defaultProxy('disabled'),
+      models: [
+        { id: 'm-ds-chat', name: 'deepseek-chat', vision: false, efforts: [], max_tokens: null },
+        { id: 'm-ds-r1', name: 'deepseek-reasoner', vision: false, efforts: [], max_tokens: 64000 },
+      ],
+    },
+    {
+      id: 'p-qwen',
+      name: '千问 · DashScope',
+      protocol: 'openai',
+      base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      api_key: '',
+      thinking_switch: 'enable_thinking',
+      proxy: defaultProxy('disabled'),
+      models: [
+        { id: 'm-qwen-plus', name: 'qwen-plus', vision: false, efforts: ['none','high'], max_tokens: null },
+      ],
+    },
+    {
+      id: 'p-responses',
+      name: 'OpenAI Responses',
+      protocol: 'responses',
+      base_url: 'https://api.openai.com/v1',
+      api_key: 'sk-proj-2026x9a77e12c8b0f4a',
+      thinking_switch: 'off',
+      proxy: defaultProxy('global'),
+      models: [],
+    },
+  ];
+}
+
+const state = {
+  scene: 'populated',
+  editorMode: 'sheet', // 'sheet' | 'inline'
+  providers: initialProviders(),
+  selectedId: 'p-anthropic',
+  defaultModelId: 'm-sonnet',
+  filter: '',
+  showKey: false,
+  showProxyPass: false,
+  simGlobalEnabled: true,
+  simClashRunning: true,
+  presetMenuOpen: false,
+  testState: {}, // providerId -> { status: 'testing'|'ok'|'err', msg }
+  editing: null, // { providerId, modelId|null, draft }
+  flashModelId: null,
+};
+
+function currentProvider() {
+  return state.providers.find(p => p.id === state.selectedId) || state.providers[0] || null;
+}
+
+function customProxyValid(px) {
+  const host = (px.host || '').trim();
+  const port = Number((px.port || '').trim());
+  return Boolean(host) && Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+function customProxyUrl(px) {
+  const scheme = px.scheme === 'http' ? 'http' : 'socks5h';
+  const host = (px.host || '').trim() || '127.0.0.1';
+  const port = (px.port || '').trim() || (px.scheme === 'http' ? '7890' : '1080');
+  const auth = (px.username || '').trim() ? `${px.username.trim()}:***@` : '';
+  return `${scheme}://${auth}${host}:${port}`;
+}
+
+function proxySubtitle(p) {
+  const px = p.proxy;
+  if (px.mode === 'disabled') return '直连';
+  if (px.mode === 'global') return state.simGlobalEnabled ? '跟随全局代理' : '跟随全局（直连）';
+  if (px.mode === 'clash') return state.simClashRunning ? '经 Clash 代理' : '经 Clash（未运行）';
+  return `自定义 ${px.scheme.toUpperCase()}`;
+}
+
+function providerStatus(p) {
+  if (!p.api_key.trim()) return { ready: false, text: '未填 API Key' };
+  if (p.proxy.mode === 'custom' && !customProxyValid(p.proxy)) {
+    return { ready: false, text: '代理未填完整' };
+  }
+  if (p.proxy.mode === 'clash' && !state.simClashRunning) {
+    return { ready: false, text: 'Clash 未运行' };
+  }
+  if (!p.models.length) return { ready: false, text: '未添加模型' };
+  return { ready: true, text: '已就绪' };
+}
+
+function hostOf(url, proto) {
+  const raw = (url || '').trim() || PROTOCOLS[proto].defaultBase;
+  try { return new URL(raw).host; } catch { return raw || '自定义地址'; }
+}
+
+function effectiveEndpoint(p) {
+  const meta = PROTOCOLS[p.protocol];
+  let base = (p.base_url.trim() || meta.defaultBase).replace(/\/+$/, '');
+  if (p.protocol === 'anthropic') {
+    base = base.replace(/\/v1\/messages$/i, '').replace(/\/v1$/i, '');
+  }
+  return { base, path: meta.suffix };
+}
+
+function monogram(name) {
+  const s = (name || '').trim();
+  if (!s) return 'AI';
+  if (/[\u4e00-\u9fa5]/.test(s[0])) return s.slice(0, 1);
+  const parts = s.split(/[\s\-_·]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return s.slice(0, 2).toUpperCase();
+}
+
+function formatTokens(n) {
+  if (!n) return null;
+  if (n % 1000 === 0) return `${n / 1000}k`;
+  if (n === 8192) return '8k';
+  return `${n}`;
+}
+
+function formatEfforts(arr) {
+  if (!arr || !arr.length) return null;
+  if (arr.length === 2 && arr.includes('none') && arr.includes('high')) return '开 / 关';
+  if (arr.length <= 2) return arr.join(' / ');
+  return `${arr.length} 档 (${arr[0]}–${arr[arr.length - 1]})`;
+}
+
+function findDefaultInfo() {
+  for (const p of state.providers) {
+    const m = p.models.find(m => m.id === state.defaultModelId);
+    if (m) return { provider: p, model: m };
+  }
+  for (const p of state.providers) {
+    if (p.models.length) return { provider: p, model: p.models[0] };
+  }
+  return null;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
+}
+
+function setTheme(mode) {
+  document.body.classList.toggle('light', mode === 'light');
+  document.querySelectorAll('[data-theme]').forEach(b => b.classList.toggle('on', b.dataset.theme === mode));
+}
+
+function setScene(scene) {
+  state.scene = scene;
+  state.presetMenuOpen = false;
+  closeSheet(true);
+  if (scene === 'populated' && state.providers.length === 0) {
+    state.providers = initialProviders();
+    state.selectedId = 'p-anthropic';
+    state.defaultModelId = 'm-sonnet';
+  }
+  document.querySelectorAll('[data-scene]').forEach(b => b.classList.toggle('on', b.dataset.scene === scene));
+  render();
+}
+
+function setEditorMode(mode) {
+  state.editorMode = mode;
+  document.querySelectorAll('[data-edmode]').forEach(b => b.classList.toggle('on', b.dataset.edmode === mode));
+  if (state.editing) {
+    if (mode === 'sheet') {
+      render();
+      renderSheet();
+      document.getElementById('sheetBackdrop').classList.add('open');
+      document.getElementById('modelSheet').classList.add('open');
+    } else {
+      document.getElementById('sheetBackdrop').classList.remove('open');
+      document.getElementById('modelSheet').classList.remove('open');
+      render();
+    }
+  }
+}
+
+function addProviderFromPreset(presetId) {
+  let p;
+  if (presetId) {
+    const pre = PRESETS.find(x => x.id === presetId);
+    p = {
+      id: uid('p'),
+      name: pre.name,
+      protocol: pre.protocol,
+      base_url: pre.base_url,
+      api_key: '',
+      thinking_switch: pre.thinking_switch,
+      proxy: defaultProxy(pre.defaultProxyMode || 'disabled'),
+      models: pre.models.map(m => ({ ...m, id: uid('m'), efforts: [...m.efforts] })),
+    };
+  } else {
+    p = {
+      id: uid('p'),
+      name: '',
+      protocol: 'openai',
+      base_url: '',
+      api_key: '',
+      thinking_switch: 'thinking_type',
+      proxy: defaultProxy('disabled'),
+      models: [],
+    };
+  }
+  if (state.scene === 'empty') {
+    state.providers = [p];
+    state.scene = 'populated';
+    document.querySelectorAll('[data-scene]').forEach(b => b.classList.toggle('on', b.dataset.scene === 'populated'));
+  } else {
+    state.providers.push(p);
+  }
+  state.selectedId = p.id;
+  state.presetMenuOpen = false;
+  state.showKey = false;
+  state.showProxyPass = false;
+  closeSheet(true);
+  render();
+  const keyInput = document.getElementById(presetId ? 'inp-apikey' : 'inp-name');
+  if (keyInput) keyInput.focus();
+  showToast(`已添加服务商「${p.name || '自定义'}」`);
+}
+
+function selectProvider(id) {
+  if (state.selectedId === id) return;
+  state.selectedId = id;
+  state.showKey = false;
+  state.showProxyPass = false;
+  state.presetMenuOpen = false;
+  closeSheet(true);
+  render();
+}
+
+function togglePresetMenu(e) {
+  e.stopPropagation();
+  state.presetMenuOpen = !state.presetMenuOpen;
+  render();
+}
+
+function updateProviderField(field, value) {
+  const p = currentProvider();
+  if (!p) return;
+  p[field] = value;
+  delete state.testState[p.id];
+  if (field === 'protocol' || field === 'thinking_switch') {
+    render();
+  } else {
+    // 局部同步标题、状态点、端点预览，保留输入光标不打断
+    syncHeaderAndRail();
+  }
+}
+
+function updateProxyField(field, value) {
+  const p = currentProvider();
+  if (!p) return;
+  p.proxy[field] = value;
+  delete state.testState[p.id];
+  if (field === 'mode' || field === 'scheme') {
+    render();
+  } else {
+    syncHeaderAndRail();
+    const previewEl = document.getElementById('proxy-custom-url');
+    if (previewEl) previewEl.textContent = customProxyUrl(p.proxy);
+    const hostWrap = document.getElementById('px-host-wrap');
+    const portWrap = document.getElementById('px-port-wrap');
+    if (hostWrap) hostWrap.classList.toggle('warn-border', !p.proxy.host.trim());
+    if (portWrap) {
+      const n = Number((p.proxy.port || '').trim());
+      portWrap.classList.toggle('warn-border', !(Number.isInteger(n) && n >= 1 && n <= 65535));
+    }
+  }
+}
+
+function toggleSimGlobal() {
+  state.simGlobalEnabled = !state.simGlobalEnabled;
+  render();
+}
+
+function toggleSimClash() {
+  state.simClashRunning = !state.simClashRunning;
+  render();
+}
+
+function syncHeaderAndRail() {
+  const p = currentProvider();
+  if (!p) return;
+  const st = providerStatus(p);
+  const displayName = p.name.trim() || p.base_url.trim() || '自定义';
+  const dhName = document.getElementById('dh-name');
+  if (dhName) dhName.textContent = displayName;
+  const dhAvatar = document.getElementById('dh-avatar');
+  if (dhAvatar) dhAvatar.textContent = monogram(displayName);
+  const dhPill = document.getElementById('dh-status');
+  if (dhPill) {
+    dhPill.className = `status-pill ${st.ready ? 'ready' : 'warn'}`;
+    dhPill.innerHTML = `<span class="sdot ${st.ready ? 'ready' : 'warn'}"></span>${st.text}`;
+  }
+  const dhProxy = document.getElementById('dh-proxy');
+  if (dhProxy) dhProxy.textContent = proxySubtitle(p);
+  const ep = effectiveEndpoint(p);
+  const epEl = document.getElementById('ep-url');
+  if (epEl) epEl.innerHTML = `${esc(ep.base)}<span class="path">${esc(ep.path)}</span>`;
+
+  const row = document.querySelector(`.prov-row[data-pid="${p.id}"]`);
+  if (row) {
+    row.querySelector('.pr-name').textContent = displayName;
+    row.querySelector('.pr-host').textContent = hostOf(p.base_url, p.protocol);
+    row.querySelector('.sdot').className = `sdot ${st.ready ? 'ready' : 'warn'}`;
+    const pxTag = row.querySelector('.pr-proxy');
+    if (pxTag) {
+      const pxWarn = (p.proxy.mode === 'clash' && !state.simClashRunning)
+        || (p.proxy.mode === 'custom' && !customProxyValid(p.proxy));
+      pxTag.classList.toggle('warn', pxWarn);
+    }
+  }
+  const keyHint = document.getElementById('key-warn-hint');
+  const keyWrap = document.getElementById('key-input-wrap');
+  if (keyHint && keyWrap) {
+    const empty = !p.api_key.trim();
+    keyHint.style.display = empty ? '' : 'none';
+    keyWrap.classList.toggle('warn-border', empty);
+  }
+}
+
+function runTestConnection() {
+  const p = currentProvider();
+  if (!p) return;
+  if (!p.api_key.trim()) {
+    state.testState[p.id] = { status: 'err', msg: '请先填写 API Key' };
+    render();
+    return;
+  }
+  if (p.proxy.mode === 'custom' && !customProxyValid(p.proxy)) {
+    state.testState[p.id] = { status: 'err', msg: '代理地址或端口无效' };
+    render();
+    return;
+  }
+  if (p.proxy.mode === 'clash' && !state.simClashRunning) {
+    state.testState[p.id] = { status: 'err', msg: 'Clash 未运行' };
+    render();
+    return;
+  }
+  state.testState[p.id] = { status: 'testing', msg: '测试中…' };
+  render();
+  setTimeout(() => {
+    const p2 = state.providers.find(x => x.id === p.id);
+    if (!p2) return;
+    if (p2.api_key.length < 8) {
+      state.testState[p.id] = { status: 'err', msg: '401 密钥无效' };
+    } else {
+      const ms = 140 + Math.floor(Math.random() * 160);
+      const via = p2.proxy.mode === 'clash' ? '经 Clash · '
+        : p2.proxy.mode === 'custom' ? `经 ${p2.proxy.scheme.toUpperCase()} · `
+        : p2.proxy.mode === 'global' && state.simGlobalEnabled ? '经全局 · '
+        : '';
+      state.testState[p.id] = { status: 'ok', msg: `${via}${ms}ms` };
+    }
+    render();
+  }, 520);
+}
+
+function setDefaultModel(modelId) {
+  state.defaultModelId = modelId;
+  const info = findDefaultInfo();
+  render();
+  if (info) showToast(`已将 ${info.model.name} 设为新对话默认模型`);
+}
+
+function jumpToDefault() {
+  const info = findDefaultInfo();
+  if (!info) return;
+  state.selectedId = info.provider.id;
+  state.flashModelId = info.model.id;
+  render();
+  setTimeout(() => { state.flashModelId = null; }, 950);
+}
+
+function deleteModel(modelId) {
+  const p = currentProvider();
+  if (!p) return;
+  const target = p.models.find(m => m.id === modelId);
+  p.models = p.models.filter(m => m.id !== modelId);
+  if (state.editing && state.editing.modelId === modelId) closeSheet(true);
+  render();
+  if (target) showToast(`已删除模型 ${target.name}`);
+}
+
+function openModelEditor(modelId) {
+  const p = currentProvider();
+  if (!p) return;
+  const existing = modelId ? p.models.find(m => m.id === modelId) : null;
+  if (state.editorMode === 'inline' && state.editing && state.editing.modelId === modelId && modelId !== null) {
+    state.editing = null;
+    render();
+    return;
+  }
+  state.editing = {
+    providerId: p.id,
+    modelId: existing ? existing.id : null,
+    draft: existing
+      ? { name: existing.name, vision: existing.vision, efforts: [...existing.efforts], max_tokens: existing.max_tokens ? String(existing.max_tokens) : '' }
+      : { name: '', vision: false, efforts: [], max_tokens: '' },
+  };
+  render();
+  if (state.editorMode === 'sheet') {
+    renderSheet();
+    requestAnimationFrame(() => {
+      document.getElementById('sheetBackdrop').classList.add('open');
+      document.getElementById('modelSheet').classList.add('open');
+      const inp = document.getElementById('ed-name');
+      if (inp) inp.focus();
+    });
+  } else {
+    const inp = document.getElementById('ed-name');
+    if (inp) inp.focus();
+  }
+}
+
+function closeSheet(silent) {
+  state.editing = null;
+  document.getElementById('sheetBackdrop').classList.remove('open');
+  document.getElementById('modelSheet').classList.remove('open');
+  if (!silent) render();
+}
+
+function toggleDraftEffort(level) {
+  if (!state.editing) return;
+  const arr = state.editing.draft.efforts;
+  const i = arr.indexOf(level);
+  if (i >= 0) arr.splice(i, 1);
+  else {
+    arr.push(level);
+    arr.sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b));
+  }
+  refreshEditor();
+}
+
+function setDraftEffortsPreset(levels) {
+  if (!state.editing) return;
+  state.editing.draft.efforts = [...levels];
+  refreshEditor();
+}
+
+function toggleDraftVision() {
+  if (!state.editing) return;
+  state.editing.draft.vision = !state.editing.draft.vision;
+  refreshEditor();
+}
+
+function setDraftMaxTokens(val) {
+  if (!state.editing) return;
+  state.editing.draft.max_tokens = val ? String(val) : '';
+  refreshEditor();
+}
+
+function refreshEditor() {
+  if (state.editorMode === 'sheet') renderSheet();
+  else render();
+}
+
+function saveModelDraft() {
+  if (!state.editing) return;
+  const p = state.providers.find(x => x.id === state.editing.providerId);
+  if (!p) return;
+  const name = state.editing.draft.name.trim();
+  if (!name) { showToast('请填写模型 ID'); return; }
+  const taken = p.models.some(m => m.id !== state.editing.modelId && m.name.trim() === name);
+  if (taken) { showToast(`此服务商下已有「${name}」`); return; }
+  const rawTok = state.editing.draft.max_tokens.trim();
+  let max_tokens = null;
+  if (rawTok) {
+    const parsed = Number(rawTok);
+    if (!Number.isInteger(parsed) || parsed <= 0) { showToast('最大输出 tokens 须为正整数'); return; }
+    max_tokens = parsed;
+  }
+  if (state.editing.modelId) {
+    const m = p.models.find(x => x.id === state.editing.modelId);
+    if (m) {
+      m.name = name;
+      m.vision = state.editing.draft.vision;
+      m.efforts = [...state.editing.draft.efforts];
+      m.max_tokens = max_tokens;
+    }
+    showToast(`已保存模型 ${name}`);
+  } else {
+    const nm = {
+      id: uid('m'),
+      name,
+      vision: state.editing.draft.vision,
+      efforts: [...state.editing.draft.efforts],
+      max_tokens,
+    };
+    p.models.push(nm);
+    if (!findDefaultInfo()) state.defaultModelId = nm.id;
+    showToast(`已添加模型 ${name}`);
+  }
+  closeSheet();
+}
+
+function openDeleteModal() {
+  const p = currentProvider();
+  if (!p) return;
+  const name = p.name.trim() || p.base_url.trim() || '自定义';
+  document.getElementById('deleteModalDesc').textContent =
+    `将移除「${name}」及其下的 ${p.models.length} 个模型和 API Key。使用这些模型的对话会自动回退到默认模型。`;
+  document.getElementById('deleteModal').classList.add('open');
+}
+function closeDeleteModal() {
+  document.getElementById('deleteModal').classList.remove('open');
+}
+function confirmDeleteProvider() {
+  const p = currentProvider();
+  if (!p) return;
+  const name = p.name.trim() || '自定义';
+  state.providers = state.providers.filter(x => x.id !== p.id);
+  state.selectedId = state.providers[0]?.id || null;
+  closeDeleteModal();
+  closeSheet(true);
+  if (!state.providers.length) {
+    state.scene = 'empty';
+    document.querySelectorAll('[data-scene]').forEach(b => b.classList.toggle('on', b.dataset.scene === 'empty'));
+  }
+  render();
+  showToast(`已删除服务商「${name}」`);
+}
+
+function editorFieldsHtml(p) {
+  const d = state.editing.draft;
+  const curTok = Number(d.max_tokens.trim()) || null;
+  return `
+    <div class="field">
+      <div class="flabel">模型 ID</div>
+      <div class="input-wrap">
+        <input id="ed-name" class="mono" type="text" placeholder="例如 gpt-4o / claude-sonnet-4-5" value="${esc(d.name)}" oninput="state.editing.draft.name=this.value">
+      </div>
+      <div class="fdesc">发给服务商接口的精确模型标识，与服务商文档一致。</div>
+    </div>
+
+    <div class="switch-row">
+      <div>
+        <div class="title">支持图片输入</div>
+        <div class="desc">开启后聊天输入框可粘贴截图发送；纯文本模型开启会返回 400。</div>
+      </div>
+      <button type="button" class="switch ${d.vision ? 'on' : ''}" onclick="toggleDraftVision()"></button>
+    </div>
+
+    <div class="field">
+      <div class="effort-head">
+        <span class="flabel">思考强度档位</span>
+        <span class="quick-links">
+          <button type="button" class="qlink" onclick="setDraftEffortsPreset(['none','high'])">仅开/关</button>
+          <button type="button" class="qlink" onclick="setDraftEffortsPreset(['none','low','medium','high'])">常用 4 档</button>
+          <button type="button" class="qlink" onclick="setDraftEffortsPreset([])">清空</button>
+        </span>
+      </div>
+      <div class="effort-pills">
+        ${EFFORTS.map(e => `<button type="button" class="epill ${d.efforts.includes(e) ? 'on' : ''}" onclick="toggleDraftEffort('${e}')">${e}</button>`).join('')}
+      </div>
+      <div class="fdesc">勾选该模型支持的思考档位，输入框按所选档位切换；全部不选则不发思考参数。</div>
+    </div>
+
+    <div class="field">
+      <div class="flabel">最大输出 tokens（可选）</div>
+      <div class="token-row">
+        <div class="input-wrap">
+          <input class="mono" type="text" placeholder="${p.protocol === 'anthropic' ? '留空按 8192 发送' : '留空由服务商决定'}" value="${esc(d.max_tokens)}" oninput="state.editing.draft.max_tokens=this.value;refreshTokenPills(this.value)">
+        </div>
+        <button type="button" class="tpill ${curTok === 8192 ? 'on' : ''}" data-tk="8192" onclick="setDraftMaxTokens(8192)">8k</button>
+        <button type="button" class="tpill ${curTok === 64000 ? 'on' : ''}" data-tk="64000" onclick="setDraftMaxTokens(64000)">64k</button>
+        <button type="button" class="tpill ${curTok === 128000 ? 'on' : ''}" data-tk="128000" onclick="setDraftMaxTokens(128000)">128k</button>
+      </div>
+      <div class="fdesc">${p.protocol === 'anthropic'
+        ? 'Anthropic 协议必填 <code>max_tokens</code>，留空默认按 <code>8192</code> 发送；长回复建议选 <code>64k</code>。'
+        : '留空时不附带 <code>max_tokens</code>，使用服务商默认值。'}</div>
+    </div>
+  `;
+}
+
+function refreshTokenPills(val) {
+  const n = Number(val.trim()) || null;
+  document.querySelectorAll('.tpill[data-tk]').forEach(el => {
+    el.classList.toggle('on', Number(el.dataset.tk) === n);
+  });
+}
+
+function renderSheet() {
+  const sheet = document.getElementById('modelSheet');
+  if (!state.editing) { sheet.innerHTML = ''; return; }
+  const p = state.providers.find(x => x.id === state.editing.providerId);
+  if (!p) return;
+  const isNew = !state.editing.modelId;
+  sheet.innerHTML = `
+    <div class="sheet-head">
+      <div>
+        <div class="t">${isNew ? '添加模型' : '编辑模型'}</div>
+        <div class="sub">${esc(p.name.trim() || '自定义')} · ${PROTOCOLS[p.protocol].short}</div>
+      </div>
+      <button class="btn icon-only" onclick="closeSheet()" title="关闭">
+        <svg class="ic" width="15" height="15" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">${editorFieldsHtml(p)}</div>
+    <div class="sheet-foot">
+      <button class="btn" onclick="closeSheet()">取消</button>
+      <button class="btn primary" onclick="saveModelDraft()">${isNew ? '添加模型' : '保存更改'}</button>
+    </div>
+  `;
+}
+
+function render() {
+  const body = document.getElementById('winBody');
+  const summary = document.getElementById('winSummary');
+
+  if (state.scene === 'empty' || state.providers.length === 0) {
+    summary.textContent = '尚未配置';
+    body.innerHTML = `
+      <div class="onboard">
+        <div class="onboard-ic">
+          <svg class="ic" width="20" height="20" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+        </div>
+        <h3>添加第一家大模型服务商</h3>
+        <p>每个服务商保存一份接口协议、地址与 API Key，常用模型挂在其下。选择下方内置预设可一键填入默认参数，仅需补全密钥即可开始对话。</p>
+        <div class="preset-grid">
+          ${PRESETS.map(pre => `
+            <button class="preset-card" onclick="addProviderFromPreset('${pre.id}')">
+              <div class="top">
+                <span class="name">${esc(pre.name)}</span>
+                <span class="proto">${PROTOCOLS[pre.protocol].short}</span>
+              </div>
+              <div class="desc">${esc(hostOf(pre.base_url, pre.protocol))}</div>
+            </button>
+          `).join('')}
+          <button class="preset-card custom" onclick="addProviderFromPreset(null)">
+            <div class="top">
+              <span class="name">+ 自定义服务商</span>
+              <span class="proto">中转 / 本地</span>
+            </div>
+            <div class="desc">手动填写协议、Base URL 与模型</div>
+          </button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const totalModels = state.providers.reduce((sum, p) => sum + p.models.length, 0);
+  summary.textContent = `${state.providers.length} 家 · ${totalModels} 模型`;
+
+  const p = currentProvider();
+  const defInfo = findDefaultInfo();
+  const q = state.filter.trim().toLowerCase();
+  const filtered = state.providers.filter(item => {
+    if (!q) return true;
+    return (item.name || '').toLowerCase().includes(q)
+      || (item.base_url || '').toLowerCase().includes(q)
+      || item.models.some(m => m.name.toLowerCase().includes(q));
+  });
+
+  const st = providerStatus(p);
+  const displayName = p.name.trim() || p.base_url.trim() || '自定义';
+  const ep = effectiveEndpoint(p);
+  const ts = state.testState[p.id];
+  const testCls = ts?.status === 'ok' ? 'test-ok' : ts?.status === 'err' ? 'test-err' : '';
+  const testTxt = ts ? ts.msg : '测试连接';
+
+  const inlineAddOpen = state.editorMode === 'inline' && state.editing && state.editing.providerId === p.id && state.editing.modelId === null;
+
+  body.innerHTML = `
+    <!-- 左栏：服务商列表 -->
+    <aside class="rail">
+      <div class="rail-head">
+        <div class="search-box">
+          <svg class="ic" width="13" height="13" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="text" placeholder="筛选服务商或模型…" value="${esc(state.filter)}" oninput="state.filter=this.value;renderRailOnly()">
+        </div>
+        <button class="add-btn ${state.presetMenuOpen ? 'open' : ''}" onclick="togglePresetMenu(event)" title="添加服务商">
+          <svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          添加
+        </button>
+
+        <div class="preset-menu ${state.presetMenuOpen ? 'open' : ''}" onclick="event.stopPropagation()">
+          <div class="pm-label">内置服务商预填</div>
+          ${PRESETS.map(pre => `
+            <button class="pm-item" onclick="addProviderFromPreset('${pre.id}')">
+              <span class="left">
+                <span class="pm-mono">${pre.mono}</span>
+                <span>${esc(pre.name)}</span>
+              </span>
+              <span class="pm-meta">${PROTOCOLS[pre.protocol].short}</span>
+            </button>
+          `).join('')}
+          <div class="pm-sep"></div>
+          <button class="pm-item" onclick="addProviderFromPreset(null)">
+            <span class="left">
+              <span class="pm-mono">+</span>
+              <span>自定义服务商</span>
+            </span>
+            <span class="pm-meta">空白配置</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="rail-list" id="railList">
+        ${renderRailRows(filtered, p.id, defInfo)}
+      </div>
+
+      <div class="rail-foot">
+        <button class="def-jump" onclick="jumpToDefault()" title="点击定位到默认模型所在服务商">
+          <svg class="ic-fill star-ic" width="13" height="13" viewBox="0 0 24 24"><path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"/></svg>
+          <div class="meta">
+            <div class="lbl">新对话默认模型</div>
+            <div class="val">${defInfo ? esc(defInfo.model.name) : '尚未设置模型'}</div>
+          </div>
+          <svg class="ic" width="12" height="12" viewBox="0 0 24 24" style="color:var(--faint)"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 右主区：详情工作台 -->
+    <main class="detail">
+      <div class="detail-head">
+        <div class="dh-left">
+          <div class="prov-avatar" id="dh-avatar">${esc(monogram(displayName))}</div>
+          <div class="dh-titles">
+            <div class="dh-row1">
+              <span class="dh-name" id="dh-name">${esc(displayName)}</span>
+              <span class="status-pill ${st.ready ? 'ready' : 'warn'}" id="dh-status">
+                <span class="sdot ${st.ready ? 'ready' : 'warn'}"></span>
+                ${st.text}
+              </span>
+            </div>
+            <div class="dh-sub">
+              <span>${PROTOCOLS[p.protocol].full}</span>
+              <span>·</span>
+              <span>${p.models.length} 个模型</span>
+              <span>·</span>
+              <span id="dh-proxy">${esc(proxySubtitle(p))}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="dh-actions">
+          <button class="btn ${testCls}" onclick="runTestConnection()">
+            <svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            ${esc(testTxt)}
+          </button>
+          <button class="btn danger-ghost" onclick="openDeleteModal()" title="删除此服务商">
+            <svg class="ic" width="14" height="14" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="detail-scroll">
+        <!-- 分区 1：连接配置 -->
+        <div class="section-label">
+          <span class="left">连接配置</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <span class="flabel">名称</span>
+              <div class="input-wrap">
+                <input id="inp-name" type="text" placeholder="例如：公司中转站" value="${esc(p.name)}" oninput="updateProviderField('name', this.value)">
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="flabel">接口协议</span>
+              <div class="seg-control">
+                ${['openai', 'responses', 'anthropic'].map(k => `
+                  <button type="button" class="seg-opt ${p.protocol === k ? 'on' : ''}" onclick="updateProviderField('protocol', '${k}')">${PROTOCOLS[k].label}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="flabel">接口地址（Base URL）</span>
+            <div class="input-wrap">
+              <input class="mono" type="text" placeholder="${PROTOCOLS[p.protocol].defaultBase}" value="${esc(p.base_url)}" oninput="updateProviderField('base_url', this.value)">
+            </div>
+            <div class="endpoint-preview">
+              <span class="method">POST</span>
+              <span class="url" id="ep-url">${esc(ep.base)}<span class="path">${esc(ep.path)}</span></span>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="flabel">API Key</span>
+              <span class="fhint-inline" id="key-warn-hint" style="${p.api_key.trim() ? 'display:none' : ''}">必填，填写后方可发起模型请求</span>
+            </div>
+            <div class="input-wrap ${p.api_key.trim() ? '' : 'warn-border'}" id="key-input-wrap">
+              <input id="inp-apikey" class="mono" type="${state.showKey ? 'text' : 'password'}" placeholder="sk-..." value="${esc(p.api_key)}" oninput="updateProviderField('api_key', this.value)">
+              <button type="button" class="field-btn" onclick="state.showKey=!state.showKey;render()" title="${state.showKey ? '隐藏密钥' : '显示密钥'}">
+                ${state.showKey
+                  ? '<svg class="ic" width="14" height="14" viewBox="0 0 24 24"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>'
+                  : '<svg class="ic" width="14" height="14" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>'}
+              </button>
+            </div>
+          </div>
+
+          ${p.protocol === 'openai' ? `
+            <div class="field">
+              <span class="flabel">思考参数开关</span>
+              <div class="seg-control">
+                ${Object.entries(THINKING_SWITCHES).map(([k, v]) => `
+                  <button type="button" class="seg-opt ${k !== 'off' ? 'mono' : ''} ${p.thinking_switch === k ? 'on' : ''}" onclick="updateProviderField('thinking_switch', '${k}')">${v.label}</button>
+                `).join('')}
+              </div>
+              <div class="fdesc">${THINKING_SWITCHES[p.thinking_switch].hint}</div>
+            </div>
+          ` : ''}
+
+          <!-- 供应商维度网络代理 -->
+          <div class="field">
+            <span class="flabel">网络代理</span>
+            <div class="seg-control">
+              ${Object.entries(PROXY_MODES).map(([k, v]) => `
+                <button type="button" class="seg-opt ${p.proxy.mode === k ? 'on' : ''}" onclick="updateProxyField('mode', '${k}')">${v.label}</button>
+              `).join('')}
+            </div>
+            ${renderProxyDetail(p)}
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- 分区 2：模型列表 -->
+        <div class="section-label">
+          <span class="left">
+            模型列表
+            <span class="count-chip">${p.models.length}</span>
+          </span>
+          <button class="btn" onclick="openModelEditor(null)">
+            <svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            添加模型
+          </button>
+        </div>
+
+        <div class="model-table">
+          ${p.models.length === 0 && !inlineAddOpen ? `
+            <div class="models-empty">
+              <div>此服务商下尚未添加模型</div>
+              <div class="sub">添加至少一个模型 ID（例如 <code>gpt-4o</code>、<code>o3-mini</code>），即可在 AI 助手输入框中选用。</div>
+              <button class="btn" style="margin-top:4px" onclick="openModelEditor(null)">
+                <svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                添加第一个模型
+              </button>
+            </div>
+          ` : ''}
+
+          ${p.models.map(m => {
+            const isDef = defInfo && defInfo.model.id === m.id;
+            const isEditingRow = state.editorMode === 'inline' && state.editing && state.editing.providerId === p.id && state.editing.modelId === m.id;
+            const effTxt = formatEfforts(m.efforts);
+            const tokTxt = formatTokens(m.max_tokens);
+            const isFlash = state.flashModelId === m.id;
+            return `
+              <div class="model-row ${isEditingRow ? 'editing' : ''} ${isFlash ? 'flash' : ''}">
+                <button class="star-btn ${isDef ? 'is-def' : ''}" onclick="setDefaultModel('${m.id}')" title="${isDef ? '当前默认模型' : '设为新对话默认模型'}">
+                  ${isDef
+                    ? '<svg class="ic-fill" width="13" height="13" viewBox="0 0 24 24"><path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"/></svg>'
+                    : '<svg class="ic" width="13" height="13" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'}
+                </button>
+                <div class="m-id-col">
+                  <span class="m-id">${esc(m.name)}</span>
+                  ${isDef ? '<span class="def-badge">默认</span>' : ''}
+                </div>
+                <div class="m-caps">
+                  ${m.vision ? `<span class="cap-tag vision" title="支持粘贴图片输入"><svg class="ic" width="11" height="11" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>图片</span>` : ''}
+                  ${effTxt ? `<span class="cap-tag think" title="支持思考档位：${m.efforts.join(', ')}"><svg class="ic" width="11" height="11" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>${effTxt}</span>` : ''}
+                  ${tokTxt
+                    ? `<span class="cap-tag mono" title="最大输出 ${m.max_tokens} tokens">${tokTxt}</span>`
+                    : (p.protocol === 'anthropic' ? `<span class="cap-tag mono faint" title="Anthropic 协议留空默认按 8192 发送">默认 8k</span>` : '')}
+                </div>
+                <div class="m-actions">
+                  <button class="btn icon-only" onclick="openModelEditor('${m.id}')" title="${isEditingRow ? '收起' : '编辑模型'}">
+                    ${isEditingRow
+                      ? '<svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>'
+                      : '<svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>'}
+                  </button>
+                  <button class="btn icon-only del" onclick="deleteModel('${m.id}')" title="删除模型">
+                    <svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                  </button>
+                </div>
+              </div>
+              ${isEditingRow ? `
+                <div class="inline-editor">
+                  ${editorFieldsHtml(p)}
+                  <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--hairline)">
+                    <button class="btn" onclick="closeSheet()">取消</button>
+                    <button class="btn primary" onclick="saveModelDraft()">保存更改</button>
+                  </div>
+                </div>
+              ` : ''}
+            `;
+          }).join('')}
+
+          ${inlineAddOpen ? `
+            <div class="inline-editor">
+              <div style="font-size:12px;font-weight:600;color:var(--fg)">新建模型</div>
+              ${editorFieldsHtml(p)}
+              <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--hairline)">
+                <button class="btn" onclick="closeSheet()">取消</button>
+                <button class="btn primary" onclick="saveModelDraft()">添加模型</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    </main>
+  `;
+}
+
+function renderProxyDetail(p) {
+  const px = p.proxy;
+  if (px.mode === 'disabled') {
+    return `
+      <div class="proxy-status-bar">
+        <div class="psb-left">
+          <span class="sdot idle"></span>
+          <span class="psb-text">直连目标接口地址，不使用全局代理或 Clash。</span>
+        </div>
+      </div>
+    `;
+  }
+  if (px.mode === 'global') {
+    if (state.simGlobalEnabled) {
+      return `
+        <div class="proxy-status-bar">
+          <div class="psb-left">
+            <span class="sdot ready"></span>
+            <span class="psb-text">当前跟随全局代理：<code>socks5://127.0.0.1:1080</code></span>
+          </div>
+          <button type="button" class="psb-sim" onclick="toggleSimGlobal()" title="预览全局代理关闭时的回退状态">模拟未开启</button>
+        </div>
+      `;
+    }
+    return `
+      <div class="proxy-status-bar">
+        <div class="psb-left">
+          <span class="sdot idle"></span>
+          <span class="psb-text">全局代理未开启，此服务商当前将直连（可在「设置 → 网络代理」配置）。</span>
+        </div>
+        <button type="button" class="psb-sim" onclick="toggleSimGlobal()">模拟已开启</button>
+      </div>
+    `;
+  }
+  if (px.mode === 'clash') {
+    if (state.simClashRunning) {
+      return `
+        <div class="proxy-status-bar">
+          <div class="psb-left">
+            <span class="sdot ready"></span>
+            <span class="psb-text">经由内置 Clash 混合入口 <code>127.0.0.1:7890</code> 转发请求</span>
+          </div>
+          <button type="button" class="psb-sim" onclick="toggleSimClash()" title="预览 Clash 未运行时的提示态">模拟未运行</button>
+        </div>
+      `;
+    }
+    return `
+      <div class="proxy-status-bar warn">
+        <div class="psb-left">
+          <span class="sdot warn"></span>
+          <span class="psb-text">Clash 未运行，发起请求前请先在左侧边栏启动一条订阅。</span>
+        </div>
+        <button type="button" class="psb-sim" onclick="toggleSimClash()">模拟已运行</button>
+      </div>
+    `;
+  }
+  // custom
+  const portNum = Number((px.port || '').trim());
+  const portOk = Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535;
+  const hostOk = Boolean((px.host || '').trim());
+  return `
+    <div class="proxy-custom-panel">
+      <div class="proxy-row-top">
+        <div>
+          <div class="sub-flabel">代理协议</div>
+          <div class="seg-control">
+            <button type="button" class="seg-opt mono ${px.scheme === 'socks5' ? 'on' : ''}" onclick="updateProxyField('scheme', 'socks5')">SOCKS5</button>
+            <button type="button" class="seg-opt mono ${px.scheme === 'http' ? 'on' : ''}" onclick="updateProxyField('scheme', 'http')">HTTP</button>
+          </div>
+        </div>
+        <div>
+          <div class="sub-flabel">代理服务器</div>
+          <div class="input-wrap ${hostOk ? '' : 'warn-border'}" id="px-host-wrap">
+            <input class="mono" type="text" placeholder="127.0.0.1" value="${esc(px.host)}" oninput="updateProxyField('host', this.value)">
+          </div>
+        </div>
+        <div>
+          <div class="sub-flabel">端口</div>
+          <div class="input-wrap ${portOk ? '' : 'warn-border'}" id="px-port-wrap">
+            <input class="mono" type="text" placeholder="${px.scheme === 'http' ? '7890' : '1080'}" value="${esc(px.port)}" oninput="updateProxyField('port', this.value)">
+          </div>
+        </div>
+      </div>
+
+      <div class="proxy-row-auth">
+        <div>
+          <div class="sub-flabel">用户名 <span class="opt">可留空</span></div>
+          <div class="input-wrap">
+            <input class="mono" type="text" placeholder="无需认证留空" value="${esc(px.username)}" oninput="updateProxyField('username', this.value)">
+          </div>
+        </div>
+        <div>
+          <div class="sub-flabel">密码 <span class="opt">可留空</span></div>
+          <div class="input-wrap">
+            <input class="mono" type="${state.showProxyPass ? 'text' : 'password'}" placeholder="••••••" value="${esc(px.password)}" oninput="updateProxyField('password', this.value)">
+            <button type="button" class="field-btn" onclick="state.showProxyPass=!state.showProxyPass;render()" title="${state.showProxyPass ? '隐藏密码' : '显示密码'}">
+              ${state.showProxyPass
+                ? '<svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>'
+                : '<svg class="ic" width="13" height="13" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="fdesc">
+        请求将经由 <code id="proxy-custom-url">${esc(customProxyUrl(px))}</code> 转发（切换其它代理档位时已填参数会保留）。
+      </div>
+    </div>
+  `;
+}
+
+function renderRailRows(list, selectedId, defInfo) {
+  if (!list.length) return `<div class="rail-empty-filter">无匹配的服务商或模型</div>`;
+  return list.map(item => {
+    const st = providerStatus(item);
+    const hasDef = defInfo && defInfo.provider.id === item.id;
+    const name = item.name.trim() || item.base_url.trim() || '自定义';
+    const railTag = PROXY_MODES[item.proxy.mode]?.railTag;
+    const proxyWarn = (item.proxy.mode === 'clash' && !state.simClashRunning)
+      || (item.proxy.mode === 'custom' && !customProxyValid(item.proxy));
+    return `
+      <div class="prov-row ${item.id === selectedId ? 'sel' : ''}" data-pid="${item.id}" onclick="selectProvider('${item.id}')">
+        <div class="pr-top">
+          <span class="sdot ${st.ready ? 'ready' : 'warn'}" title="${st.text}"></span>
+          <span class="pr-name">${esc(name)}</span>
+          ${hasDef ? `<svg class="ic-fill pr-star" width="10" height="10" viewBox="0 0 24 24" title="包含当前默认模型"><path d="M12 2.5 14.9 8.4l6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"/></svg>` : ''}
+          <span class="pr-count">${item.models.length}</span>
+        </div>
+        <div class="pr-sub">
+          <span class="pr-proto">${PROTOCOLS[item.protocol].short}</span>
+          <span class="pr-dotsep">·</span>
+          <span class="pr-host">${esc(hostOf(item.base_url, item.protocol))}</span>
+          ${railTag ? `<span class="pr-proxy ${proxyWarn ? 'warn' : ''}" title="${esc(proxySubtitle(item))}">${railTag}</span>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderRailOnly() {
+  const listEl = document.getElementById('railList');
+  if (!listEl) return;
+  const q = state.filter.trim().toLowerCase();
+  const filtered = state.providers.filter(item => {
+    if (!q) return true;
+    return (item.name || '').toLowerCase().includes(q)
+      || (item.base_url || '').toLowerCase().includes(q)
+      || item.models.some(m => m.name.toLowerCase().includes(q));
+  });
+  listEl.innerHTML = renderRailRows(filtered, state.selectedId, findDefaultInfo());
+}
+
+document.addEventListener('click', () => {
+  if (state.presetMenuOpen) {
+    state.presetMenuOpen = false;
+    render();
+  }
+});
+
+render();
+</script>
+</body>
+</html>

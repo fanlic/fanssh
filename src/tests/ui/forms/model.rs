@@ -21,6 +21,7 @@ fn draw_form(
     let (form, cx) = cx.add_window_view(|window, cx| {
         ModelForm::new(
             editing,
+            ProviderProtocol::OpenAi,
             vec!["taken".into()],
             on_saved,
             on_cancel,
@@ -78,7 +79,17 @@ fn max_tokens_must_be_a_positive_number(cx: &mut gpui_kit::TestAppContext) {
     let mut form = None;
     // 校验失败要弹通知，通知归 `Root` 管，得有那一层。
     let (_root, cx) = cx.add_window_view(|window, cx| {
-        let view = cx.new(|cx| ModelForm::new(None, Vec::new(), on_saved, on_cancel, window, cx));
+        let view = cx.new(|cx| {
+            ModelForm::new(
+                None,
+                ProviderProtocol::Anthropic,
+                Vec::new(),
+                on_saved,
+                on_cancel,
+                window,
+                cx,
+            )
+        });
         form = Some(view.clone());
         Root::new(view, window, cx)
     });
@@ -97,4 +108,33 @@ fn max_tokens_must_be_a_positive_number(cx: &mut gpui_kit::TestAppContext) {
         assert_eq!(saved.borrow().is_some(), ok, "{text}");
     }
     assert_eq!(saved.borrow().as_ref().unwrap().max_tokens, Some(32_000));
+}
+
+/// 思考强度药丸切换与快捷预设：单个切换保持规范顺序，快捷预设一键替换为目标集合。
+#[gpui_kit::test]
+fn effort_pills_toggle_and_apply_presets(cx: &mut gpui_kit::TestAppContext) {
+    let (form, _, cx) = draw_form(cx, None);
+    cx.update(|_, cx| {
+        form.update(cx, |form, cx| {
+            form.toggle_effort(ThinkingEffort::High, cx);
+            form.toggle_effort(ThinkingEffort::Low, cx);
+        });
+    });
+    form.read_with(cx, |form, _| {
+        assert_eq!(form.efforts, vec![ThinkingEffort::Low, ThinkingEffort::High]);
+    });
+
+    cx.update(|_, cx| {
+        form.update(cx, |form, cx| {
+            form.set_efforts(COMMON_EFFORTS, cx);
+        });
+    });
+    form.read_with(cx, |form, _| {
+        assert_eq!(form.efforts, COMMON_EFFORTS);
+    });
+
+    cx.update(|_, cx| {
+        form.update(cx, |form, cx| form.set_efforts(&[], cx));
+    });
+    form.read_with(cx, |form, _| assert!(form.efforts.is_empty()));
 }

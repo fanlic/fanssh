@@ -111,7 +111,10 @@ use crate::transfer::{
 };
 use crate::local::{self, LocalReview};
 use crate::shell::{self, LocalCommand};
-use crate::{ChatImage, ChatRole, CommandStatus, ModelTarget, ProviderProtocol, thinking};
+use crate::{
+    ChatImage, ChatRole, CommandStatus, ModelTarget, Provider, ProviderProtocol, ProviderProxy,
+    ProviderProxyMode, thinking,
+};
 use winssh_ssh::{SftpLaunch, SshHandler, exec_script};
 use rust_i18n::t;
 
@@ -484,38 +487,162 @@ pub struct RunInput {
     pub transfer: Arc<dyn FileTransfer>,
 }
 
+/// 测试服务商连通性的超时上限。
+const TEST_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// 跑一场。必须在 tokio runtime 上（经由 [`winssh_db::run`]）。
 ///
 /// 模型的话与命令结果都从 `events` 出去，这里返回的 `Ok(())` 只说明
 /// 运行正常收尾；被"停止"按钮收口的运行也算正常收尾，不当错误报。
 pub async fn run(input: RunInput) -> Result<()> {
-    let model = completion_model(&input.target);
+    let model = completion_model(&input.target)?;
     drive(model, input).await
 }
 
-/// 按协议把这一场要连的模型造出来。rig 0.43 起客户端就是"一份配置放在一条
-/// 传输上"，造的时候不会失败（地址、密钥的毛病都在第一次请求时才报），传输
-/// 是整个进程共用的那个 reqwest 客户端。
-pub(crate) fn completion_model(target: &ModelTarget) -> DynModel<Completion> {
+/// 探测一家服务商的连通性与密钥有效性（走 `GET /models` 或 `/v1/models`，不消耗 token）。
+/// 必须在 tokio runtime 上运行；返回往返耗时（毫秒）。
+pub async fn test_provider(provider: Provider) -> Result<u128> {
+    if provider.api_key.trim().is_empty() {
+        anyhow::bail!("{}", t!("llm_config.test_key_required"));
+    }
+    let http = build_http_client(&provider.proxy, Some(TEST_TIMEOUT))?;
+    let started = Instant::now();
+    let result = tokio::time::timeout(TEST_TIMEOUT, async move {
+        match provider.protocol {
+            ProviderProtocol::OpenAi | ProviderProtocol::OpenAiResponses => {
+                openai_config_parts(&provider.api_key, &provider.base_url)
+                    .connect(http)
+                    .verify()
+                    .await
+            }
+            ProviderProtocol::Anthropic => {
+                anthropic_config_parts(&provider.api_key, &provider.base_url)
+                    .connect(http)
+                    .verify()
+                    .await
+            }
+        }
+    })
+    .await;
+
+    match result {
+        Ok(Ok(())) => Ok(started.elapsed().as_millis()),
+        Ok(Err(rig_core::ProviderError::InvalidAuthentication(_))) => {
+            anyhow::bail!("{}", t!("llm_config.test_auth_failed"))
+        }
+        Ok(Err(error)) => Err(anyhow::Error::new(error)),
+        Err(_) => anyhow::bail!("{}", t!("llm_config.test_timeout")),
+    }
+}
+
+/// 按协议与供应商代理把这一场要连的模型造出来。
+///
+/// 每次运行都显式构造带独立代理策略的 reqwest 客户端（包含显式 `no_proxy()`），
+/// 保证「不使用代理」不会被进程环境里的 `HTTP_PROXY` / `HTTPS_PROXY` 悄悄劫持。
+pub(crate) fn completion_model(target: &ModelTarget) -> Result<DynModel<Completion>> {
+    let http = build_http_client(&target.proxy, None)?;
     let model = target.model.trim();
-    match target.protocol {
+    Ok(match target.protocol {
         // Chat Completions 那一档，不是 Responses API：DeepSeek、Zhipu、千问的
         // 兼容端点都只讲前者。DeepSeek 自家的地址 rig 认得出来，思考模型每一轮
         // 要带回去的 `reasoning_content` 它会自己补上。
-        ProviderProtocol::OpenAi => openai_config(target).client().chat(model).into(),
+        ProviderProtocol::OpenAi => openai_config(target).connect(http).chat(model).into(),
         // `/responses`。系统提示词走顶层的 `instructions`，每轮 `RequestPatch`
         // 换掉的 preamble 也落在那儿。
-        ProviderProtocol::OpenAiResponses => openai_config(target).client().responses(model).into(),
-        ProviderProtocol::Anthropic => anthropic_config(target).client().completion(model).into(),
+        ProviderProtocol::OpenAiResponses => {
+            openai_config(target).connect(http).responses(model).into()
+        }
+        ProviderProtocol::Anthropic => anthropic_config(target).connect(http).completion(model).into(),
+    })
+}
+
+/// 已经解析出最终地址与认证的代理规格；`None` 代表直连。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResolvedProxy {
+    pub url: String,
+    pub auth: Option<(String, String)>,
+}
+
+/// 把供应商的代理档位解析成真正要喂给 reqwest 的代理地址。
+pub(crate) fn resolve_proxy_spec(proxy: &ProviderProxy) -> Result<Option<ResolvedProxy>> {
+    let socks_spec = |config: winssh_proxy::ProxyConfig| -> Result<ResolvedProxy> {
+        if let Err(reason) = config.check() {
+            anyhow::bail!("{reason}");
+        }
+        let host = config.host.trim();
+        let host = if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        let auth = (!config.username.trim().is_empty())
+            .then(|| (config.username.trim().to_owned(), config.password.to_string()));
+        Ok(ResolvedProxy {
+            url: format!("socks5h://{host}:{}", config.port),
+            auth,
+        })
+    };
+
+    match proxy.mode {
+        ProviderProxyMode::Disabled => Ok(None),
+        ProviderProxyMode::Global => {
+            let global = winssh_proxy::global();
+            if !global.enabled {
+                return Ok(None);
+            }
+            Ok(Some(socks_spec(global.config)?))
+        }
+        ProviderProxyMode::Clash => {
+            let Some(config) = winssh_proxy::clash_proxy() else {
+                anyhow::bail!("{}", t!("proxy.check_clash_not_running"));
+            };
+            Ok(Some(socks_spec(config)?))
+        }
+        ProviderProxyMode::Custom => {
+            if let Err(reason) = proxy.check_custom() {
+                anyhow::bail!("{reason}");
+            }
+            let auth = (!proxy.username.trim().is_empty())
+                .then(|| (proxy.username.trim().to_owned(), proxy.password.clone()));
+            Ok(Some(ResolvedProxy {
+                url: proxy.request_url(),
+                auth,
+            }))
+        }
     }
+}
+
+/// 按供应商代理配置构造 rig 用的 HTTP 客户端。
+fn build_http_client(
+    proxy: &ProviderProxy,
+    timeout: Option<Duration>,
+) -> Result<rig_reqwest::ReqwestClient> {
+    let resolved = resolve_proxy_spec(proxy)?;
+    let mut builder = reqwest::Client::builder().no_proxy();
+    if let Some(timeout) = timeout {
+        builder = builder.timeout(timeout);
+    }
+    if let Some(spec) = resolved {
+        let mut reqwest_proxy = reqwest::Proxy::all(&spec.url)?;
+        if let Some((user, pass)) = spec.auth {
+            reqwest_proxy = reqwest_proxy.basic_auth(&user, &pass);
+        }
+        builder = builder.proxy(reqwest_proxy);
+    }
+    let client = builder.build()?;
+    Ok(rig_reqwest::ReqwestClient::from(client))
 }
 
 /// OpenAI 两档协议共用的那份配置：官方 OpenAI 的方言（它的 `max_tokens` 写法
 /// 按模型分 —— o 系列、gpt-5 这些推理模型发 `max_completion_tokens`，别的
 /// 模型名发 `max_tokens`），Base URL 没填就是官方地址。
 fn openai_config(target: &ModelTarget) -> OpenAIConfig {
-    let config = OpenAIConfig::new(target.api_key.as_str());
-    match target.base_url.trim() {
+    openai_config_parts(&target.api_key, &target.base_url)
+}
+
+fn openai_config_parts(api_key: &str, base_url: &str) -> OpenAIConfig {
+    let config = OpenAIConfig::new(api_key);
+    match base_url.trim() {
         "" => config,
         base_url => config.with_base_url(base_url),
     }
@@ -524,8 +651,12 @@ fn openai_config(target: &ModelTarget) -> OpenAIConfig {
 /// Anthropic 协议的配置。Base URL 末尾多粘的 `/v1`、`/v1/messages` rig 会自己
 /// 剥掉。
 fn anthropic_config(target: &ModelTarget) -> AnthropicConfig {
-    let config = AnthropicConfig::new(target.api_key.as_str());
-    match target.base_url.trim() {
+    anthropic_config_parts(&target.api_key, &target.base_url)
+}
+
+fn anthropic_config_parts(api_key: &str, base_url: &str) -> AnthropicConfig {
+    let config = AnthropicConfig::new(api_key);
+    match base_url.trim() {
         "" => config,
         base_url => config.with_base_url(base_url),
     }

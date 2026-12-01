@@ -505,6 +505,7 @@
             base_url: "https://gateway.example/v1".into(),
             api_key: "sk-test".into(),
             thinking_switch: ThinkingSwitch::ThinkingType,
+            proxy: ProviderProxy::default(),
             model: "glm-4.5".into(),
             vision: false,
             effort: Some(ThinkingEffort::High),
@@ -1391,4 +1392,90 @@
             assert!(label.contains("web-01"), "{label}");
             assert!(label.contains("sudo /usr/lib/openssh/sftp-server"), "{label}");
         });
+    }
+
+    /// 供应商代理四档的解析规则：直连给 `None`，全局按全局开关走，Clash 没起报错，
+    /// 自定义按协议（SOCKS5 走 `socks5h://` 远端解析，HTTP 走 `http://`）与认证拼出来。
+    #[test]
+    fn resolve_proxy_spec_handles_all_four_modes() {
+        let _guard = winssh_proxy::exclusive_for_test();
+
+        assert_eq!(
+            resolve_proxy_spec(&ProviderProxy::default()).unwrap(),
+            None,
+            "Disabled 一律直连"
+        );
+
+        let global_mode = ProviderProxy {
+            mode: ProviderProxyMode::Global,
+            ..Default::default()
+        };
+        winssh_proxy::set_global(winssh_proxy::GlobalProxy::default());
+        assert_eq!(resolve_proxy_spec(&global_mode).unwrap(), None, "全局未开时直连");
+
+        winssh_proxy::set_global(winssh_proxy::GlobalProxy {
+            enabled: true,
+            config: winssh_proxy::ProxyConfig {
+                host: "127.0.0.1".into(),
+                port: 1080,
+                username: "alice".into(),
+                password: "secret".into(),
+            },
+        });
+        assert_eq!(
+            resolve_proxy_spec(&global_mode).unwrap(),
+            Some(ResolvedProxy {
+                url: "socks5h://127.0.0.1:1080".into(),
+                auth: Some(("alice".into(), "secret".into())),
+            })
+        );
+
+        let clash_mode = ProviderProxy {
+            mode: ProviderProxyMode::Clash,
+            ..Default::default()
+        };
+        assert!(
+            resolve_proxy_spec(&clash_mode).is_err(),
+            "Clash 未运行时必须报错而不是静默直连"
+        );
+
+        let custom_socks = ProviderProxy {
+            mode: ProviderProxyMode::Custom,
+            scheme: crate::ProviderProxyScheme::Socks5,
+            host: "127.0.0.1".into(),
+            port: 10808,
+            username: String::new(),
+            password: "ignored".into(),
+        };
+        assert_eq!(
+            resolve_proxy_spec(&custom_socks).unwrap(),
+            Some(ResolvedProxy {
+                url: "socks5h://127.0.0.1:10808".into(),
+                auth: None,
+            })
+        );
+
+        let custom_http = ProviderProxy {
+            mode: ProviderProxyMode::Custom,
+            scheme: crate::ProviderProxyScheme::Http,
+            host: "10.20.0.5".into(),
+            port: 8080,
+            username: "bot".into(),
+            password: "p@ss".into(),
+        };
+        assert_eq!(
+            resolve_proxy_spec(&custom_http).unwrap(),
+            Some(ResolvedProxy {
+                url: "http://10.20.0.5:8080".into(),
+                auth: Some(("bot".into(), "p@ss".into())),
+            })
+        );
+
+        let incomplete_custom = ProviderProxy {
+            mode: ProviderProxyMode::Custom,
+            host: String::new(),
+            port: 0,
+            ..Default::default()
+        };
+        assert!(resolve_proxy_spec(&incomplete_custom).is_err());
     }

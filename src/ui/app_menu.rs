@@ -22,8 +22,8 @@ use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, action
 use rust_i18n::t;
 
 use super::workspace::{
-    Minimize, NewHost, OpenLocalShell, OpenSettingsWindow, OpenTrustedHosts, OpenVaultWindow,
-    ToggleCommandPalette, ToggleSidebar, Zoom,
+    Minimize, NewHost, OpenLlmConfigWindow, OpenLocalShell, OpenSettingsWindow, OpenTrustedHosts,
+    OpenVaultWindow, ToggleCommandPalette, ToggleSidebar, Zoom,
 };
 
 actions!(
@@ -121,6 +121,7 @@ fn build_menus() -> Vec<Menu> {
     let go_menu = Menu::new(t!("menu.go")).items([
         MenuItem::action(t!("menu.vault"), OpenVaultWindow),
         MenuItem::action(t!("menu.trusted_hosts"), OpenTrustedHosts),
+        MenuItem::action(t!("menu.llm_config"), OpenLlmConfigWindow),
     ]);
 
     // 窗口菜单：最小化与缩放。

@@ -15080,8 +15080,10 @@ dependencies = [
  "ignore",
  "image",
  "regex",
+ "reqwest 0.13.5",
  "rig-agent",
  "rig-core",
+ "rig-reqwest",
  "russh",
  "rust-i18n",
  "serde",
@@ -15090,6 +15092,7 @@ dependencies = [
  "tokio",
  "winssh-db",
  "winssh-localfs",
+ "winssh-proxy",
  "winssh-sftp",
  "winssh-ssh",
 ]

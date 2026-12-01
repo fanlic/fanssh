@@ -1,9 +1,10 @@
 //! 设置按钮的弹出菜单：活动栏底部的设置齿轮按钮点开后的动作列表。
 //!
-//! 包含三个入口：
+//! 包含四个入口：
 //! - 设置：打开偏好设置独立窗口（快捷键 ⌘, / Ctrl+,）
 //! - 密码库：打开密码库的完整独立管理窗口（快捷键 Alt+3）
-//! - 可信主机：打开可信主机管理弹窗（快捷键 Alt+4）
+//! - 可信主机：打开可信主机管理窗口（快捷键 Alt+4）
+//! - 大模型配置：打开大模型接口配置独立窗口（快捷键 Alt+5）
 
 use std::rc::Rc;
 
@@ -34,8 +35,10 @@ pub enum SettingsMenuAction {
     Settings,
     /// 打开密码库完整管理窗口。
     Vault,
-    /// 打开可信主机管理弹窗。
+    /// 打开可信主机管理窗口。
     TrustedHosts,
+    /// 打开大模型接口配置独立窗口。
+    LlmConfig,
 }
 
 impl SettingsMenuAction {
@@ -44,6 +47,7 @@ impl SettingsMenuAction {
             Self::Settings => t!("settings_menu.settings"),
             Self::Vault => t!("settings_menu.vault"),
             Self::TrustedHosts => t!("settings_menu.trusted_hosts"),
+            Self::LlmConfig => t!("settings_menu.llm_config"),
         }
         .into()
     }
@@ -53,6 +57,7 @@ impl SettingsMenuAction {
             Self::Settings => Icon::new(IconName::Settings),
             Self::Vault => Icon::new(AppIcon::ShieldCheck),
             Self::TrustedHosts => Icon::new(AppIcon::Server),
+            Self::LlmConfig => Icon::new(AppIcon::Sparkles),
         }
     }
 
@@ -61,6 +66,7 @@ impl SettingsMenuAction {
             Self::Settings => palette::sky(),
             Self::Vault => palette::teal(),
             Self::TrustedHosts => palette::green(),
+            Self::LlmConfig => palette::teal(),
         }
     }
 
@@ -73,6 +79,7 @@ impl SettingsMenuAction {
             }),
             Self::Vault => Some("Alt+3"),
             Self::TrustedHosts => Some("Alt+4"),
+            Self::LlmConfig => Some("Alt+5"),
         }
     }
 
@@ -149,6 +156,7 @@ impl SettingsMenu {
                 .separator()
                 .item(SettingsMenuAction::Vault.menu_item(on_action.clone(), cx))
                 .item(SettingsMenuAction::TrustedHosts.menu_item(on_action.clone(), cx))
+                .item(SettingsMenuAction::LlmConfig.menu_item(on_action.clone(), cx))
         }
     }
 }

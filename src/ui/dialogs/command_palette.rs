@@ -29,7 +29,7 @@ use crate::{
     ui::{
         theme::{AppIcon, palette},
         views::{SessionTool, SidebarView},
-        workspace::{OpenSettingsWindow, OpenVaultWindow, ToggleSidebar},
+        workspace::{OpenLlmConfigWindow, OpenSettingsWindow, OpenVaultWindow, ToggleSidebar},
     },
 };
 use rust_i18n::t;
@@ -356,6 +356,24 @@ fn action_commands() -> Vec<PaletteCommand> {
                 .icon(IconName::PanelLeft)
                 .keywords(["sidebar", "panel"])
                 .action(Box::new(ToggleSidebar)),
+        ),
+        PaletteCommand::dispatching(
+            CommandItem::new()
+                .label(t!("palette.open_llm_config"))
+                .icon(AppIcon::Sparkles)
+                .keywords([
+                    "llm",
+                    "ai",
+                    "model",
+                    "provider",
+                    "api",
+                    "proxy",
+                    "大模型",
+                    "模型",
+                    "服务商",
+                    "代理",
+                ])
+                .action(Box::new(OpenLlmConfigWindow)),
         ),
         PaletteCommand::dispatching(
             CommandItem::new()

@@ -83,12 +83,228 @@ impl ProviderProtocol {
             Self::Anthropic => "Anthropic",
         }
     }
+
+    /// 紧凑分段切换与列表副标题用的短名。
+    pub fn short_label(&self) -> &'static str {
+        match self {
+            Self::OpenAi => "Chat Completions",
+            Self::OpenAiResponses => "Responses",
+            Self::Anthropic => "Anthropic",
+        }
+    }
+
+    /// 左栏列表里更紧凑的一词短标。
+    pub fn rail_label(&self) -> &'static str {
+        match self {
+            Self::OpenAi => "Completions",
+            Self::OpenAiResponses => "Responses",
+            Self::Anthropic => "Anthropic",
+        }
+    }
+
+    /// Base URL 留空时该协议实际请求的官方根地址。
+    pub fn default_base_url(&self) -> &'static str {
+        match self {
+            Self::OpenAi | Self::OpenAiResponses => "https://api.openai.com/v1",
+            Self::Anthropic => "https://api.anthropic.com",
+        }
+    }
+
+    /// 这一协议对应的推理路径后缀，供界面实时预览最终请求路径。
+    pub fn endpoint_suffix(&self) -> &'static str {
+        match self {
+            Self::OpenAi => "/chat/completions",
+            Self::OpenAiResponses => "/responses",
+            Self::Anthropic => "/v1/messages",
+        }
+    }
+
+    pub fn index(&self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|candidate| candidate == self)
+            .unwrap_or_default()
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+}
+
+/// 供应商维度的代理选择：这一家服务商的所有请求（对话、生成标题、测试连接）经过谁。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderProxyMode {
+    /// 不使用代理：直连，忽略全局代理与系统环境变量。老配置默认直连，避免升级后意外断连。
+    #[default]
+    Disabled,
+    /// 跟随全局：复用设置里的 [`winssh_proxy::GlobalProxy`]，它没开就是直连。
+    Global,
+    /// 经 Clash 代理：走本应用内置 mihomo 混合入口（未运行则报错）。
+    Clash,
+    /// 自定义代理：走这一家服务商自己的代理配置（SOCKS5 或 HTTP）。
+    Custom,
+}
+
+impl ProviderProxyMode {
+    pub const ALL: [Self; 4] = [Self::Disabled, Self::Global, Self::Clash, Self::Custom];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Disabled => "disabled",
+            Self::Global => "global",
+            Self::Clash => "clash",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub fn from_str_or_default(value: &str) -> Self {
+        match value {
+            "global" => Self::Global,
+            "clash" => Self::Clash,
+            "custom" => Self::Custom,
+            _ => Self::Disabled,
+        }
+    }
+
+    pub fn index(&self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|candidate| candidate == self)
+            .unwrap_or_default()
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+
+    pub fn label(&self) -> SharedString {
+        match self {
+            Self::Disabled => t!("llm_config.proxy_mode_disabled"),
+            Self::Global => t!("llm_config.proxy_mode_global"),
+            Self::Clash => t!("llm_config.proxy_mode_clash"),
+            Self::Custom => t!("llm_config.proxy_mode_custom"),
+        }
+        .into()
+    }
+}
+
+/// 自定义代理协议。大模型接口走 HTTP/HTTPS，同时支持 SOCKS5 与 HTTP 代理。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderProxyScheme {
+    /// SOCKS5 代理（连接时按 `socks5h://` 由代理端解析域名，防止目标域名本地解析失败）。
+    #[default]
+    Socks5,
+    /// HTTP 代理（`http://`，用于常见本地代理工具与企业内网 HTTP 网关）。
+    Http,
+}
+
+impl ProviderProxyScheme {
+    pub const ALL: [Self; 2] = [Self::Socks5, Self::Http];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Socks5 => "socks5",
+            Self::Http => "http",
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Socks5 => "SOCKS5",
+            Self::Http => "HTTP",
+        }
+    }
+
+    /// 喂给 `reqwest::Proxy` 的协议前缀。SOCKS5 一律用 `socks5h` 做远端 DNS 解析。
+    pub fn url_scheme(&self) -> &'static str {
+        match self {
+            Self::Socks5 => "socks5h",
+            Self::Http => "http",
+        }
+    }
+
+    pub fn default_port(&self) -> u16 {
+        match self {
+            Self::Socks5 => winssh_proxy::DEFAULT_PORT,
+            Self::Http => 7890,
+        }
+    }
+
+    pub fn index(&self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|candidate| candidate == self)
+            .unwrap_or_default()
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+}
+
+/// 一家服务商的网络代理配置。
+///
+/// 切换档位不清空自定义字段：从「自定义」切到「直连」再切回，已填的地址、端口、
+/// 账号密码仍在，同主机代理 [`winssh_proxy::HostProxy`]。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProviderProxy {
+    pub mode: ProviderProxyMode,
+    pub scheme: ProviderProxyScheme,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+}
+
+impl ProviderProxy {
+    /// 自定义档是否填全：地址非空、端口非 0。
+    pub fn check_custom(&self) -> Result<(), SharedString> {
+        if self.host.trim().is_empty() {
+            return Err(t!("proxy.check_host").into());
+        }
+        if self.port == 0 {
+            return Err(t!("proxy.check_port").into());
+        }
+        Ok(())
+    }
+
+    /// 喂给 `reqwest::Proxy::all` 的无凭证地址；账号密码另走 `basic_auth`，
+    /// 避免密码里含 `@` / `:` / `#` 时拼坏 URL。
+    pub fn request_url(&self) -> String {
+        let host = self.host.trim();
+        let host = if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        format!("{}://{}:{}", self.scheme.url_scheme(), host, self.port)
+    }
+
+    /// 界面上展示的脱敏代理预览地址（隐藏密码，空项用默认值占位）。
+    pub fn preview_url(&self) -> String {
+        let host = match self.host.trim() {
+            "" => "127.0.0.1",
+            value => value,
+        };
+        let port = match self.port {
+            0 => self.scheme.default_port(),
+            value => value,
+        };
+        let auth = match self.username.trim() {
+            "" => String::new(),
+            user => format!("{user}:***@"),
+        };
+        format!("{}://{auth}{host}:{port}", self.scheme.url_scheme())
+    }
 }
 
 /// 一家服务商：怎么连，以及它下面挂着的那几个模型。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Provider {
-    /// 稳定的标识，设置页按它认"选中的是哪一家"。
+    /// 稳定的标识，配置页按它认"选中的是哪一家"。
     #[serde(default)]
     pub id: String,
     /// 展示名，用户自己起。空着时界面上写 Base URL。
@@ -105,6 +321,9 @@ pub struct Provider {
     /// Completions 协议下思考开关怎么写（见 [`crate::thinking`]）。别的协议不看它。
     #[serde(default)]
     pub thinking_switch: ThinkingSwitch,
+    /// 这一家服务商使用的网络代理（直连 / 跟随全局 / 经 Clash / 自定义）。
+    #[serde(default)]
+    pub proxy: ProviderProxy,
     /// 这一家下面的模型，顺序就是输入框模型菜单里的顺序。
     #[serde(default)]
     pub models: Vec<ModelConfig>,
@@ -120,6 +339,48 @@ impl Provider {
             return self.base_url.trim().to_owned().into();
         }
         t!("settings.assistant_custom").into()
+    }
+
+    /// 实际请求的 `(根地址, 路径后缀)`。与 `rig` 保持一致：Anthropic 会剥掉末尾
+    /// 多粘的 `/v1/messages` 或 `/v1`，避免界面预览出 `/v1/v1/messages`。
+    pub fn effective_endpoint(&self) -> (String, &'static str) {
+        let mut base = match self.base_url.trim() {
+            "" => self.protocol.default_base_url(),
+            value => value,
+        }
+        .trim_end_matches('/')
+        .to_owned();
+        if self.protocol == ProviderProtocol::Anthropic {
+            let lower = base.to_ascii_lowercase();
+            if lower.ends_with("/v1/messages") {
+                base.truncate(base.len() - "/v1/messages".len());
+            } else if lower.ends_with("/v1") {
+                base.truncate(base.len() - "/v1".len());
+            }
+        }
+        (base, self.protocol.endpoint_suffix())
+    }
+
+    /// 左栏副行展示的主机名（去掉 scheme 与路径），解析不出时原样回退。
+    pub fn display_host(&self) -> String {
+        let raw = match self.base_url.trim() {
+            "" => self.protocol.default_base_url(),
+            value => value,
+        };
+        let without_scheme = raw
+            .split_once("://")
+            .map(|(_, rest)| rest)
+            .unwrap_or(raw);
+        let host = without_scheme
+            .split('/')
+            .next()
+            .unwrap_or(without_scheme)
+            .trim();
+        if host.is_empty() {
+            raw.to_owned()
+        } else {
+            host.to_owned()
+        }
     }
 }
 
@@ -219,6 +480,7 @@ impl AssistantConfig {
             base_url: provider.base_url.clone(),
             api_key: provider.api_key.clone(),
             thinking_switch: provider.thinking_switch,
+            proxy: provider.proxy.clone(),
             model: model.name.clone(),
             vision: model.vision,
             effort: model.effort(effort),
@@ -235,6 +497,7 @@ impl AssistantConfig {
             base_url: provider.base_url.clone(),
             api_key: provider.api_key.clone(),
             thinking_switch: provider.thinking_switch,
+            proxy: provider.proxy.clone(),
             model: model.name.clone(),
             vision: false,
             effort: model.efforts.iter().copied().min(),
@@ -251,6 +514,8 @@ pub struct ModelTarget {
     pub base_url: String,
     pub api_key: String,
     pub thinking_switch: ThinkingSwitch,
+    /// 这一家服务商的网络代理设置。
+    pub proxy: ProviderProxy,
     /// 发给服务商的模型名。
     pub model: String,
     pub vision: bool,
@@ -308,6 +573,8 @@ pub struct ProviderPreset {
     pub protocol: ProviderProtocol,
     pub base_url: &'static str,
     pub thinking_switch: ThinkingSwitch,
+    /// 预填时的建议代理档位：海外官方默认「跟随全局」（未开全局时仍直连），国内默认「不使用代理」。
+    pub default_proxy: ProviderProxyMode,
     /// 这家的几个常用模型，填进去当起点，用户可以改。
     pub models: &'static [PresetModel],
 }
@@ -322,6 +589,10 @@ impl ProviderPreset {
             base_url: self.base_url.to_owned(),
             api_key: String::new(),
             thinking_switch: self.thinking_switch,
+            proxy: ProviderProxy {
+                mode: self.default_proxy,
+                ..Default::default()
+            },
             models: self
                 .models
                 .iter()
@@ -351,6 +622,7 @@ pub const PRESETS: [ProviderPreset; 5] = [
         protocol: ProviderProtocol::OpenAi,
         base_url: "https://api.openai.com/v1",
         thinking_switch: ThinkingSwitch::Off,
+        default_proxy: ProviderProxyMode::Global,
         models: &[PresetModel {
             name: "gpt-4o",
             vision: true,
@@ -364,6 +636,7 @@ pub const PRESETS: [ProviderPreset; 5] = [
         protocol: ProviderProtocol::Anthropic,
         base_url: "https://api.anthropic.com",
         thinking_switch: ThinkingSwitch::ThinkingType,
+        default_proxy: ProviderProxyMode::Global,
         models: &[PresetModel {
             name: "claude-sonnet-4-5",
             vision: true,
@@ -379,6 +652,7 @@ pub const PRESETS: [ProviderPreset; 5] = [
         protocol: ProviderProtocol::OpenAi,
         base_url: "https://api.deepseek.com/v1",
         thinking_switch: ThinkingSwitch::ThinkingType,
+        default_proxy: ProviderProxyMode::Disabled,
         models: &[
             PresetModel {
                 name: "deepseek-chat",
@@ -402,6 +676,7 @@ pub const PRESETS: [ProviderPreset; 5] = [
         protocol: ProviderProtocol::OpenAi,
         base_url: "https://open.bigmodel.cn/api/paas/v4",
         thinking_switch: ThinkingSwitch::ThinkingType,
+        default_proxy: ProviderProxyMode::Disabled,
         models: &[PresetModel {
             name: "glm-4.5",
             vision: false,
@@ -415,6 +690,7 @@ pub const PRESETS: [ProviderPreset; 5] = [
         protocol: ProviderProtocol::OpenAi,
         base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
         thinking_switch: ThinkingSwitch::EnableThinking,
+        default_proxy: ProviderProxyMode::Disabled,
         models: &[PresetModel {
             name: "qwen-plus",
             vision: false,
@@ -491,6 +767,7 @@ pub fn decode(raw: &str) -> AssistantConfig {
             thinking_switch: preset
                 .map(|preset| preset.thinking_switch)
                 .unwrap_or_default(),
+            proxy: ProviderProxy::default(),
             models: match legacy.model.trim().is_empty() {
                 true => Vec::new(),
                 false => vec![ModelConfig {

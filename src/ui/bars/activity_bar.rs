@@ -97,6 +97,8 @@ pub struct ActivityBar {
     on_open_vault: Option<VaultHandler>,
     /// 弹可信主机管理弹窗，与 [`Self::on_open_vault`] 同形状（无参事件）。
     on_open_trusted_hosts: Option<VaultHandler>,
+    /// 打开大模型接口配置独立窗口。
+    on_open_llm_config: Option<VaultHandler>,
 }
 
 impl ActivityBar {
@@ -107,6 +109,7 @@ impl ActivityBar {
             on_action: None,
             on_open_vault: None,
             on_open_trusted_hosts: None,
+            on_open_llm_config: None,
         }
     }
 
@@ -140,6 +143,15 @@ impl ActivityBar {
         handler: impl Fn(&(), &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_open_trusted_hosts = Some(Rc::new(handler));
+        self
+    }
+
+    /// 打开大模型接口配置独立窗口。
+    pub fn on_open_llm_config(
+        mut self,
+        handler: impl Fn(&(), &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_open_llm_config = Some(Rc::new(handler));
         self
     }
 
@@ -192,6 +204,7 @@ impl ActivityBar {
         let on_action = self.on_action.clone();
         let on_open_vault = self.on_open_vault.clone();
         let on_open_trusted_hosts = self.on_open_trusted_hosts.clone();
+        let on_open_llm_config = self.on_open_llm_config.clone();
 
         slot(
             None,
@@ -210,6 +223,11 @@ impl ActivityBar {
                     SettingsMenuAction::TrustedHosts => {
                         if let Some(on_open_trusted_hosts) = on_open_trusted_hosts.as_ref() {
                             on_open_trusted_hosts(&(), window, cx);
+                        }
+                    }
+                    SettingsMenuAction::LlmConfig => {
+                        if let Some(on_open_llm_config) = on_open_llm_config.as_ref() {
+                            on_open_llm_config(&(), window, cx);
                         }
                     }
                 }

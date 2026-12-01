@@ -45,7 +45,10 @@ use crate::ui::{
         ClashView, ClashViewEvent, CredentialVaultEvent, CredentialVaultView, HostExplorerEvent,
         HostExplorerView, SessionTool, SidebarView, SnippetVaultEvent, SnippetVaultView,
     },
-    windows::{CredentialVaultWindow, SettingsWindow, TrustedHostsWindow, show_fps_monitor},
+    windows::{
+        CredentialVaultWindow, LlmConfigWindow, SettingsWindow, TrustedHostsWindow,
+        show_fps_monitor,
+    },
 };
 use rust_i18n::t;
 
@@ -64,6 +67,8 @@ actions!(
         OpenVaultWindow,
         /// 打开可信主机管理弹窗。
         OpenTrustedHosts,
+        /// 打开大模型接口配置独立窗口。
+        OpenLlmConfigWindow,
         /// 打开设置独立管理窗口。
         OpenSettingsWindow,
         /// 最小化当前窗口（Cmd+M，仅菜单栏触发）。
@@ -620,6 +625,20 @@ impl Workspace {
         self.open_trusted_hosts_window(cx);
     }
 
+    /// 在一扇独立窗口里打开大模型接口配置；已经开着就把它叫到前面来。
+    fn open_llm_config_window(&mut self, cx: &mut Context<Self>) {
+        LlmConfigWindow::open(cx);
+    }
+
+    fn on_open_llm_config_window(
+        &mut self,
+        _: &OpenLlmConfigWindow,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_llm_config_window(cx);
+    }
+
     /// 标题栏：左边应用名，正中命令中心与本地 Shell，右侧留空补窗口按钮。
     ///
     /// 两侧 `flex_1` 把中间这组（搜索框＋本地 Shell）夹在正中，
@@ -819,6 +838,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_new_host))
             .on_action(cx.listener(Self::on_open_vault_window))
             .on_action(cx.listener(Self::on_open_trusted_hosts))
+            .on_action(cx.listener(Self::on_open_llm_config_window))
             .on_action(cx.listener(|_, _: &Minimize, window, _cx| {
                 window.minimize_window();
             }))
@@ -853,6 +873,9 @@ impl Render for Workspace {
                             }))
                             .on_open_trusted_hosts(cx.listener(|this, _, _, cx| {
                                 this.open_trusted_hosts_window(cx);
+                            }))
+                            .on_open_llm_config(cx.listener(|this, _, _, cx| {
+                                this.open_llm_config_window(cx);
                             })),
                     )
                     .child(div().flex_1().min_w_0().map(|this| {

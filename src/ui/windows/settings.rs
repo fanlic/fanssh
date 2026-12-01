@@ -19,29 +19,22 @@ use std::rc::Rc;
 use gpui_kit::component::{
     ActiveTheme as _, Colorize as _, Icon, IconName, Root, Sizable as _, StyledExt as _, ThemeMode,
     TitleBar, WindowExt as _,
-    button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants as _},
-    dialog::DialogButtonProps,
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
     group_box::GroupBoxVariant,
     h_flex,
     input::{Input, InputContentType, InputEvent, InputState, NumberInput},
-    menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
     setting::{
         RenderOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings,
     },
     v_flex,
 };
 use gpui_kit::{
-    Anchor, App, AppContext as _, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    Global, IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
-    Subscription, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, img,
-    prelude::FluentBuilder as _, px, size,
+    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, Global, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, img, prelude::FluentBuilder as _,
+    px, size,
 };
 
-use crate::assistant::{
-    AssistantConfig, ModelConfig, PRESETS, Provider, ProviderPreset, ProviderProtocol,
-    ThinkingSwitch,
-    config::{self as assistant_config, new_id},
-};
 use crate::backup::{self, BackupConfig, BackupProtocol, S3Config, S3Preset, WebdavConfig};
 use crate::i18n;
 use crate::proxy::{self, GlobalProxy, ProxyConfig};
@@ -54,9 +47,7 @@ use crate::terminal::cursor;
 use crate::terminal::font::{self, TerminalFont};
 use crate::terminal::right_click::{self, RightClickMode};
 use crate::terminal::scheme;
-use crate::ui::cards::ProviderCard;
 use crate::ui::dialogs::{BackupRestoreDialog, UpdateDialog};
-use crate::ui::forms::{ModelCancelHandler, ModelForm, ModelSavedHandler};
 use crate::ui::pickers::scheme_picker::{SchemePicker, SchemePickerOptions, scheme_trigger};
 use crate::ui::pickers::theme_picker::{ThemePicker, ThemePickerOptions, theme_trigger};
 use crate::ui::theme::{AppIcon, appearance, font as theme_font, palette};
@@ -141,33 +132,6 @@ fn persist_ui_font(value: UiFont, cx: &mut App) {
     cx.background_spawn(async move {
         if let Err(error) = SettingService::open().save_ui_font(value).await {
             log::error!("界面字体存不下去：{error:#}");
-        }
-    })
-    .detach();
-}
-
-/// 换掉智能助手配置：进程里那份缓存立刻生效，落库派到后台。
-///
-/// 缓存先换的理由同 [`persist_proxy`]：助手面板按下"发送"读的就是缓存那份，
-/// 审核门每一条命令也现读它的执行模式。重画所有窗口 —— 面板标签条上"自动"
-/// 那块警示牌、输入行上那颗执行模式键、这一页的开关，都跟着这里走。
-///
-/// 助手面板输入行上的模式键也走这一条（所以是 `pub`）：两处拨的是同一位，
-/// 落库与重画都该是同一套。注意它当场重画不了**发起调用的那扇窗**
-/// （见 `handle.update` 那一圈），那扇窗要调用方自己 `window.refresh()`。
-pub fn persist_assistant_config(config: AssistantConfig, cx: &mut App) {
-    assistant_config::set_global(config.clone());
-    for handle in cx.windows() {
-        _ = handle.update(cx, |_, window, _| window.refresh());
-    }
-    // 测试只验缓存与界面：`SettingService::open` 开的是用户磁盘上那一座库，
-    // 助手面板的测试拨模型时不能把一份测试配置写进去。
-    if cfg!(test) {
-        return;
-    }
-    cx.background_spawn(async move {
-        if let Err(error) = SettingService::open().save_assistant_config(config).await {
-            log::error!("助手配置存不下去：{error:#}");
         }
     })
     .detach();
@@ -351,8 +315,6 @@ pub enum SettingsTab {
     Terminal,
     /// 网络代理：全局 SOCKS5 代理。
     Proxy,
-    /// 智能助手：模型供应商与执行模式。
-    Assistant,
     /// 数据备份：WebDAV 与 S3 云端备份同步。
     Backup,
     /// 关于与数据。
@@ -361,11 +323,10 @@ pub enum SettingsTab {
 
 #[allow(dead_code)]
 impl SettingsTab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::General,
         Self::Terminal,
         Self::Proxy,
-        Self::Assistant,
         Self::Backup,
         Self::About,
     ];
@@ -380,14 +341,6 @@ pub struct SettingsWindow {
     /// 全局代理那四格，见 [`ProxyInputs`]。
     proxy: ProxyInputs,
     _proxy_inputs: Vec<Subscription>,
-    /// 智能助手页上打开的是哪一家服务商（[`Provider::id`]）的详情。
-    /// `None` 是服务商列表页；`Some` 但 id 已经找不到（刚被删了）时也回退列表。
-    assistant_detail: Option<String>,
-    /// 列表页/详情页共用的三格连接输入框，见 [`AssistantInputs`]。
-    assistant: AssistantInputs,
-    _assistant_inputs: Vec<Subscription>,
-    /// 详情页里展开的模型表单；同一时刻最多一张。
-    assistant_model_editor: Option<AssistantModelEditor>,
     /// 数据备份同步那几格，见 [`BackupInputs`]。
     backup: BackupInputs,
     _backup_inputs: Vec<Subscription>,
@@ -462,148 +415,6 @@ impl ProxyInputs {
             username: self.username.read(cx).value().to_string().into(),
             password: self.password.read(cx).value().to_string().into(),
         }
-    }
-}
-
-/// 智能助手页那三格输入框：详情页里打开的那一家服务商的名称、Base URL、
-/// API Key（打码）。
-///
-/// 用自己的 [`InputState`] 而不是 [`SettingField::input`]，理由同
-/// [`ProxyInputs`]：API Key 那一格要打码，值也归这扇窗自己管 —— 换到另一家
-/// 服务商时三格要照那一家重填（[`Self::fill`]）。
-///
-/// 每敲一个字就写回一次，和这一页别的项一样改完即生效。**每一格只写自己那
-/// 一个字段**（见 [`SettingsWindow::new`] 里那三条订阅）：整份三格一起读回去
-/// 的话，换服务商重填到一半的那一拍会把上一家的地址写进这一家。
-#[derive(Clone)]
-struct AssistantInputs {
-    name: Entity<InputState>,
-    base_url: Entity<InputState>,
-    api_key: Entity<InputState>,
-}
-
-impl AssistantInputs {
-    /// 照着详情页打开的那一家预填三格；一家都没打开就空着。
-    fn new(provider: Option<&Provider>, window: &mut Window, cx: &mut App) -> Self {
-        let value = |read: fn(&Provider) -> &String| {
-            provider
-                .map(|provider| read(provider).clone())
-                .unwrap_or_default()
-        };
-        Self {
-            name: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(t!("settings.assistant_name_placeholder"))
-                    .default_value(value(|provider| &provider.name))
-            }),
-            base_url: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(t!("settings.assistant_base_url_placeholder"))
-                    .default_value(value(|provider| &provider.base_url))
-            }),
-            api_key: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(t!("settings.assistant_api_key_placeholder"))
-                    .masked(true)
-                    .default_value(value(|provider| &provider.api_key))
-            }),
-        }
-    }
-
-    /// 换到另一家：三格照它重填。[`InputState::set_value`] 不发
-    /// [`InputEvent::Change`]，所以重填不会回写到配置里。
-    fn fill(&self, provider: Option<&Provider>, window: &mut Window, cx: &mut App) {
-        let (name, base_url, api_key) = provider
-            .map(|provider| {
-                (
-                    provider.name.clone(),
-                    provider.base_url.clone(),
-                    provider.api_key.clone(),
-                )
-            })
-            .unwrap_or_default();
-        self.name
-            .update(cx, |state, cx| state.set_value(name, window, cx));
-        self.base_url
-            .update(cx, |state, cx| state.set_value(base_url, window, cx));
-        self.api_key
-            .update(cx, |state, cx| state.set_value(api_key, window, cx));
-    }
-}
-
-/// 详情页里展开的一张模型表单：它挂在哪个服务商、编辑的是哪个模型。
-///
-/// `model_id` 在新模型上也是现生成的（见 [`ModelForm`]）：删模型、切换服务商
-/// 时靠它认出"展开的是不是这一行"。
-struct AssistantModelEditor {
-    provider_id: String,
-    model_id: String,
-    form: Entity<ModelForm>,
-}
-
-/// 改一家服务商：现读缓存、改那一家、写回。找不到那一家（刚被删了）就
-/// 什么都不做。
-fn update_assistant_provider(id: &str, cx: &mut App, f: impl FnOnce(&mut Provider)) {
-    let mut config = assistant_config::global();
-    let Some(provider) = config
-        .providers
-        .iter_mut()
-        .find(|provider| provider.id == id)
-    else {
-        return;
-    };
-    f(provider);
-    persist_assistant_config(config, cx);
-}
-
-/// "思考开关参数"下拉里的一档。两种写法就是字段名本身（原样写，照着服务商
-/// 文档对得上），只有"不发"那一档是一句话。
-fn thinking_switch_label(switch: ThinkingSwitch) -> SharedString {
-    match switch {
-        ThinkingSwitch::ThinkingType => "thinking.type".into(),
-        ThinkingSwitch::EnableThinking => "enable_thinking".into(),
-        ThinkingSwitch::Off => t!("settings.assistant_thinking_switch_off").into(),
-    }
-}
-
-/// 一个模型在列表里的那一行小字：看不看得了图、认哪几档思考强度。
-fn model_capabilities(model: &ModelConfig) -> SharedString {
-    let mut parts = Vec::new();
-    if model.vision {
-        parts.push(t!("settings.assistant_model_vision").to_string());
-    }
-    match model.efforts.is_empty() {
-        true => parts.push(t!("settings.assistant_model_no_thinking").to_string()),
-        false => parts.push(
-            model
-                .efforts
-                .iter()
-                .map(|effort| effort.as_str())
-                .collect::<Vec<_>>()
-                .join(" / "),
-        ),
-    }
-    if let Some(max_tokens) = model.max_tokens {
-        parts.push(
-            t!(
-                "settings.assistant_model_max_tokens",
-                value => short_tokens(max_tokens)
-            )
-            .to_string(),
-        );
-    }
-    parts.join(" · ").into()
-}
-
-/// token 数的短写：8192 → `8k`、64000 → `64k`，凑不成整 k 的原样写。
-///
-/// 先按 1000 认、再按 1024 认：128000 恰好也是 1024 的整倍数（125 × 1024），
-/// 反过来认会把 128k 写成 `125k`。
-fn short_tokens(value: u64) -> String {
-    match value {
-        value if value >= 1000 && value % 1000 == 0 => format!("{}k", value / 1000),
-        value if value >= 1024 && value % 1024 == 0 => format!("{}k", value / 1024),
-        value => value.to_string(),
     }
 }
 
@@ -870,8 +681,8 @@ impl SettingsWindow {
         cx.set_global(ActiveSettingsWindow(handle));
     }
 
-    /// 打开设置窗口并翻到某一页（已经开着就激活它再翻过去）。助手输入行上
-    /// 的"管理模型…"走这一条。
+    /// 打开设置窗口并翻到某一页（已经开着就激活它再翻过去）。
+    #[allow(dead_code)]
     pub fn open_at(tab: SettingsTab, cx: &mut App) {
         Self::open(cx);
         let Some(handle) = cx.try_global::<ActiveSettingsWindow>().map(|open| open.0) else {
@@ -910,41 +721,6 @@ impl SettingsWindow {
             .into_iter()
             .collect();
 
-        // 同代理那四格：读进程缓存，不再查一次库。每一格只写自己那个字段，
-        // 理由见 [`AssistantInputs`]。进详情页时再照那一家重填。
-        let assistant = AssistantInputs::new(None, window, cx);
-        let field_writer = |write: fn(&mut Provider, String)| {
-            move |this: &mut Self,
-                  input: Entity<InputState>,
-                  event: &InputEvent,
-                  cx: &mut Context<Self>| {
-                if !matches!(event, InputEvent::Change) {
-                    return;
-                }
-                let Some(id) = this.assistant_provider().map(|provider| provider.id) else {
-                    return;
-                };
-                // 名称与地址去首尾空白；API Key 也只去首尾 —— 粘贴时最常见的
-                // 赃物是换行。
-                let value = input.read(cx).value().trim().to_string();
-                update_assistant_provider(&id, cx, |provider| write(provider, value));
-            }
-        };
-        let _assistant_inputs = vec![
-            cx.subscribe(
-                &assistant.name,
-                field_writer(|provider, value| provider.name = value),
-            ),
-            cx.subscribe(
-                &assistant.base_url,
-                field_writer(|provider, value| provider.base_url = value),
-            ),
-            cx.subscribe(
-                &assistant.api_key,
-                field_writer(|provider, value| provider.api_key = value),
-            ),
-        ];
-
         let self_entity = cx.entity().clone();
         let backup = BackupInputs::new(&backup::global(), window, cx);
         let _backup_inputs = backup
@@ -967,10 +743,6 @@ impl SettingsWindow {
             _appearance,
             proxy,
             _proxy_inputs,
-            assistant_detail: None,
-            assistant,
-            _assistant_inputs,
-            assistant_model_editor: None,
             backup,
             _backup_inputs,
         }
@@ -1022,16 +794,12 @@ impl SettingsWindow {
                 page_ix: 2,
                 group_ix: None,
             },
-            SettingsTab::Assistant => SelectIndex {
+            SettingsTab::Backup => SelectIndex {
                 page_ix: 3,
                 group_ix: None,
             },
-            SettingsTab::Backup => SelectIndex {
-                page_ix: 4,
-                group_ix: None,
-            },
             SettingsTab::About => SelectIndex {
-                page_ix: 5,
+                page_ix: 4,
                 group_ix: None,
             },
         };
@@ -1043,7 +811,6 @@ impl SettingsWindow {
             .page(self.general_page(cx))
             .page(self.terminal_page(cx))
             .page(self.proxy_page())
-            .page(self.assistant_page())
             .page(self.backup_page(cx))
             .page(self.about_page())
     }
@@ -1520,8 +1287,7 @@ impl SettingsWindow {
     ///
     /// 走 [`SettingField::render`] 而不是 [`SettingField::input`]：后者自己在
     /// 内部按"第几页第几组第几项"造 [`InputState`]，密码那一格没法打码，
-    /// 值也不归这扇窗管。这里把状态留在窗口自己手上（见 [`ProxyInputs`] 与
-    /// [`AssistantInputs`]），写回走那几条输入订阅。
+    /// 值也不归这扇窗管。这里把状态留在窗口自己手上（见 [`ProxyInputs`] 与 [`BackupInputs`]），写回走那几条输入订阅。
     fn text_input(&self, input: &Entity<InputState>, masked: bool) -> SettingField<SharedString> {
         let input = input.clone();
         SettingField::render(move |_options: &RenderOptions, _window, cx| {
@@ -1540,680 +1306,6 @@ impl SettingsWindow {
         SettingField::render(move |_options: &RenderOptions, _window, _cx| {
             NumberInput::new(&input).w_64()
         })
-    }
-
-    // ─── 智能助手 ───────────────────────────────────────────────────────────
-
-    /// 详情页开着的那一家：记着的 id 在配置里找不到（刚被删了）就是 `None`，
-    /// 界面回退到列表页。
-    fn assistant_provider(&self) -> Option<Provider> {
-        let id = self.assistant_detail.as_ref()?;
-        assistant_config::global()
-            .providers
-            .iter()
-            .find(|provider| &provider.id == id)
-            .cloned()
-    }
-
-    /// 打开某一家的详情页：记下来，三格照它重填，收起可能展开的模型表单。
-    fn open_assistant_provider(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.assistant_detail = Some(id);
-        self.assistant_model_editor = None;
-        let provider = self.assistant_provider();
-        self.assistant.fill(provider.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    /// 回到服务商列表页。
-    fn back_to_assistant_providers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.assistant_detail = None;
-        self.assistant_model_editor = None;
-        self.assistant.fill(None, window, cx);
-        cx.notify();
-    }
-
-    /// 添加一家：照预填填好（`None` 是"自定义"，全空着），排到最后并打开它。
-    fn add_assistant_provider(
-        &mut self,
-        preset: Option<&'static ProviderPreset>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let provider = match preset {
-            Some(preset) => preset.provider(),
-            None => Provider {
-                id: new_id("provider"),
-                ..Default::default()
-            },
-        };
-        let id = provider.id.clone();
-        let mut config = assistant_config::global();
-        config.providers.push(provider);
-        persist_assistant_config(config, cx);
-        self.open_assistant_provider(id, window, cx);
-        // 新建的那一家 API Key 一定是空的，光标直接落在名称格。
-        self.assistant
-            .name
-            .update(cx, |input, cx| input.focus(window, cx));
-    }
-
-    /// 删掉详情页那一家的，连同它的模型与 API Key。先问一声：密钥删了就找不
-    /// 回来，记着这一家模型的对话也会换回默认模型。
-    fn confirm_delete_assistant_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(provider) = self.assistant_provider() else {
-            return;
-        };
-        let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            // 外壳闭包是 `Fn`，弹一次搭一次：捕获的那两份在这里各复制一份。
-            let this = this.clone();
-            let id = provider.id.clone();
-            alert
-                .title(t!("settings.assistant_delete_provider_title"))
-                .description(SharedString::from(t!(
-                    "settings.assistant_delete_provider_body",
-                    name => provider.display_name(),
-                )))
-                .confirm()
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text(t!("settings.assistant_delete"))
-                        .ok_variant(ButtonVariant::Danger)
-                        .cancel_text(t!("settings.assistant_cancel"))
-                        .show_cancel(true),
-                )
-                .on_ok(move |_, window, cx| {
-                    _ = this.update(cx, |this, cx| {
-                        let mut config = assistant_config::global();
-                        config.providers.retain(|provider| provider.id != id);
-                        persist_assistant_config(config, cx);
-                        this.back_to_assistant_providers(window, cx);
-                    });
-                    true
-                })
-        });
-    }
-
-    /// 展开一张模型表单。`model` 为 `None` 是给这一家添加一个；存的时候按 id
-    /// 换掉原来那一条，没有就追加到最后。
-    fn open_model_editor(
-        &mut self,
-        provider_id: String,
-        model: Option<ModelConfig>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let config = assistant_config::global();
-        let Some(provider) = config
-            .providers
-            .iter()
-            .find(|provider| provider.id == provider_id)
-        else {
-            return;
-        };
-        let editing = model.as_ref().map(|model| model.id.clone());
-        let taken = provider
-            .models
-            .iter()
-            .filter(|known| Some(&known.id) != editing.as_ref())
-            .map(|known| known.name.clone())
-            .collect();
-        let on_saved: ModelSavedHandler = {
-            let this = self.self_entity.downgrade();
-            let provider_id = provider_id.clone();
-            Rc::new(move |model, window, cx| {
-                update_assistant_provider(&provider_id, cx, |provider| {
-                    match provider
-                        .models
-                        .iter_mut()
-                        .find(|known| known.id == model.id)
-                    {
-                        Some(known) => *known = model,
-                        None => provider.models.push(model),
-                    }
-                });
-                _ = this.update(cx, |this, cx| {
-                    this.assistant_model_editor = None;
-                    cx.notify();
-                });
-                // `update_assistant_provider` 重画不了发起调用的这扇窗，这里补上。
-                window.refresh();
-            })
-        };
-        let on_cancel: ModelCancelHandler = {
-            let this = self.self_entity.downgrade();
-            Rc::new(move |window, cx| {
-                _ = this.update(cx, |this, cx| {
-                    this.assistant_model_editor = None;
-                    cx.notify();
-                });
-                window.refresh();
-            })
-        };
-        let form = cx.new(|cx| ModelForm::new(model, taken, on_saved, on_cancel, window, cx));
-        let model_id = form.read(cx).model_id().to_string();
-        form.update(cx, |form, cx| form.focus_first(window, cx));
-        self.assistant_model_editor = Some(AssistantModelEditor {
-            provider_id,
-            model_id,
-            form,
-        });
-        cx.notify();
-    }
-
-    /// 收起展开的模型表单。
-    fn close_model_editor(&mut self, cx: &mut Context<Self>) {
-        if self.assistant_model_editor.is_none() {
-            return;
-        }
-        self.assistant_model_editor = None;
-        cx.notify();
-    }
-
-    /// 列表页右上角的"+ 添加服务商"：内置几家一键填好，最后一项是"自定义"。
-    fn add_provider_button(this: gpui_kit::WeakEntity<Self>) -> impl IntoElement {
-        let add = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-            let mut menu = menu.min_w(px(160.));
-            for preset in &PRESETS {
-                let this = this.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(preset.name).on_click(move |_, window, cx| {
-                        _ = this.update(cx, |this, cx| {
-                            this.add_assistant_provider(Some(preset), window, cx)
-                        });
-                    }),
-                );
-            }
-            let this = this.clone();
-            menu.separator().item(
-                PopupMenuItem::new(t!("settings.assistant_custom")).on_click(
-                    move |_, window, cx| {
-                        _ = this
-                            .update(cx, |this, cx| this.add_assistant_provider(None, window, cx));
-                    },
-                ),
-            )
-        };
-        Button::new("assistant-provider-add")
-            .outline()
-            .small()
-            .icon(IconName::Plus)
-            .label(t!("settings.assistant_add_provider"))
-            .dropdown_menu_with_anchor(Anchor::TopRight, add)
-    }
-
-    /// 服务商列表页：右上角添加，下面一家一张卡片；一家都没有时摆一段空状态。
-    ///
-    /// 卡片把服务商名、地址、协议与模型数都摆在明面上 —— 这是列表页要回答的
-    /// 全部问题。点进去才看它的连接参数与模型。
-    fn render_provider_list(&self) -> SettingItem {
-        let this = self.self_entity.downgrade();
-        let config = assistant_config::global();
-        let mut keywords = vec![SharedString::from(t!("settings.assistant_provider"))];
-        for provider in &config.providers {
-            keywords.push(provider.display_name());
-            keywords.push(SharedString::from(provider.base_url.clone()));
-            keywords.push(SharedString::from(provider.protocol.label()));
-            for model in &provider.models {
-                keywords.push(SharedString::from(model.name.clone()));
-            }
-        }
-
-        SettingItem::render(move |_options: &RenderOptions, _window, cx| {
-            let config = assistant_config::global();
-            let mut list = v_flex().w_full().gap_2().child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .child(Self::add_provider_button(this.clone())),
-            );
-
-            if config.providers.is_empty() {
-                list = list.child(
-                    v_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_1()
-                        .p_6()
-                        .rounded(cx.theme().radius)
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(SharedString::from(t!("settings.assistant_no_provider"))),
-                        ),
-                );
-            } else {
-                for provider in &config.providers {
-                    let id = provider.id.clone();
-                    let card_id = SharedString::from(format!("assistant-provider-card-{}", id));
-                    let default = config
-                        .find_model(&config.default_model)
-                        .filter(|(owner, _)| owner.id == provider.id)
-                        .map(|(_, model)| SharedString::from(model.name.clone()));
-                    let open = {
-                        let this = this.clone();
-                        let id = id.clone();
-                        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                            let id = id.clone();
-                            _ = this.update(cx, |this, cx| {
-                                this.open_assistant_provider(id, window, cx)
-                            });
-                        }
-                    };
-                    list = list.child(
-                        ProviderCard::new(card_id, provider.clone())
-                            .default_model(default)
-                            .on_open(open),
-                    );
-                }
-            }
-            list
-        })
-        .keywords(keywords)
-    }
-
-    /// 模型列表里的一行：模型名（等宽）与它的能力，右边编辑/收起、删除两颗键。
-    fn render_model_row(
-        &self,
-        provider_id: String,
-        model: ModelConfig,
-        editing: bool,
-    ) -> SettingItem {
-        let keyword = model.name.clone();
-        let this = self.self_entity.downgrade();
-        SettingItem::render(move |_options: &RenderOptions, _window, cx| {
-            let edit = {
-                let this = this.clone();
-                let (provider_id, model) = (provider_id.clone(), model.clone());
-                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    _ = this.update(cx, |this, cx| {
-                        if editing {
-                            this.close_model_editor(cx);
-                            window.refresh();
-                        } else {
-                            this.open_model_editor(
-                                provider_id.clone(),
-                                Some(model.clone()),
-                                window,
-                                cx,
-                            );
-                        }
-                    });
-                }
-            };
-            let delete = {
-                let this = this.clone();
-                let (provider_id, model_id) = (provider_id.clone(), model.id.clone());
-                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    let retain_id = model_id.clone();
-                    update_assistant_provider(&provider_id, cx, |provider| {
-                        provider.models.retain(|known| known.id != retain_id)
-                    });
-                    _ = this.update(cx, |this, cx| {
-                        if this.assistant_model_editor.as_ref().is_some_and(|editor| {
-                            editor.provider_id == provider_id && editor.model_id == model_id
-                        }) {
-                            this.close_model_editor(cx);
-                        }
-                    });
-                    window.refresh();
-                }
-            };
-            h_flex()
-                .w_full()
-                .gap_2()
-                .items_center()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_sm()
-                                .truncate()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .child(SharedString::from(model.name.clone())),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(model_capabilities(&model)),
-                        ),
-                )
-                .child(
-                    Button::new(SharedString::from(format!(
-                        "assistant-model-edit-{}",
-                        model.id
-                    )))
-                    .ghost()
-                    .small()
-                    .icon(if editing {
-                        Icon::new(IconName::ChevronDown)
-                    } else {
-                        Icon::new(AppIcon::Pencil)
-                    })
-                    .tooltip(if editing {
-                        t!("settings.assistant_collapse_model")
-                    } else {
-                        t!("settings.assistant_edit_model")
-                    })
-                    .on_click(edit),
-                )
-                .child(
-                    Button::new(SharedString::from(format!(
-                        "assistant-model-delete-{}",
-                        model.id
-                    )))
-                    .ghost()
-                    .small()
-                    .icon(Icon::new(AppIcon::Trash))
-                    .tooltip(t!("settings.assistant_delete_model"))
-                    .on_click(delete),
-                )
-        })
-        .keywords([keyword])
-    }
-
-    /// 展开的模型表单：整块铺在那一行下面。
-    fn render_model_editor_item(form: Entity<ModelForm>) -> SettingItem {
-        SettingItem::render(move |_options: &RenderOptions, _window, _cx| {
-            div().w_full().child(form.clone())
-        })
-    }
-
-    /// 模型分节的小标题。详情页与列表页同在一个"服务商"组里，模型不再是
-    /// 单独的组（否则设置窗口左侧的子导航会跟着层级跳）。
-    fn render_models_header() -> SettingItem {
-        SettingItem::render(|_options: &RenderOptions, _window, _cx| {
-            div()
-                .w_full()
-                .pt_2()
-                .text_sm()
-                .font_medium()
-                .child(SharedString::from(t!("settings.assistant_models")))
-        })
-        .keywords([SharedString::from(t!("settings.assistant_models"))])
-    }
-
-    /// 模型列表末尾的"+ 添加模型"；一家都没有时在前面补一句"还没有模型"。
-    fn render_add_model_button(&self, provider_id: String, empty: bool) -> SettingItem {
-        let this = self.self_entity.downgrade();
-        SettingItem::render(move |_options: &RenderOptions, _window, cx| {
-            let this = this.clone();
-            let id = provider_id.clone();
-            h_flex()
-                .w_full()
-                .gap_2()
-                .items_center()
-                .when(empty, |row| {
-                    row.child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(SharedString::from(t!("settings.assistant_no_models"))),
-                    )
-                })
-                .child(
-                    Button::new("assistant-model-add")
-                        .outline()
-                        .small()
-                        .ml_auto()
-                        .icon(IconName::Plus)
-                        .label(t!("settings.assistant_add_model"))
-                        .on_click(move |_, window, cx| {
-                            let id = id.clone();
-                            _ = this.update(cx, |this, cx| {
-                                this.open_model_editor(id, None, window, cx)
-                            });
-                        }),
-                )
-        })
-        .keywords([SharedString::from(t!("settings.assistant_add_model"))])
-    }
-
-    /// 智能助手页：服务商列表、服务商详情与执行模式。
-    ///
-    /// 两级：列表页一家一张卡片；点进去是这一家的详情 —— 连接信息、挂在它下面
-    /// 的模型。添加服务商是一个菜单：内置的几家一键填好名称、协议、地址、开关
-    /// 写法与常用模型，"自定义"全空着；API Key 永远要用户自己给。模型的增改走
-    /// 一张行内展开的小表（[`ModelForm`]），每一行写着模型名与它的能力
-    /// （看不看得了图、认哪几档思考强度）。
-    ///
-    /// "思考开关参数"只在 Chat Completions 协议下出现：另外两种协议的写法是
-    /// 定死的（见 [`crate::assistant::thinking`]）。
-    fn assistant_page(&self) -> SettingPage {
-        let provider_group = match self.assistant_provider() {
-            Some(provider) => self.assistant_detail_group(&provider),
-            None => SettingGroup::new()
-                .title(t!("settings.assistant_provider"))
-                .description(SharedString::from(t!(
-                    "settings.assistant_provider_list_hint"
-                )))
-                .item(self.render_provider_list()),
-        };
-
-        // 执行模式单独一组：它管的不是"用哪个模型"，是"命令要不要送审"。
-        let execution_group = SettingGroup::new()
-            .title(t!("settings.assistant_execution"))
-            .item(
-                SettingItem::new(
-                    t!("settings.assistant_auto"),
-                    SettingField::switch(
-                        |_cx: &App| assistant_config::global().auto_execute,
-                        |checked: bool, cx: &mut App| {
-                            let mut config = assistant_config::global();
-                            config.auto_execute = checked;
-                            persist_assistant_config(config, cx);
-                        },
-                    ),
-                )
-                .description(SharedString::from(t!("settings.assistant_auto_hint"))),
-            );
-
-        SettingPage::new(t!("settings.tab_assistant"))
-            .icon(AppIcon::Sparkles)
-            .default_open(true)
-            .resettable(false)
-            .group(provider_group)
-            .group(execution_group)
-    }
-
-    /// 一家服务商的详情：返回行、连接设置、模型列表（含行内展开的表单）与
-    /// 删除入口。
-    ///
-    /// 与列表页同在一个"服务商"组里：设置窗口左侧的子导航是按组标题生成的，
-    /// 组标题一旦跟着层级换，导航就会跟着跳（见 `gpui_kit` 的 `Settings`）。
-    fn assistant_detail_group(&self, provider: &Provider) -> SettingGroup {
-        let id = provider.id.clone();
-        let name = provider.display_name();
-        let protocol = provider.protocol.label();
-        let this = self.self_entity.downgrade();
-
-        let back = {
-            let this = this.clone();
-            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                _ = this.update(cx, |this, cx| this.back_to_assistant_providers(window, cx));
-            }
-        };
-        let back_item = SettingItem::render(move |_options: &RenderOptions, _window, cx| {
-            h_flex()
-                .w_full()
-                .gap_2()
-                .items_center()
-                .child(
-                    Button::new("assistant-provider-back")
-                        .ghost()
-                        .small()
-                        .icon(IconName::ChevronLeft)
-                        .label(t!("settings.assistant_back"))
-                        .on_click(back.clone()),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .font_medium()
-                        .child(name.clone()),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(SharedString::from(protocol)),
-                )
-        })
-        .keywords([
-            provider.display_name(),
-            SharedString::from(provider.base_url.clone()),
-        ]);
-
-        let mut group = SettingGroup::new()
-            .title(t!("settings.assistant_provider"))
-            .item(back_item)
-            .item(SettingItem::render(
-                |_options: &RenderOptions, _window, _cx| {
-                    div()
-                        .w_full()
-                        .pt_1()
-                        .text_sm()
-                        .font_medium()
-                        .child(SharedString::from(t!("settings.assistant_connection")))
-                },
-            ))
-            .item(SettingItem::new(
-                t!("settings.assistant_name"),
-                self.text_input(&self.assistant.name, false),
-            ))
-            .item(SettingItem::new(
-                t!("settings.assistant_protocol"),
-                SettingField::dropdown(
-                    ProviderProtocol::ALL
-                        .into_iter()
-                        .map(|protocol| {
-                            (
-                                SharedString::from(protocol.as_str()),
-                                SharedString::from(protocol.label()),
-                            )
-                        })
-                        .collect(),
-                    {
-                        let protocol = provider.protocol;
-                        move |_cx: &App| SharedString::from(protocol.as_str())
-                    },
-                    {
-                        let id = id.clone();
-                        move |value: SharedString, cx: &mut App| {
-                            update_assistant_provider(&id, cx, |provider| {
-                                provider.protocol = ProviderProtocol::from_str_or_default(&value)
-                            });
-                            // 开关写法那一项要不要露出来跟着协议走，重画这一页。
-                            defer_with_settings_window(cx, |window, _| window.refresh());
-                        }
-                    },
-                ),
-            ))
-            .item(SettingItem::new(
-                t!("settings.assistant_base_url"),
-                self.text_input(&self.assistant.base_url, false),
-            ))
-            .item(SettingItem::new(
-                t!("settings.assistant_api_key"),
-                self.text_input(&self.assistant.api_key, true),
-            ));
-
-        if provider.protocol == ProviderProtocol::OpenAi {
-            group = group.item(
-                SettingItem::new(
-                    t!("settings.assistant_thinking_switch"),
-                    SettingField::dropdown(
-                        ThinkingSwitch::ALL
-                            .into_iter()
-                            .map(|switch| {
-                                (
-                                    SharedString::from(switch.as_str()),
-                                    thinking_switch_label(switch),
-                                )
-                            })
-                            .collect(),
-                        {
-                            let switch = provider.thinking_switch;
-                            move |_cx: &App| SharedString::from(switch.as_str())
-                        },
-                        {
-                            let id = id.clone();
-                            move |value: SharedString, cx: &mut App| {
-                                update_assistant_provider(&id, cx, |provider| {
-                                    provider.thinking_switch =
-                                        ThinkingSwitch::from_str_or_default(&value)
-                                });
-                                defer_with_settings_window(cx, |window, _| window.refresh());
-                            }
-                        },
-                    ),
-                )
-                .description(SharedString::from(t!(
-                    "settings.assistant_thinking_switch_hint"
-                ))),
-            );
-        }
-
-        // 模型列表：正在编辑的那一行后面紧跟它的表单；新建的表单排在最后。
-        let mut model_items = Vec::new();
-        let mut model_ids = Vec::new();
-        for model in &provider.models {
-            model_ids.push(model.id.clone());
-            let editing = self
-                .assistant_model_editor
-                .as_ref()
-                .is_some_and(|editor| editor.provider_id == id && editor.model_id == model.id);
-            model_items.push(self.render_model_row(id.clone(), model.clone(), editing));
-            if editing {
-                if let Some(editor) = &self.assistant_model_editor {
-                    model_items.push(Self::render_model_editor_item(editor.form.clone()));
-                }
-            }
-        }
-        let new_editor = self
-            .assistant_model_editor
-            .as_ref()
-            .filter(|editor| editor.provider_id == id && !model_ids.contains(&editor.model_id));
-        if let Some(editor) = new_editor {
-            model_items.push(Self::render_model_editor_item(editor.form.clone()));
-        }
-        let empty = provider.models.is_empty() && new_editor.is_none();
-
-        let delete = {
-            let this = this.clone();
-            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                _ = this.update(cx, |this, cx| {
-                    this.confirm_delete_assistant_provider(window, cx)
-                });
-            }
-        };
-        let delete_item = SettingItem::render(move |_options: &RenderOptions, _window, _cx| {
-            h_flex().w_full().pt_4().child(
-                Button::new("assistant-provider-delete")
-                    .danger()
-                    .small()
-                    .icon(Icon::new(AppIcon::Trash))
-                    .label(t!("settings.assistant_delete_provider"))
-                    .on_click(delete.clone()),
-            )
-        });
-
-        group
-            .item(Self::render_models_header())
-            .items(model_items)
-            .item(self.render_add_model_button(id.clone(), empty))
-            .item(delete_item)
     }
 
     /// 数据备份与恢复页：WebDAV 与 S3 兼容协议配置、频率、保留副本数、AES 加密与操作。

@@ -10,6 +10,7 @@
                 base_url: "https://relay.example.com/v1".into(),
                 api_key: "sk-relay".into(),
                 thinking_switch: ThinkingSwitch::ThinkingType,
+                proxy: ProviderProxy::default(),
                 models: vec![
                     ModelConfig {
                         id: "a".into(),
@@ -233,4 +234,68 @@
             Some(ThinkingEffort::None)
         );
         assert_eq!(config.title_target("b").unwrap().effort, None);
+    }
+
+    /// 供应商代理配置完整往返编解码，并随 `target` / `title_target` 送到运行侧；
+    /// 老配置 JSON 缺 `proxy` 字段时平滑读成直连（`Disabled`）。
+    #[test]
+    fn provider_proxy_round_trips_and_propagates_to_targets() {
+        let mut config = two_models();
+        config.providers[0].proxy = ProviderProxy {
+            mode: ProviderProxyMode::Custom,
+            scheme: ProviderProxyScheme::Http,
+            host: "10.20.0.5".into(),
+            port: 8080,
+            username: "ops".into(),
+            password: "p@ss:word".into(),
+        };
+        assert_eq!(decode(&encode(&config)), config);
+        assert_eq!(config.target("a", None).unwrap().proxy, config.providers[0].proxy);
+        assert_eq!(config.title_target("a").unwrap().proxy, config.providers[0].proxy);
+        assert_eq!(config.providers[0].proxy.request_url(), "http://10.20.0.5:8080");
+        assert_eq!(
+            config.providers[0].proxy.preview_url(),
+            "http://ops:***@10.20.0.5:8080"
+        );
+
+        let old = r#"{"providers":[{"id":"p","name":"Old","models":[{"id":"m","name":"x"}]}]}"#;
+        assert_eq!(
+            decode(old).providers[0].proxy,
+            ProviderProxy::default(),
+            "老配置没有 proxy 字段时必须平滑回退到直连"
+        );
+    }
+
+    /// 实际请求路径预览与 rig 行为对齐：Anthropic 剥掉末尾多粘的 `/v1` 或 `/v1/messages`。
+    #[test]
+    fn effective_endpoint_matches_protocol_rules() {
+        let openai = Provider {
+            protocol: ProviderProtocol::OpenAi,
+            base_url: "https://relay.example.com/v1/".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            openai.effective_endpoint(),
+            ("https://relay.example.com/v1".into(), "/chat/completions")
+        );
+
+        let anthropic_with_v1 = Provider {
+            protocol: ProviderProtocol::Anthropic,
+            base_url: "https://relay.example.com/v1/".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            anthropic_with_v1.effective_endpoint(),
+            ("https://relay.example.com".into(), "/v1/messages")
+        );
+
+        let anthropic_default = Provider {
+            protocol: ProviderProtocol::Anthropic,
+            ..Default::default()
+        };
+        assert_eq!(
+            anthropic_default.effective_endpoint(),
+            ("https://api.anthropic.com".into(), "/v1/messages")
+        );
+        assert_eq!(anthropic_default.display_host(), "api.anthropic.com");
     }

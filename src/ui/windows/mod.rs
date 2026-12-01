@@ -11,10 +11,12 @@
 
 mod credential_vault;
 mod host_form;
+mod llm_config;
 mod settings;
 mod trusted_hosts;
 
 pub use credential_vault::CredentialVaultWindow;
 pub use host_form::HostFormWindow;
-pub use settings::{SettingsTab, SettingsWindow, persist_assistant_config, show_fps_monitor};
+pub use llm_config::{LlmConfigWindow, persist_assistant_config};
+pub use settings::{SettingsWindow, show_fps_monitor};
 pub use trusted_hosts::TrustedHostsWindow;

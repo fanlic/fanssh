@@ -160,7 +160,7 @@ use crate::ui::menus::{
 use crate::ui::panels::{ActiveCenterPanel, SessionEvent, TerminalPanel};
 use crate::ui::theme::{AppIcon, palette};
 use crate::ui::views::{GUTTER, HEADER_HEIGHT, right_collapse_button};
-use crate::ui::windows::{SettingsTab, SettingsWindow, persist_assistant_config};
+use crate::ui::windows::{LlmConfigWindow, persist_assistant_config};
 use crate::ui::Workspace;
 use rust_i18n::t;
 
@@ -2446,7 +2446,7 @@ impl AssistantPanel {
                     _ = this.update(cx, |this, cx| this.choose_model(model_id, cx));
                 }
             })
-            .on_manage(|_, cx| SettingsWindow::open_at(SettingsTab::Assistant, cx))
+            .on_manage(|_, cx| LlmConfigWindow::open(cx))
             .into_any_element(),
         ];
         if let Some((_, model)) = resolved

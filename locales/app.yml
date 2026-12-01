@@ -54,6 +54,9 @@ menu.vault:
 menu.trusted_hosts:
   en: Trusted Hosts
   zh-CN: 可信主机
+menu.llm_config:
+  en: LLM Providers
+  zh-CN: 大模型配置
 menu.edit:
   en: Edit
   zh-CN: 编辑
@@ -109,6 +112,9 @@ settings_menu.vault:
 settings_menu.trusted_hosts:
   en: Trusted Hosts
   zh-CN: 可信主机
+settings_menu.llm_config:
+  en: LLM Providers
+  zh-CN: 大模型配置
 
 # ── 命令中心（标题栏中间的搜索框） ───────────────────────────────────────
 command_center.search:
@@ -1289,6 +1295,9 @@ backup_restore.delete_failed:
 palette.open_settings_window:
   en: Open preferences window
   zh-CN: 打开偏好设置窗口
+palette.open_llm_config:
+  en: Open LLM provider settings
+  zh-CN: 打开大模型接口配置
 Settings.search_placeholder:
   en: Search settings...
   zh-CN: 搜索偏好设置...
@@ -6181,9 +6190,245 @@ model_form.name_taken:
 model_form.save:
   en: Save
   zh-CN: 保存
+model_form.save_add:
+  en: Add model
+  zh-CN: 添加模型
+model_form.save_changes:
+  en: Save changes
+  zh-CN: 保存更改
 model_form.cancel:
   en: Cancel
   zh-CN: 取消
+model_form.effort_preset_on_off:
+  en: On / Off
+  zh-CN: 仅开/关
+model_form.effort_preset_common:
+  en: Common 4
+  zh-CN: 常用 4 档
+model_form.effort_preset_clear:
+  en: Clear
+  zh-CN: 清空
+model_form.max_tokens_placeholder_anthropic:
+  en: 'Default %{value} if empty'
+  zh-CN: '留空按 %{value} 发送'
+model_form.max_tokens_placeholder_other:
+  en: Provider default if empty
+  zh-CN: 留空由服务商决定
+model_form.max_tokens_hint_anthropic:
+  en: 'Required by Anthropic: left empty, sends %{value}. Pick 64k for long replies.'
+  zh-CN: 'Anthropic 协议必填 max_tokens，留空默认按 %{value} 发送；长回复建议选 64k。'
+model_form.max_tokens_hint_other:
+  en: Optional. Left empty, omits max_tokens and uses the provider’s default.
+  zh-CN: 可选。留空时不附带 max_tokens，使用服务商默认值。
+
+# ── 大模型接口配置独立窗口（src/ui/windows/llm_config.rs） ──────────────────
+llm_config.window_title:
+  en: LLM Providers
+  zh-CN: 大模型接口配置
+llm_config.summary:
+  en: '%{providers} providers · %{models} models'
+  zh-CN: '%{providers} 家 · %{models} 模型'
+llm_config.summary_empty:
+  en: Not configured
+  zh-CN: 尚未配置
+llm_config.search_placeholder:
+  en: Filter providers or models…
+  zh-CN: 筛选服务商或模型…
+llm_config.add_short:
+  en: Add
+  zh-CN: 添加
+llm_config.preset_section:
+  en: Built-in presets
+  zh-CN: 内置服务商预填
+llm_config.custom_provider:
+  en: Custom provider
+  zh-CN: 自定义服务商
+llm_config.custom_blank:
+  en: Blank
+  zh-CN: 空白配置
+llm_config.empty_filter:
+  en: No matching providers or models
+  zh-CN: 无匹配的服务商或模型
+llm_config.default_model_label:
+  en: Default model for new chats
+  zh-CN: 新对话默认模型
+llm_config.default_model_none:
+  en: No model configured
+  zh-CN: 尚未设置模型
+llm_config.default_badge:
+  en: Default
+  zh-CN: 默认
+llm_config.set_default_tooltip:
+  en: Set as default model for new chats
+  zh-CN: 设为新对话默认模型
+llm_config.is_default_tooltip:
+  en: Current default model
+  zh-CN: 当前默认模型
+llm_config.status_ready:
+  en: Ready
+  zh-CN: 已就绪
+llm_config.status_no_key:
+  en: Missing API Key
+  zh-CN: 未填 API Key
+llm_config.status_no_models:
+  en: No models
+  zh-CN: 未添加模型
+llm_config.status_proxy_invalid:
+  en: Incomplete proxy
+  zh-CN: 代理未填完整
+llm_config.status_clash_off:
+  en: Clash stopped
+  zh-CN: Clash 未运行
+llm_config.key_required_hint:
+  en: Required before sending requests
+  zh-CN: 必填，填写后方可发起模型请求
+llm_config.thinking_hint_thinking_type:
+  en: 'Sends {"thinking":{"type":"enabled|disabled"}} — Zhipu, DeepSeek, Doubao and most relays.'
+  zh-CN: '发送 {"thinking":{"type":"enabled|disabled"}} — 适用于智谱、DeepSeek、豆包及多数中转站。'
+llm_config.thinking_hint_enable_thinking:
+  en: 'Sends {"enable_thinking":true|false} — Qwen (DashScope) and SiliconFlow.'
+  zh-CN: '发送 {"enable_thinking":true|false} — 适用于千问（DashScope）与硅基流动。'
+llm_config.thinking_hint_off:
+  en: 'Sends only reasoning_effort without a toggle field — official OpenAI.'
+  zh-CN: '仅发送 reasoning_effort，不附带开关字段 — 适用于 OpenAI 官方接口。'
+llm_config.proxy_label:
+  en: Network proxy
+  zh-CN: 网络代理
+llm_config.proxy_mode_disabled:
+  en: No proxy
+  zh-CN: 不使用代理
+llm_config.proxy_mode_global:
+  en: Follow global
+  zh-CN: 跟随全局
+llm_config.proxy_mode_clash:
+  en: Via Clash
+  zh-CN: 经 Clash
+llm_config.proxy_mode_custom:
+  en: Custom
+  zh-CN: 自定义
+llm_config.proxy_sub_disabled:
+  en: Direct
+  zh-CN: 直连
+llm_config.proxy_sub_global_on:
+  en: Follow global proxy
+  zh-CN: 跟随全局代理
+llm_config.proxy_sub_global_off:
+  en: Follow global (direct)
+  zh-CN: 跟随全局（直连）
+llm_config.proxy_sub_clash_on:
+  en: Via Clash
+  zh-CN: 经 Clash 代理
+llm_config.proxy_sub_clash_off:
+  en: Via Clash (stopped)
+  zh-CN: 经 Clash（未运行）
+llm_config.proxy_sub_custom:
+  en: 'Custom %{scheme}'
+  zh-CN: '自定义 %{scheme}'
+llm_config.proxy_rail_global:
+  en: Global
+  zh-CN: 全局
+llm_config.proxy_rail_clash:
+  en: Clash
+  zh-CN: Clash
+llm_config.proxy_rail_custom:
+  en: Proxy
+  zh-CN: 代理
+llm_config.proxy_hint_disabled:
+  en: Connects directly to the endpoint, ignoring global proxy and Clash.
+  zh-CN: 直连目标接口地址，不使用全局代理或 Clash。
+llm_config.proxy_hint_global_on:
+  en: 'Following global proxy: %{address}'
+  zh-CN: '当前跟随全局代理：%{address}'
+llm_config.proxy_hint_global_off:
+  en: Global proxy is off, so requests connect directly (configure under Preferences → Network Proxy).
+  zh-CN: 全局代理未开启，此服务商当前将直连（可在「设置 → 网络代理」配置）。
+llm_config.proxy_hint_clash_on:
+  en: 'Routing via built-in Clash mixed port %{address}'
+  zh-CN: '经由内置 Clash 混合入口 %{address} 转发请求'
+llm_config.proxy_hint_clash_off:
+  en: Clash is not running. Start a subscription in the sidebar before sending requests.
+  zh-CN: Clash 未运行，发起请求前请先在左侧边栏启动一条订阅。
+llm_config.proxy_scheme:
+  en: Protocol
+  zh-CN: 代理协议
+llm_config.proxy_host:
+  en: Proxy server
+  zh-CN: 代理服务器
+llm_config.proxy_port:
+  en: Port
+  zh-CN: 端口
+llm_config.proxy_username:
+  en: Username
+  zh-CN: 用户名
+llm_config.proxy_password:
+  en: Password
+  zh-CN: 密码
+llm_config.proxy_optional:
+  en: Optional
+  zh-CN: 可留空
+llm_config.proxy_username_placeholder:
+  en: Leave empty if no auth
+  zh-CN: 无需认证留空
+llm_config.proxy_custom_preview:
+  en: 'Routes via %{url} (kept when switching to another mode).'
+  zh-CN: '请求将经由 %{url} 转发（切换其它代理档位时已填参数会保留）。'
+llm_config.models_empty_title:
+  en: No models added to this provider yet
+  zh-CN: 此服务商下尚未添加模型
+llm_config.models_empty_hint:
+  en: Add at least one model ID (e.g. gpt-4o, claude-sonnet-4-5) to pick it in AI Assistant.
+  zh-CN: 添加至少一个模型 ID（例如 gpt-4o、claude-sonnet-4-5），即可在 AI 助手输入框中选用。
+llm_config.add_first_model:
+  en: Add first model
+  zh-CN: 添加第一个模型
+llm_config.cap_vision:
+  en: Images
+  zh-CN: 图片
+llm_config.cap_thinking_on_off:
+  en: On / Off
+  zh-CN: 开 / 关
+llm_config.cap_thinking_levels:
+  en: '%{count} levels (%{first}–%{last})'
+  zh-CN: '%{count} 档 (%{first}–%{last})'
+llm_config.cap_default_8k:
+  en: Default 8k
+  zh-CN: 默认 8k
+llm_config.test_connection:
+  en: Test connection
+  zh-CN: 测试连接
+llm_config.test_running:
+  en: Testing…
+  zh-CN: 测试中…
+llm_config.test_ok:
+  en: 'OK · %{ms}ms'
+  zh-CN: '已连通 · %{ms}ms'
+llm_config.test_key_required:
+  en: Enter an API Key first.
+  zh-CN: 请先填写 API Key。
+llm_config.test_auth_failed:
+  en: Invalid API Key (401/403)
+  zh-CN: 密钥无效（401/403）
+llm_config.test_timeout:
+  en: Connection timed out
+  zh-CN: 连接超时
+llm_config.test_failed_short:
+  en: Test failed
+  zh-CN: 连接失败
+llm_config.onboard_title:
+  en: Add your first LLM provider
+  zh-CN: 添加第一家大模型服务商
+llm_config.onboard_desc:
+  en: Each provider holds its protocol, endpoint, API Key and proxy settings. Pick a built-in preset to prefill defaults, then enter your API Key.
+  zh-CN: 每个服务商保存一份接口协议、地址、密钥与代理设置，模型挂在其下。选择内置预设可一键填入默认参数，仅需补全密钥即可开始对话。
+llm_config.onboard_custom_title:
+  en: + Custom provider
+  zh-CN: + 自定义服务商
+llm_config.onboard_custom_tag:
+  en: Relay / Local
+  zh-CN: 中转 / 本地
+llm_config.onboard_custom_desc:
+  en: Configure protocol, Base URL and models manually
+  zh-CN: 手动填写协议、Base URL 与模型
 
 # ── 主机信任确认弹窗 ──────────────────────────────────────────────────────────
 host_trust.title:
