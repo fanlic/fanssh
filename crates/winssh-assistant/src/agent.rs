@@ -496,7 +496,7 @@ pub async fn run(input: RunInput) -> Result<()> {
 /// 按协议把这一场要连的模型造出来。rig 0.43 起客户端就是"一份配置放在一条
 /// 传输上"，造的时候不会失败（地址、密钥的毛病都在第一次请求时才报），传输
 /// 是整个进程共用的那个 reqwest 客户端。
-fn completion_model(target: &ModelTarget) -> DynModel<Completion> {
+pub(crate) fn completion_model(target: &ModelTarget) -> DynModel<Completion> {
     let model = target.model.trim();
     match target.protocol {
         // Chat Completions 那一档，不是 Responses API：DeepSeek、Zhipu、千问的

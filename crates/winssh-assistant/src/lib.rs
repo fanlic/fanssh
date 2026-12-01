@@ -26,6 +26,7 @@ pub mod image;
 pub mod local;
 pub mod shell;
 pub mod thinking;
+pub mod title;
 pub mod transfer;
 
 pub use agent::{
@@ -38,6 +39,7 @@ pub use config::{
     matching_preset, preset,
 };
 pub use thinking::{ThinkingEffort, ThinkingSwitch};
+pub use title::generate_title;
 pub use image::ChatImage;
 pub use local::{LocalAction, LocalReview};
 pub use shell::{LocalCommand, ShellKind};

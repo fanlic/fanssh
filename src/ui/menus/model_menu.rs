@@ -28,10 +28,10 @@ const MENU_MIN_WIDTH: Pixels = px(220.);
 
 /// 键最宽多宽：模型名再长（`claude-sonnet-4-5-20250929`）也不能把发送键挤出
 /// 输入行，放不下的部分省略号收掉，菜单里看全名。
-const BUTTON_MAX_WIDTH: Pixels = px(170.);
+const BUTTON_MAX_WIDTH: Pixels = px(165.);
 
-/// 再窄也留这么宽：省略号前至少还看得见几个字。
-const BUTTON_MIN_WIDTH: Pixels = px(64.);
+/// 再窄也留这么宽：省略号前至少还看得见几个字（280px 极窄侧栏也放得下）。
+const BUTTON_MIN_WIDTH: Pixels = px(52.);
 
 /// 菜单最高多高：配了十几个模型时在菜单里滚，不顶出窗口。
 const MENU_MAX_HEIGHT: Pixels = px(360.);
@@ -144,7 +144,7 @@ impl ModelMenu {
 
         Button::new(id)
             .ghost()
-            .small()
+            .xsmall()
             .w_full()
             .label(label)
             .dropdown_caret(true)

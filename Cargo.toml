@@ -268,8 +268,8 @@ rand = "0.10"
 # reqwest 传输拆成了单独的 crate），客户端的 `client()` 构造器门在它后面；
 # `rustls` 给它开 TLS，少了它 https 地址一个都连不上。`derive` 特性
 # 不开：工具都是手写的 `Tool` impl，用不着再拖一份宏展开的依赖。
-rig-agent = { version = "0.46", default-features = false }
-rig-core = { version = "0.46", default-features = false, features = ["reqwest", "rustls"] }
+rig-agent = { version = "0.47", default-features = false }
+rig-core = { version = "0.47", default-features = false, features = ["reqwest", "rustls"] }
 
 # 界面文案的多语言查表。选 rust-i18n 是因为组件库自己就在用它（见
 # `refs/gpui-kit/crates/component/src/lib.rs` 的 `i18n!`）：同一个库意味着

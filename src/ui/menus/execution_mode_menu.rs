@@ -66,6 +66,16 @@ impl ExecutionMode {
         .into()
     }
 
+    /// 落在输入行底栏触发键上的短名：280px 极窄宽度下也不挤压模型选择键。
+    /// 点开菜单后仍展示完整名称与说明。
+    fn short_label(self) -> SharedString {
+        match self {
+            Self::Manual => t!("execution_mode.manual_short"),
+            Self::Auto => t!("execution_mode.auto_short"),
+        }
+        .into()
+    }
+
     fn hint(self) -> SharedString {
         match self {
             Self::Manual => t!("execution_mode.manual_hint"),
@@ -147,19 +157,22 @@ impl RenderOnce for ExecutionModeMenu {
         let on_change = self.on_change;
 
         Button::new(self.id)
-            .small()
+            .xsmall()
             .map(|this| match mode {
                 ExecutionMode::Manual => this.ghost(),
                 ExecutionMode::Auto => this.custom(
                     ButtonCustomVariant::new(cx)
-                        .color(cx.theme().transparent)
+                        .color(palette::amber().opacity(0.10))
                         .foreground(palette::amber())
-                        .hover(palette::amber().opacity(0.12))
-                        .active(palette::amber().opacity(0.18)),
+                        .hover(palette::amber().opacity(0.16))
+                        .active(palette::amber().opacity(0.22)),
                 ),
             })
-            .icon(Icon::new(mode.icon()))
-            .label(mode.label())
+            .icon(Icon::new(mode.icon()).text_color(match mode {
+                ExecutionMode::Manual => palette::teal(),
+                ExecutionMode::Auto => palette::amber(),
+            }))
+            .label(mode.short_label())
             .dropdown_caret(true)
             .tooltip(t!("execution_mode.tooltip"))
             // 输入行贴着面板底边，菜单往上开。

@@ -71,11 +71,18 @@ impl RenderOnce for ThinkingEffortMenu {
             on_change,
         } = self;
 
+        // 落在触发键上的短名：`medium` 缩成 `med`，280px 极窄宽度下多给模型名让出几位；
+        // 点开菜单后仍展示完整英文参数值。
+        let short_label = match current {
+            ThinkingEffort::Medium => "med",
+            other => other.as_str(),
+        };
+
         Button::new(id)
             .ghost()
-            .small()
+            .xsmall()
             .icon(Icon::new(AppIcon::Brain))
-            .label(current.as_str())
+            .label(short_label)
             .dropdown_caret(true)
             .tooltip(t!("thinking_menu.tooltip"))
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {

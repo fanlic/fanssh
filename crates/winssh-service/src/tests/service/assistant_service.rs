@@ -332,3 +332,39 @@
             assert_eq!(bodies, [reply, MessageBody::text("好")]);
         });
     }
+
+    /// 自动生成的简短标题回写库里后读得回来，且不改动"最近动过"先后；
+    /// 对话已删时报错。
+    #[test]
+    fn renaming_a_conversation_persists_without_reordering() {
+        db::runtime().block_on(async {
+            let service = AssistantService::in_memory().await.unwrap();
+            let first = service
+                .create_conversation("先问第一段长长的问题", "host-a", "", None)
+                .await
+                .unwrap();
+            let second = service
+                .create_conversation("再问第二段", "host-a", "", None)
+                .await
+                .unwrap();
+
+            service
+                .rename_conversation(&first.id, "排查 Nginx 502 超时")
+                .await
+                .unwrap();
+
+            let listed = service.conversations_for_host("host-a").await.unwrap();
+            assert_eq!(listed.len(), 2);
+            assert_eq!(listed[0].id, second.id, "改标题不该把旧对话顶到最前");
+            assert_eq!(listed[1].id, first.id);
+            assert_eq!(listed[1].title.as_ref(), "排查 Nginx 502 超时");
+
+            assert!(
+                service
+                    .rename_conversation("chat-gone", "新标题")
+                    .await
+                    .is_err(),
+                "对话已经删了要报错"
+            );
+        });
+    }

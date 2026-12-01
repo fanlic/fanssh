@@ -215,3 +215,22 @@
         let old = r#"{"providers":[{"id":"p","models":[{"id":"m","name":"x"}]}]}"#;
         assert_eq!(decode(old).providers[0].models[0].max_tokens, None);
     }
+
+    /// 自动生成标题用的目标：思考强度压到该模型认的最低档（支持 `none` 就关掉），
+    /// 且永远关闭 vision。
+    #[test]
+    fn title_target_picks_lowest_thinking_effort_and_disables_vision() {
+        let mut config = two_models();
+        let low = config.title_target("a").unwrap();
+        assert_eq!(low.effort, Some(ThinkingEffort::Low));
+        assert!(!low.vision);
+
+        config.providers[0].models[0]
+            .efforts
+            .push(ThinkingEffort::None);
+        assert_eq!(
+            config.title_target("a").unwrap().effort,
+            Some(ThinkingEffort::None)
+        );
+        assert_eq!(config.title_target("b").unwrap().effort, None);
+    }

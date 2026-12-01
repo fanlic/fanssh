@@ -173,6 +173,24 @@ impl AssistantService {
         .await
     }
 
+    /// 改掉一段对话的标题（自动生成的简短标题回写）。
+    pub async fn rename_conversation(&self, id: &str, title: &str) -> Result<()> {
+        let this = self.clone();
+        let id = id.to_owned();
+        let title = title.to_owned();
+        db::run(async move {
+            if !this
+                .repo
+                .update_conversation_title(&this.db, &id, &title)
+                .await?
+            {
+                return Err(anyhow!("{}", t!("assistant.missing_conversation")));
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// 删除一段对话，消息连带删掉。
     pub async fn delete_conversation(&self, id: &str) -> Result<()> {
         let this = self.clone();

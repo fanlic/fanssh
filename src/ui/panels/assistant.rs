@@ -1,22 +1,24 @@
-//! 智能助手面板：右侧边栏里的一块对话面板（右活动栏第四个条目）。
+//! 智能助手面板：右侧边栏里的一块高密度对话面板（右活动栏第五个条目）。
 //!
 //! 它常驻在 [`crate::ui::Workspace`] 上，由右栏借去画，开合与宽度归右栏
 //! （[`crate::ui::Workspace::right_open`] / `right_resizable`），不再进 Dock。
-//! 在右栏时没有标签条代画标题，正文自己顶上那一行（[`Self::render_sidebar_header`]）：
-//! 当前对话（点开换一段）、自动执行警示牌、新开与删除、收起右栏。
+//! 顶栏（[`Self::render_sidebar_header`]）放当前对话（点开换一段，首轮提问后
+//! 由后台异步生成简短标题回写）、新开与删除、收起右栏；紧贴其下是一条 24px
+//! 吸顶上下文细带（[`Self::render_context_ribbon`]），常驻展示当前绑定的会话、
+//! 连接状态、命令统计或自动执行警示。
 //!
 //! [`Panel`] / [`BasePanel`] 的钩子（[`Panel::title`]、[`Panel::title_suffix`]、
 //! [`Panel::toolbar_buttons`]）留着 —— 真把它停进 Dock 时（测试外壳就是这么做的）
 //! 标题那一行改由 Dock 的标签条代画，正文就不重复画（`sidebar` 开关）。
 //!
-//! 消息流用组件库的 [`MessageScroller`]（虚拟列表 + 跟尾 + 回到最新），
-//! 消息本体四种画法：用户的话靠右的实底气泡、助手的话靠左的 Markdown（脚注
-//! 里复制键旁边写着模型与 tokens/s，等那一场跑完才落）、模型的思考一段灰字、
-//! 命令执行卡片一块带命令与输出的边框盒。
+//! 消息流用组件库的 [`MessageScroller`]（虚拟列表 + 跟尾 + 回到最新），采用高密度
+//! 「运维流水线」画法：用户提问通栏浅底 + 左侧 2px 品牌蓝条（悬停右上浮出复制键）、
+//! 连续的思考/命令/传输步骤以左侧细导轨与 3px 紧贴堆叠收拢成一条执行链（折叠态
+//! 命令条固定 26px 单行）、助手回复通栏紧凑 Markdown + 18px 单行等宽微脚注。
 //!
-//! 输入行是一块卡片：多行输入框（[`Textarea`]，跟着内容长）在上，发送/停止
-//! 那颗圆键在它右下角，边框、底色与聚焦光环归卡片。回车发送、Shift+回车
-//! 换行 —— 见 [`AssistantPanel::render_composer`]。
+//! 输入行是一块紧凑卡片：多行输入框（[`Textarea`]，跟着内容长）在上，左下角是
+//! 瘦身后的模式/模型/强度条，发送/停止圆键在右下角，边框、底色与聚焦光环归卡片。
+//! 回车发送、Shift+回车换行 —— 见 [`AssistantPanel::render_composer`]。
 //!
 //! **图片跟着提问一起发。** 模型开了看图
 //! （[`AssistantConfig::vision`](crate::assistant::AssistantConfig::vision)）时，
@@ -123,19 +125,17 @@ use gpui_kit::component::{
     attachment::{
         Attachment, AttachmentActions, AttachmentGroup, AttachmentMedia, AttachmentStatus,
     },
-    bubble::{Bubble, BubbleVariant},
     button::{Button, ButtonVariants as _},
     dock::{BasePanel, DockArea, DockEvent, Panel, PanelEvent},
     h_flex,
     hover_card::HoverCard,
     input::{InputEvent, Textarea, TextareaState},
     menu::{DropdownMenu as _, PopupMenuItem},
-    message::{Message, MessageAlignment, MessageContent, MessageFooter},
     message_scroller::{MessageScroller, MessageScrollerState},
     progress::Progress,
     shimmer::ShimmerText,
     spinner::Spinner,
-    text::TextView,
+    text::{TextView, TextViewStyle},
     v_flex,
 };
 use gpui_kit::{
@@ -143,13 +143,13 @@ use gpui_kit::{
     ElementId, Entity, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
     StyleRefinement, Styled as _, Subscription, Task, WeakEntity, Window, div, img,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _, px, relative, rems,
 };
 
 use crate::assistant::{
     self, AgentEvent, ChatImage, ChatMessage, ChatRole, CommandStatus, Conversation,
-    CurrentSession, LocalAction, LocalCommand, LocalReview, MessageBody, Proposal, RunInput,
-    ThinkingEffort, TransferCard, TransferDirection, TransferUpdate, Turn, TurnOutput,
+    CurrentSession, LocalAction, LocalCommand, LocalReview, MessageBody, ModelTarget, Proposal,
+    RunInput, ThinkingEffort, TransferCard, TransferDirection, TransferUpdate, Turn, TurnOutput,
     config as assistant_config, image::looks_like_image,
 };
 use crate::service::{AssistantService, AssistantTransfer};
@@ -165,8 +165,8 @@ use crate::ui::Workspace;
 use rust_i18n::t;
 
 /// 标签条上那个对话名最多画多少字。按钮不会替里面的文字省略，太长会把
-/// 右边那几颗动作按钮挤出标签条。
-const TITLE_CHARS: usize = 14;
+/// 右边那几颗动作按钮挤出标签条；20 字足以完整放下模型生成的简短标题。
+const TITLE_CHARS: usize = 20;
 
 /// 带进一场运行的历史上限（用户/助手的文字消息条数）。命令卡片不进历史，
 /// 模型要旧输出的话自己再查一次，比一段过期的输出可靠。
@@ -201,40 +201,35 @@ const SPEED_SELECTOR: &str = "assistant-speed";
 /// 回复脚注里那个模型名在调试边界表里的名字。
 const MODEL_SELECTOR: &str = "assistant-model-name";
 
-/// 输入框空着的时候占几行。一行的框看起来像个搜索栏，而这里等的是一个问题
-/// —— 两行既摆得下一句话，也不至于在一块 380px 宽的面板里喧宾夺主。
+/// 输入框空着的时候占几行。两行既摆得下一句话，也不至于在 380px 面板里喧宾夺主。
 const COMPOSER_MIN_ROWS: usize = 2;
 
 /// 输入框最多长到几行，再多就在框里滚。不封顶的话，粘一段几十行的日志进来
 /// 会把整条对话顶出屏幕 —— 而那正是用户粘它进来想让助手看的东西。
-const COMPOSER_MAX_ROWS: usize = 8;
+const COMPOSER_MAX_ROWS: usize = 7;
 
-/// 发送/停止那颗圆键的直径。图标按 0.75 倍跟着它走（[`Button`] 自己算的）。
-const SEND_BUTTON_SIZE: Pixels = px(28.);
+/// 发送/停止那颗圆键的直径。高密度底栏按 22px 紧缩，图标按 0.75 倍跟着走。
+const SEND_BUTTON_SIZE: Pixels = px(22.);
 
 /// 停止键那颗图标按多大的按钮来算 —— 只管图标，圆本身仍是
 /// [`SEND_BUTTON_SIZE`]。
 ///
-/// 箭头是一笔细线，两根几乎顶满画布的实心竖条不是：同样按圆的 0.75 倍画
-/// 出来，Pause 比 ArrowUp 重一大截，像是把整个圆填满了。[`Button`] 不收
-/// 单独的图标尺寸（[`Button::icon`] 收到的那颗会被按钮尺寸覆写），所以这里
-/// 反过来给它一个小一号的按钮尺寸，让那 0.75 倍落在合适的地方。
-const STOP_ICON_BOX: Pixels = px(21.);
+/// 箭头是一笔细线，实心方块视觉重心大得多，小一号的图标盒才能落得匀称。
+const STOP_ICON_BOX: Pixels = px(16.);
 
 /// 写本机文件的审核卡片上，正文最多摆几行。
-const WRITE_PREVIEW_LINES: usize = 12;
+const WRITE_PREVIEW_LINES: usize = 8;
 
 /// 一条提问最多贴几张图。每张图每一轮都要随整段上下文重发一遍，五张已经是
 /// 七八千个 token；真要对照更多截图，分几次问比一次塞进去答得好。
 const MAX_DRAFTS: usize = 5;
 
-/// 输入行上那排缩略图的边长。比消息流里的小一号：它只是"待发的有哪几张"，
-/// 看清内容靠悬停预览。
-const DRAFT_THUMB: Pixels = px(64.);
+/// 输入行上那排缩略图的边长。紧缩到 40px，看清内容靠悬停预览。
+const DRAFT_THUMB: Pixels = px(40.);
 
 /// 消息流里缩略图的边长。定死是给虚拟列表的：行高要能量得准，图是后台解码
-/// 的，解完之前和之后必须一样高。
-const MESSAGE_THUMB: Pixels = px(96.);
+/// 的，解完之前和之后必须一样高。44px 让多图不再撑爆窄栏。
+const MESSAGE_THUMB: Pixels = px(44.);
 
 /// 悬停预览里那张图最长边画多大。
 const PREVIEW_EDGE: f32 = 360.;
@@ -583,8 +578,40 @@ impl AssistantPanel {
         // 布局事件比"当前会话变了"频繁得多（拖一次分隔条就是一串），
         // 答案没变就别让面板跟着重画。
         if before != after {
+            self.sync_composer_placeholder(window, cx);
             cx.notify();
         }
+    }
+
+    /// 按当前会话与运行状态同步输入框占位文案，让用户视线落在底栏时仍清楚
+    /// 这一句会落到哪台机器上。
+    fn sync_composer_placeholder(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let placeholder: SharedString = if self.running {
+            t!("assistant.composer_running").into()
+        } else if let Some(target) = self.session.get() {
+            t!("assistant.composer_on_host", host => target.name).into()
+        } else if self.host_of.is_some() {
+            t!("assistant.composer_disconnected").into()
+        } else {
+            t!("assistant.composer").into()
+        };
+        self.composer
+            .update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
+    }
+
+    /// 点击空态里的快捷排障条目：填入输入框并把光标放进去，用户可补充细节或直接回车发送。
+    fn fill_starter(
+        &mut self,
+        prompt: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.composer.update(cx, |input, cx| {
+            input.set_value(prompt, window, cx);
+        });
+        let handle = self.composer.focus_handle(cx);
+        window.focus(&handle, cx);
+        cx.notify();
     }
 
     // ─── 消息快照 ───────────────────────────────────────────────────────────
@@ -944,6 +971,51 @@ impl AssistantPanel {
         .detach();
     }
 
+    /// 把后台生成的简短标题回填到内存快照里并重画标题栏。
+    fn apply_conversation_title(
+        &mut self,
+        id: &SharedString,
+        title: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(chat) = self.conversations.iter_mut().find(|chat| &chat.id == id) {
+            chat.title = title;
+            cx.notify();
+        }
+    }
+
+    /// 类似 Claude Code：在后台为新对话并发归纳一个简短标题，写库后静默更新标题栏。
+    ///
+    /// 独立于主运行任务（`detach`）：用户中途停止或继续发问都不影响它，失败/超时
+    /// 或对话已被删时安静保留建档时的默认标题。
+    fn start_title_generation(
+        &self,
+        id: SharedString,
+        target: ModelTarget,
+        excerpt: String,
+        cx: &mut Context<Self>,
+    ) {
+        let service = self.service.clone();
+        cx.spawn(async move |this, cx| {
+            let title = match crate::db::run(assistant::generate_title(target, excerpt)).await {
+                Ok(Some(title)) => title,
+                Ok(None) => return,
+                Err(error) => {
+                    log::debug!("自动生成对话标题失败（保留默认标题）：{error:#}");
+                    return;
+                }
+            };
+            if let Err(error) = service.rename_conversation(&id, &title).await {
+                log::debug!("对话自动标题回写跳过：{error:#}");
+                return;
+            }
+            _ = this.update(cx, |this, cx| {
+                this.apply_conversation_title(&id, title.into(), cx);
+            });
+        })
+        .detach();
+    }
+
     // ─── 模型与思考强度 ─────────────────────────────────────────────────────
 
     /// 空白新对话的起点：配置里记着的默认（输入框里最近一次挑的那个）。
@@ -1168,6 +1240,7 @@ impl AssistantPanel {
         };
         let model_id = SharedString::from(model.id.clone());
         let effort = target.effort;
+        let title_target = config.title_target(&model_id);
         if !self.drafts.is_empty() {
             // 图贴上之后又换了不看图的模型（或者去设置里关了看图）：不替用户做主
             // 把图扔掉 —— 是移除这几张图，还是换个能看图的模型，由用户自己挑。
@@ -1237,6 +1310,7 @@ impl AssistantPanel {
         );
 
         self.running = true;
+        self.sync_composer_placeholder(window, cx);
         self.run_model = target.model.clone().into();
         self.cancel = Arc::new(AtomicBool::new(false));
         let cancel = self.cancel.clone();
@@ -1249,6 +1323,7 @@ impl AssistantPanel {
 
         self._run = Some(cx.spawn_in(window, async move |this, cx| {
             // 第一条提问才建档。建不出来（库坏了）就只跑不存，界面照常。
+            let mut title_after_reply = false;
             let conversation = match active {
                 Some(id) => Some(id),
                 None => match service
@@ -1257,9 +1332,18 @@ impl AssistantPanel {
                 {
                     Ok(chat) => {
                         let id = chat.id.clone();
+                        let prompt_for_title = prompt.clone();
+                        let title_target_now =
+                            (!prompt_for_title.trim().is_empty()).then(|| title_target.clone()).flatten();
+                        title_after_reply = prompt_for_title.trim().is_empty();
                         _ = this.update(cx, |this, cx| {
                             this.conversations.insert(0, chat);
                             this.active = Some(id.clone());
+                            // 类似 Claude Code：有文字提问时立刻并发归纳简短标题，
+                            // 不阻塞主对话；只贴图没写字则等首轮答复出来再归纳。
+                            if let Some(target) = title_target_now {
+                                this.start_title_generation(id.clone(), target, prompt_for_title, cx);
+                            }
                             cx.notify();
                         });
                         Some(id)
@@ -1332,8 +1416,20 @@ impl AssistantPanel {
                     }
                     // 这一轮说完了：屏上那两条换成规范全文、收起来，然后落库。
                     AgentEvent::TurnEnd(output) => {
+                        let title_excerpt = (title_after_reply && !output.text.trim().is_empty())
+                            .then(|| output.text.clone());
                         let Ok(finished) =
-                            this.update(cx, |this, cx| this.end_turn(Some(output), cx))
+                            this.update(cx, |this, cx| {
+                                if let (Some(id), Some(target), Some(excerpt)) = (
+                                    conversation.clone(),
+                                    title_target.clone(),
+                                    title_excerpt,
+                                ) {
+                                    title_after_reply = false;
+                                    this.start_title_generation(id, target, excerpt, cx);
+                                }
+                                this.end_turn(Some(output), cx)
+                            })
                         else {
                             return;
                         };
@@ -1453,6 +1549,7 @@ impl AssistantPanel {
                 // 这一场跑完了，恢复"跟随活动标签页"：这期间用户若切到了别的
                 // 主机，此刻就把对话换成那台的。
                 this.refresh_session(window, cx);
+                this.sync_composer_placeholder(window, cx);
                 cx.notify();
             });
         }));
@@ -1609,38 +1706,152 @@ impl AssistantPanel {
             })
     }
 
-    /// 消息流；一条消息都没有时是空状态说明。
+    /// 吸顶上下文细带（24px）：取代底部"当前会话："条，紧贴顶栏下方。
+    ///
+    /// 左侧用已有品红点交代连接态 + 主机名 + 登录地址（极窄时先截地址）；右侧按模式
+    /// 与状态切换「命令/传输计数」「已就绪」「执行中锁标」「会话已断开」「⚡ 自动执行」。
+    fn render_context_ribbon(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let session = self.session.get();
+        let connected = session.is_some();
+        let disconnected = self.host_of.is_some() && !connected;
+        let auto_execute = assistant_config::global().auto_execute;
+        let (cmds, xfers) = count_run_stats(&self.messages);
+
+        let (bg, border_color) = if disconnected {
+            (
+                palette::coral().opacity(0.08),
+                palette::coral().opacity(0.30),
+            )
+        } else if auto_execute && !self.running {
+            (
+                palette::amber().opacity(0.07),
+                palette::amber().opacity(0.26),
+            )
+        } else {
+            (palette::surface(cx), cx.theme().sidebar_border)
+        };
+
+        let dot_color = if self.running {
+            palette::teal()
+        } else if disconnected {
+            palette::coral()
+        } else if connected {
+            palette::magenta()
+        } else {
+            palette::idle(cx)
+        };
+
+        let host_label: SharedString = match &session {
+            Some(target) => target.name.clone(),
+            None if disconnected => self.host_of.clone().unwrap_or_default(),
+            None => t!("assistant.no_session").into(),
+        };
+        let secondary: Option<SharedString> = if self.running {
+            Some(t!("assistant.session_locked_hint").into())
+        } else {
+            session
+                .as_ref()
+                .filter(|target| !target.login.is_empty())
+                .map(|target| target.login.clone())
+        };
+
+        h_flex()
+            .flex_shrink_0()
+            .h(px(24.))
+            .px(px(9.))
+            .gap_1p5()
+            .items_center()
+            .bg(bg)
+            .border_b_1()
+            .border_color(border_color)
+            .child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(dot_color))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .max_w(px(120.))
+                    .truncate()
+                    .text_size(px(11.))
+                    .font_medium()
+                    .text_color(match connected || self.running {
+                        true => cx.theme().foreground,
+                        false => cx.theme().muted_foreground,
+                    })
+                    .child(host_label),
+            )
+            .when_some(secondary, |this, text| {
+                this.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(10.))
+                        .text_color(palette::idle(cx))
+                        .child(text),
+                )
+            })
+            .child(
+                div()
+                    .ml_auto()
+                    .flex_shrink_0()
+                    .child(if self.running {
+                        render_ribbon_pill(
+                            None,
+                            t!("assistant.session_running"),
+                            palette::teal(),
+                        )
+                        .into_any_element()
+                    } else if disconnected {
+                        render_ribbon_pill(
+                            None,
+                            t!("assistant.session_disconnected_short"),
+                            palette::coral(),
+                        )
+                        .into_any_element()
+                    } else if auto_execute {
+                        render_ribbon_pill(
+                            Some(AppIcon::Zap),
+                            t!("assistant.auto_run_badge"),
+                            palette::amber(),
+                        )
+                        .into_any_element()
+                    } else if !connected {
+                        render_ribbon_pill(
+                            None,
+                            t!("assistant.session_local_only"),
+                            palette::sky(),
+                        )
+                        .into_any_element()
+                    } else if cmds > 0 || xfers > 0 {
+                        let summary = format_run_stats(cmds, xfers);
+                        div()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(px(10.))
+                            .text_color(palette::idle(cx))
+                            .child(summary)
+                            .into_any_element()
+                    } else {
+                        div()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(px(10.))
+                            .text_color(palette::idle(cx))
+                            .child(t!("assistant.session_ready"))
+                            .into_any_element()
+                    }),
+            )
+    }
+
+    /// 消息流；一条消息都没有时画底锚定的运维起手面板（[`Self::render_empty_state`]）。
     fn render_transcript(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.messages.is_empty() && !self.running {
-            return v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .px_6()
-                .child(
-                    Icon::new(AppIcon::Sparkles)
-                        .with_size(px(28.))
-                        .text_color(palette::idle(cx)),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .child(t!("assistant.empty_title")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_center()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t!("assistant.empty_hint")),
-                )
-                .into_any_element();
+            return self.render_empty_state(cx);
         }
 
         let messages = Rc::new(self.messages.clone());
         let expanded = Rc::new(self.expanded.clone());
+        // 当前绑定会话的显示名：与它同台的命令步骤行不必每行重复印主机名，
+        // 只有"本机"或跨主机的历史记录才挂作用域徽标。
+        let bound_session = self.session.get().map(|target| target.name);
         // 正在搬的那几张卡片按行号认，行渲染器只拿得到行号。
         let live: Rc<HashMap<usize, LiveTransfer>> = Rc::new(
             self.transfers
@@ -1666,6 +1877,7 @@ impl AssistantPanel {
                 let Some(message) = messages.get(index) else {
                     return div().into_any_element();
                 };
+                let prev = index.checked_sub(1).and_then(|i| messages.get(i));
                 let disclosure = Disclosure {
                     open: expanded.contains(&message.id),
                     toggle: {
@@ -1682,176 +1894,442 @@ impl AssistantPanel {
                     thinking == Some(index),
                     footer.contains(&index),
                     live.get(&index),
+                    bound_session.as_ref(),
                     cx,
                 );
-                // 底部间距放进最后一行里：列表自己的下内边距会和滚动条量程
-                // 脱钩（见下面 with_list_style 处的账），放那儿最后一段滚轮够不到。
-                // "最后一行"翻面带来的高度变化，组件库 splice 时自己会重新量
-                // （最后一行＋邻行）。
-                if index + 1 == messages.len() {
-                    div().pb_6().child(element).into_any_element()
+                // 方案 A 高密度节奏：步骤条（思考 / 命令 / 传输）用左侧 1px 细轨与
+                // 3px 紧贴堆叠收拢成一条执行链；新用户提问隔 12px 标出轮次边界。
+                // 首条步骤用 mt(5) 留出干净间隔再起导轨，后续同链步骤用 pt(3) 让导轨连贯不断。
+                let is_step = is_step_body(&message.body);
+                let prev_is_step = prev.is_some_and(|m| is_step_body(&m.body));
+                let wrapped = if is_step {
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .when(prev.is_some() && !prev_is_step, |this| this.mt(px(5.)))
+                        .when(prev_is_step, |this| this.pt(px(3.)))
+                        .pl(px(8.))
+                        .border_l_1()
+                        .border_color(cx.theme().border)
+                        .child(element)
                 } else {
-                    element
+                    let top_gap = match (prev, message.role) {
+                        (None, _) => px(0.),
+                        (Some(_), ChatRole::User) => px(12.),
+                        (Some(_), ChatRole::Assistant) => px(6.),
+                    };
+                    div().w_full().min_w_0().pt(top_gap).child(element)
+                };
+                // 底部间距放进最后一行里：列表自己的下内边距会和滚动条量程脱钩。
+                // 套在外层 div 而不是带导轨的 wrapped 上，免得最后一条步骤的左导轨多拖出一截。
+                if index + 1 == messages.len() {
+                    div().w_full().min_w_0().pb_4().child(wrapped).into_any_element()
+                } else {
+                    wrapped.into_any_element()
                 }
             },
         )
         .with_bottom_fade(cx.theme().background)
-        // 列表两端内边距归零，把三套"底"的口径对齐：滚动条量程
-        // （max_offset_for_scrollbar）完全不算列表内边距，排版滚得到的空间到
-        // "内容＋下内边距"为止，到端判断（跟尾重接、ScrollBounce 回写夹取、
-        // is_scrolled_to_end）还要再加上内边距。任一端非零都会脱钩：上内边距
-        // 让滚到视觉最底也重接不上跟尾；下内边距让从尾端手动滚一下就被夹离
-        // 真底那一截、滚轮再也回不去，滚动条拇指却先抵到最底。顶上间隙由外面
-        // 那层 pt_2 补，底部间隙在最后一行里（见上）。
+        // 覆写组件库默认 pb_8（32px）与 px_3：行距完全由上面的语义间距控制。
+        .with_row_style(StyleRefinement::default().px(px(9.)).pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(0.)).pb(px(0.)))
         .size_full();
         div().size_full().pt_2().child(scroller).into_any_element()
     }
 
-    /// 当前会话条：助手这一刻能操作的那台机器，就画在输入行上方。
-    ///
-    /// 它不是装饰：对话绑着一台主机，命令会落在哪儿、这台现在断没断，得看得见。
-    /// 绑定的主机断了（`host_of` 有值但会话槽空着）与"根本没开会话"分开写，
-    /// 前者是"等你重连这一台"，后者是"打开一个会话再聊"。
-    fn render_current_session(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let session = self.session.get();
-        let connected = session.is_some();
-        let disconnected = self.host_of.is_some() && !connected;
-        let label: SharedString = match session {
-            Some(target) => target.name,
-            None if disconnected => t!("assistant.host_disconnected").into(),
-            None => t!("assistant.no_session").into(),
+    /// 空态：底锚定的高密度运维起手面板，取代原先居中的长段说明书。
+    fn render_empty_state(&self, cx: &mut Context<Self>) -> AnyElement {
+        let connected = self.session.get().is_some();
+        let cap_card = |icon: AppIcon, tone: Hsla, title: SharedString, desc: SharedString| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .px_2()
+                .py_1p5()
+                .rounded(px(6.))
+                .bg(palette::surface(cx))
+                .border_1()
+                .border_color(cx.theme().border.opacity(0.65))
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(Icon::new(icon).with_size(px(11.)).flex_shrink_0().text_color(tone))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.))
+                                .font_semibold()
+                                .text_color(cx.theme().foreground)
+                                .child(title),
+                        ),
+                )
+                .child(
+                    div()
+                        .mt_0p5()
+                        .text_size(px(10.))
+                        .line_height(relative(1.35))
+                        .text_color(palette::idle(cx))
+                        .child(desc),
+                )
         };
 
-        h_flex()
-            .flex_shrink_0()
-            .gap_1p5()
-            .px_3()
-            .pb_1p5()
-            .items_center()
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
-            .child(
-                Icon::new(AppIcon::Server)
-                    .with_size(px(12.))
-                    .flex_shrink_0()
-                    .text_color(match connected {
-                        true => palette::magenta(),
-                        false => palette::idle(cx),
-                    }),
-            )
-            .child(div().flex_shrink_0().child(t!("assistant.current_session")))
+        let starters: [(&str, AppIcon, SharedString, SharedString); 3] = [
+            (
+                "starter-terminal",
+                AppIcon::Terminal,
+                t!("assistant.starter_terminal").into(),
+                t!("assistant.starter_terminal_tag").into(),
+            ),
+            (
+                "starter-resources",
+                AppIcon::Activity,
+                t!("assistant.starter_resources").into(),
+                t!("assistant.starter_resources_tag").into(),
+            ),
+            (
+                "starter-services",
+                AppIcon::Server,
+                t!("assistant.starter_services").into(),
+                t!("assistant.starter_services_tag").into(),
+            ),
+        ];
+
+        v_flex()
+            .size_full()
+            .justify_end()
+            .px(px(10.))
+            .pb_2p5()
+            .gap_2p5()
             .child(
                 div()
-                    .min_w_0()
-                    .truncate()
-                    .when(connected, |this| this.text_color(cx.theme().foreground))
-                    .child(label),
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .items_center()
+                            .child(
+                                Icon::new(AppIcon::Sparkles)
+                                    .with_size(px(15.))
+                                    .text_color(palette::teal()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_semibold()
+                                    .text_color(cx.theme().foreground)
+                                    .child(t!("assistant.empty_title")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .mt_0p5()
+                            .text_size(px(11.5))
+                            .line_height(relative(1.48))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(match connected {
+                                true => t!("assistant.empty_bound_hint"),
+                                false => t!("assistant.empty_unbound_hint"),
+                            }),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .items_stretch()
+                    .child(cap_card(
+                        AppIcon::Terminal,
+                        palette::teal(),
+                        t!("assistant.cap_remote_title").into(),
+                        t!("assistant.cap_remote_desc").into(),
+                    ))
+                    .child(cap_card(
+                        AppIcon::Laptop,
+                        palette::sky(),
+                        t!("assistant.cap_local_title").into(),
+                        t!("assistant.cap_local_desc").into(),
+                    ))
+                    .child(cap_card(
+                        AppIcon::Upload,
+                        palette::magenta(),
+                        t!("assistant.cap_sftp_title").into(),
+                        t!("assistant.cap_sftp_desc").into(),
+                    )),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .pl_0p5()
+                            .text_size(px(10.5))
+                            .font_medium()
+                            .text_color(palette::idle(cx))
+                            .child(t!("assistant.starters_label")),
+                    )
+                    .children(starters.into_iter().map(|(id, icon, prompt, tag)| {
+                        let fill = prompt.clone();
+                        h_flex()
+                            .id(id)
+                            .h(px(28.))
+                            .px_2()
+                            .gap_1p5()
+                            .items_center()
+                            .rounded(px(5.))
+                            .bg(palette::surface(cx))
+                            .border_1()
+                            .border_color(cx.theme().border.opacity(0.65))
+                            .hover(|this| {
+                                this.bg(palette::surface_strong(cx))
+                                    .border_color(cx.theme().border)
+                            })
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.fill_starter(fill.clone(), window, cx);
+                            }))
+                            .child(
+                                Icon::new(icon)
+                                    .with_size(px(12.))
+                                    .flex_shrink_0()
+                                    .text_color(palette::teal()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(11.5))
+                                    .text_color(cx.theme().foreground)
+                                    .child(prompt),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .text_size(px(9.5))
+                                    .text_color(palette::idle(cx))
+                                    .child(tag),
+                            )
+                    })),
+            )
+            .child(
+                div()
+                    .px_2()
+                    .py_1p5()
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(cx.theme().border.opacity(0.6))
+                    .text_size(px(10.5))
+                    .line_height(relative(1.45))
+                    .text_color(palette::idle(cx))
+                    .child(t!("assistant.empty_policy")),
+            )
+            .into_any_element()
+    }
+
+    /// 绑定会话已断开时的就地提醒，紧贴输入卡上方，避免用户打完一段字才弹错。
+    fn render_disconnected_notice(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex_shrink_0()
+            .mx_2()
+            .mb_1p5()
+            .px_2()
+            .py_1p5()
+            .rounded(px(5.))
+            .bg(palette::coral().opacity(0.08))
+            .border_1()
+            .border_color(palette::coral().opacity(0.35))
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .text_size(px(11.))
+                    .font_semibold()
+                    .text_color(palette::coral())
+                    .child(Icon::new(IconName::TriangleAlert).with_size(px(12.)))
+                    .child(t!("assistant.disconnected_banner_title")),
+            )
+            .child(
+                div()
+                    .mt_0p5()
+                    .text_size(px(10.5))
+                    .line_height(relative(1.4))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t!("assistant.disconnected_banner_hint")),
             )
     }
 
-    /// 审核卡片：固定在输入行上方的一块警示区。命令写原文；传输写方向、
-    /// 两端路径，要覆盖的话再加一行提醒。
+    /// 审核卡片：固定在输入行上方的紧凑警示条。风险标签（覆盖 / 敏感凭据）前置到
+    /// 标题右端，不用往下滚才看到高危提醒。
     fn render_approval(
         &self,
         pending: &PendingApproval,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let session = pending.session.clone();
-        let (title, body): (SharedString, AnyElement) = match &pending.proposal {
-            Proposal::Command(command) => (
-                t!("assistant.approval_title", session => session).into(),
-                div()
-                    .w_full()
-                    .p_2()
-                    .rounded_md()
-                    .bg(palette::recessed(cx))
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_xs()
-                    .child(command.clone())
-                    .into_any_element(),
-            ),
-            Proposal::Transfer(request) => (
-                match request.direction {
-                    TransferDirection::Upload => {
-                        t!("assistant.transfer_approval_upload", session => session)
+        let mut risks: Vec<SharedString> = Vec::new();
+        let mut note: Option<SharedString> = None;
+        let mut approve_label: SharedString = t!("assistant.approve").into();
+
+        let (kind_title, target_label, body): (SharedString, SharedString, AnyElement) =
+            match &pending.proposal {
+                Proposal::Command(command) => (
+                    t!("assistant.approval_cmd_short").into(),
+                    SharedString::from(format!("@{session}")),
+                    div()
+                        .w_full()
+                        .px_2()
+                        .py_1p5()
+                        .rounded(px(4.))
+                        .bg(palette::recessed(cx))
+                        .border_1()
+                        .border_color(cx.theme().border.opacity(0.5))
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(10.5))
+                        .line_height(relative(1.42))
+                        .child(command.clone())
+                        .into_any_element(),
+                ),
+                Proposal::Transfer(request) => {
+                    if request.overwrite {
+                        risks.push(t!("assistant.risk_overwrite").into());
                     }
-                    TransferDirection::Download => {
-                        t!("assistant.transfer_approval_download", session => session)
-                    }
-                    // 助手的两个工具只搬本机与当前会话之间，审查卡片不会有这两档。
-                    TransferDirection::RemoteCopy | TransferDirection::RemoteMove => {
-                        unreachable!("助手不搬远端到远端的复制 / 移动")
-                    }
+                    note = Some(t!("assistant.approval_transfer_note").into());
+                    approve_label = t!("assistant.approve_transfer").into();
+                    (
+                        match request.direction {
+                            TransferDirection::Upload => t!("assistant.approval_upload_short"),
+                            TransferDirection::Download => t!("assistant.approval_download_short"),
+                            // 助手的两个工具只搬本机与当前会话之间，审查卡片不会有这两档。
+                            TransferDirection::RemoteCopy | TransferDirection::RemoteMove => {
+                                unreachable!("助手不搬远端到远端的复制 / 移动")
+                            }
+                        }
+                        .into(),
+                        SharedString::from(format!("@{session}")),
+                        div()
+                            .w_full()
+                            .px_2()
+                            .py_1p5()
+                            .rounded(px(4.))
+                            .bg(palette::recessed(cx))
+                            .border_1()
+                            .border_color(cx.theme().border.opacity(0.5))
+                            .text_size(px(10.5))
+                            .line_height(relative(1.42))
+                            .child(render_path_row(
+                                t!("assistant.transfer_from"),
+                                request.source(),
+                                cx,
+                            ))
+                            .child(render_path_row(
+                                t!("assistant.transfer_to"),
+                                request.destination(),
+                                cx,
+                            ))
+                            .into_any_element(),
+                    )
                 }
-                .into(),
-                div()
-                    .w_full()
-                    .p_2()
-                    .rounded_md()
-                    .bg(palette::recessed(cx))
-                    .text_xs()
-                    .child(render_path_row(
-                        t!("assistant.transfer_from"),
-                        request.source(),
-                        cx,
-                    ))
-                    .child(render_path_row(
-                        t!("assistant.transfer_to"),
-                        request.destination(),
-                        cx,
-                    ))
-                    .when(request.overwrite, |this| {
-                        this.child(
-                            div()
-                                .pt_1()
-                                .text_color(palette::coral())
-                                .child(t!("assistant.transfer_overwrite")),
-                        )
-                    })
-                    .into_any_element(),
-            ),
-            Proposal::Local(review) => (
-                match review.action.writes() {
-                    true => t!("assistant.local_approval_write"),
-                    false => t!("assistant.local_approval_title"),
+                Proposal::Local(review) => {
+                    if review.replaces {
+                        risks.push(t!("assistant.risk_overwrite").into());
+                    }
+                    if review.sensitive {
+                        risks.push(t!("assistant.risk_sensitive").into());
+                    }
+                    (
+                        match review.action.writes() {
+                            true => t!("assistant.approval_local_write_short"),
+                            false => t!("assistant.approval_local_short"),
+                        }
+                        .into(),
+                        review.action.path().display().to_string().into(),
+                        render_local_proposal(review, cx).into_any_element(),
+                    )
                 }
-                .into(),
-                render_local_proposal(review, cx).into_any_element(),
-            ),
-            // 本机命令：标题里点名用的是哪家 shell，正文是逐字的命令。
-            Proposal::LocalShell(command) => (
-                t!("assistant.local_shell_approval", shell => command.shell.name()).into(),
-                render_local_shell_proposal(command, cx).into_any_element(),
-            ),
-        };
+                // 本机命令：标题里点名用的是哪家 shell，正文是逐字的命令。
+                Proposal::LocalShell(command) => (
+                    t!("assistant.approval_local_shell_short", shell => command.shell.name()).into(),
+                    session,
+                    render_local_shell_proposal(command, cx).into_any_element(),
+                ),
+            };
 
         v_flex()
             .flex_shrink_0()
-            .mx_3()
-            .mb_2()
-            .p_2p5()
-            .gap_2()
-            .rounded_lg()
+            .mx_2()
+            .mb_1p5()
+            .px_2()
+            .py_1p5()
+            .gap_1p5()
+            .rounded(px(6.))
             .border_1()
-            .border_color(palette::amber().opacity(0.5))
+            .border_color(palette::amber().opacity(0.45))
             .bg(palette::amber().opacity(0.08))
             .child(
                 h_flex()
-                    .gap_1p5()
+                    .gap_1()
                     .items_center()
-                    .text_xs()
-                    .text_color(palette::amber())
-                    .child(Icon::new(IconName::TriangleAlert).with_size(px(14.)))
-                    .child(title),
+                    .min_w_0()
+                    .child(
+                        Icon::new(IconName::TriangleAlert)
+                            .with_size(px(13.))
+                            .flex_shrink_0()
+                            .text_color(palette::amber()),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(11.5))
+                            .font_semibold()
+                            .text_color(palette::amber())
+                            .child(kind_title),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(px(10.5))
+                            .text_color(palette::idle(cx))
+                            .child(target_label),
+                    )
+                    .children(risks.into_iter().map(|risk| {
+                        div()
+                            .flex_shrink_0()
+                            .px_1()
+                            .py(px(1.))
+                            .rounded(px(3.))
+                            .bg(palette::coral().opacity(0.16))
+                            .border_1()
+                            .border_color(palette::coral().opacity(0.45))
+                            .text_size(px(9.5))
+                            .font_medium()
+                            .text_color(palette::coral())
+                            .child(risk)
+                    })),
             )
             .child(body)
             .child(
                 h_flex()
-                    .gap_2()
-                    .justify_end()
+                    .gap_1p5()
+                    .items_center()
+                    .when_some(note, |this, note| {
+                        this.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(10.))
+                                .text_color(palette::idle(cx))
+                                .child(note),
+                        )
+                    })
                     .child(
                         Button::new("assistant-deny")
+                            .ml_auto()
+                            .flex_shrink_0()
                             .outline()
                             .xsmall()
                             .icon(IconName::Close)
@@ -1860,45 +2338,36 @@ impl AssistantPanel {
                     )
                     .child(
                         Button::new("assistant-approve")
+                            .flex_shrink_0()
                             .primary()
                             .xsmall()
                             .icon(IconName::Check)
-                            .label(t!("assistant.approve"))
+                            .label(approve_label)
                             .on_click(cx.listener(|this, _, _, cx| this.decide(true, cx))),
                     ),
             )
     }
 
-    /// 输入行：一块把输入框和那颗圆键装在一起的卡片。
-    ///
-    /// 输入框是 [`Textarea`] 而不是单行输入 —— 问到服务器上的事常常要带一段
-    /// 报错或者一段配置进来，单行框把它们压成一条缝，看不见自己发的是什么。
-    /// 它跟着内容长（[`COMPOSER_MIN_ROWS`] 起，[`COMPOSER_MAX_ROWS`] 封顶），
-    /// 回车发送、Shift+回车换行。
-    ///
-    /// 发送键落在卡片里的右下角，不摆在输入框旁边：框会长高，旁边那颗按钮
-    /// 要么跟着被拉长，要么贴着一块高框的腰飘着。
-    ///
-    /// 边框、底色和聚焦那圈光环都归卡片（输入框自己那层外观关掉了）：用户
-    /// 点进去的是整块卡片，亮起来的就该是整块卡片。
-    ///
-    /// 运行中输入框还在（可以先打下一句），发送键换成停止键。
-    ///
-    /// 贴上的图排在输入框上方（[`Self::render_drafts`]）；命令执行模式那颗键
-    /// 在左下角，和发送键同一行。
+    /// 紧凑输入卡：多行输入框（[`Textarea`]）在上，瘦身后的模式/模型/强度/发送条在下。
     fn render_composer(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.composer.focus_handle(cx).is_focused(window);
         let mode = ExecutionMode::from_auto(assistant_config::global().auto_execute);
+        let disconnected = self.host_of.is_some() && self.session.get().is_none();
         let this = cx.entity().downgrade();
 
-        div().flex_shrink_0().px_3().pb_3().child(
+        div().flex_shrink_0().px_2().pb_2().child(
             v_flex()
                 .w_full()
                 .gap_1()
-                .p_1p5()
-                .rounded_lg()
+                .px_1p5()
+                .pt_1p5()
+                .pb_1()
+                .rounded(px(7.))
                 .border_1()
-                .border_color(cx.theme().border)
+                .border_color(match focused {
+                    true => palette::blue(),
+                    false => cx.theme().border,
+                })
                 .bg(palette::surface(cx))
                 .when(focused, |this| this.focus_ring_style(window, cx))
                 .when(!self.drafts.is_empty(), |this| {
@@ -1906,6 +2375,7 @@ impl AssistantPanel {
                 })
                 .child(
                     Textarea::new(&self.composer)
+                        .small()
                         .appearance(false)
                         .w_full()
                         .on_paste(move |item, window, cx| {
@@ -1915,13 +2385,28 @@ impl AssistantPanel {
                 )
                 .child(
                     h_flex()
+                        .h(px(24.))
+                        .gap_0p5()
+                        .items_center()
                         .min_w_0()
                         .child(
                             ExecutionModeMenu::new("assistant-execution-mode", mode)
                                 .on_change(Self::set_execution_mode),
                         )
+                        .child(
+                            div()
+                                .w(px(1.))
+                                .h(px(12.))
+                                .mx_0p5()
+                                .flex_shrink_0()
+                                .bg(cx.theme().border),
+                        )
                         .children(self.render_model_controls(cx))
-                        .child(self.render_send_button(cx).ml_auto().flex_shrink_0()),
+                        .child(
+                            self.render_send_button(disconnected, cx)
+                                .ml_auto()
+                                .flex_shrink_0(),
+                        ),
                 ),
         )
     }
@@ -1980,8 +2465,8 @@ impl AssistantPanel {
         controls
     }
 
-    /// 发送键，运行中换成停止键。
-    fn render_send_button(&self, cx: &mut Context<Self>) -> Button {
+    /// 发送键，运行中换成停止键；绑定的会话断开时置灰。
+    fn render_send_button(&self, disconnected: bool, cx: &mut Context<Self>) -> Button {
         if self.running {
             Button::new("assistant-stop")
                 .outline()
@@ -1999,58 +2484,76 @@ impl AssistantPanel {
                 .rounded(SEND_BUTTON_SIZE / 2.)
                 .icon(IconName::ArrowUp)
                 .tooltip(t!("assistant.send"))
+                .disabled(disconnected)
                 .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
         }
     }
 
-    /// 输入框上方那一排贴上的图（规整完之前是一块转圈的占位）。每张图右上角
+    /// 输入框上方那一排贴上的图（40px 紧凑缩略图 + 右端计数）。每张图右上角
     /// 一颗移除键，停在缩略图上看整张。
     fn render_drafts(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        AttachmentGroup::new("assistant-drafts")
-            .gap_2()
-            .children(self.drafts.iter().map(|draft| {
-                let remove = {
-                    let id = draft.id.clone();
-                    Button::new(SharedString::from(format!(
-                        "assistant-draft-remove-{}",
-                        draft.id
-                    )))
-                    .xsmall()
-                    .icon(IconName::Close)
-                    .tooltip(t!("assistant.remove_image"))
-                    .debug_selector(|| DRAFT_REMOVE_SELECTOR.to_string())
-                    .on_click(cx.listener(move |this, _, _, cx| this.remove_draft(&id, cx)))
-                };
-                let card = Attachment::new()
-                    .axis(Axis::Vertical)
-                    .small()
-                    .w(DRAFT_THUMB)
-                    .status(match draft.image {
-                        Some(_) => AttachmentStatus::Complete,
-                        None => AttachmentStatus::Processing,
-                    })
-                    .media(match &draft.image {
-                        Some(image) => AttachmentMedia::new().src(image.image()),
-                        None => AttachmentMedia::new().overlay(Spinner::new().small()),
-                    })
-                    .actions(AttachmentActions::new().child(remove));
-                match &draft.image {
-                    Some(image) => preview_on_hover(
-                        SharedString::from(format!("assistant-draft-preview-{}", draft.id)),
-                        image,
-                        card,
-                    ),
-                    None => card.into_any_element(),
-                }
-            }))
+        let count = self.drafts.len();
+        h_flex()
+            .w_full()
+            .pb_1()
+            .gap_1p5()
+            .items_end()
+            .border_b_1()
+            .border_color(cx.theme().border.opacity(0.5))
+            .child(
+                AttachmentGroup::new("assistant-drafts")
+                    .gap_1p5()
+                    .children(self.drafts.iter().map(|draft| {
+                        let remove = {
+                            let id = draft.id.clone();
+                            Button::new(SharedString::from(format!(
+                                "assistant-draft-remove-{}",
+                                draft.id
+                            )))
+                            .xsmall()
+                            .icon(IconName::Close)
+                            .tooltip(t!("assistant.remove_image"))
+                            .debug_selector(|| DRAFT_REMOVE_SELECTOR.to_string())
+                            .on_click(cx.listener(move |this, _, _, cx| this.remove_draft(&id, cx)))
+                        };
+                        let card = Attachment::new()
+                            .axis(Axis::Vertical)
+                            .small()
+                            .w(DRAFT_THUMB)
+                            .status(match draft.image {
+                                Some(_) => AttachmentStatus::Complete,
+                                None => AttachmentStatus::Processing,
+                            })
+                            .media(match &draft.image {
+                                Some(image) => AttachmentMedia::new().src(image.image()),
+                                None => AttachmentMedia::new().overlay(Spinner::new().small()),
+                            })
+                            .actions(AttachmentActions::new().child(remove));
+                        match &draft.image {
+                            Some(image) => preview_on_hover(
+                                SharedString::from(format!("assistant-draft-preview-{}", draft.id)),
+                                image,
+                                card,
+                            ),
+                            None => card.into_any_element(),
+                        }
+                    })),
+            )
+            .child(
+                div()
+                    .ml_auto()
+                    .flex_shrink_0()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(px(10.))
+                    .text_color(palette::idle(cx))
+                    .child(format!("{count} / {MAX_DRAFTS}")),
+            )
     }
 }
 
 impl AssistantPanel {
-    /// 右栏里的标题行。助手原先停靠在 Dock 里，标题（对话切换）、右端那两颗
-    /// （新开 / 删除）和自动执行警示牌都由 Dock 的标签条代画；搬进右栏后没有
-    /// 标签条了，这一行自己把它们接回来 —— 对话切换是换一段对话的唯一入口，
-    /// 不能丢。版式与右栏其它视图的标题行同骨架（[`HEADER_HEIGHT`] / [`GUTTER`]）。
+    /// 右栏里的标题行（36px）。自动执行警示已收拢到紧邻下方的上下文细带里，
+    /// 顶栏腾出更多横向空间完整显示自动生成的简短标题。
     fn render_sidebar_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.conversation_title();
         h_flex()
@@ -2063,7 +2566,7 @@ impl AssistantPanel {
             .border_color(cx.theme().sidebar_border)
             .child(
                 Icon::new(AppIcon::Sparkles)
-                    .with_size(px(16.))
+                    .with_size(px(15.))
                     .flex_shrink_0()
                     .text_color(palette::teal()),
             )
@@ -2073,19 +2576,6 @@ impl AssistantPanel {
                     .min_w_0()
                     .child(self.render_conversation_menu(title, cx)),
             )
-            .when(assistant_config::global().auto_execute, |this| {
-                this.child(
-                    div()
-                        .flex_shrink_0()
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_sm()
-                        .text_xs()
-                        .bg(palette::amber().opacity(0.15))
-                        .text_color(palette::amber())
-                        .child(t!("assistant.auto_badge")),
-                )
-            })
             .child(
                 Button::new("assistant-new-chat")
                     .ghost()
@@ -2127,9 +2617,6 @@ impl BasePanel for AssistantPanel {
 impl Panel for AssistantPanel {
     /// 标签条上的标题：图标 + 当前对话，点开换一段。
     ///
-    /// 标题就是对话名而不是"智能助手"：这块面板只有一个，叫什么名字不重要，
-    /// 而现在在说的是哪一段对话是随时要看的 —— 换对话的入口只有这一个。
-    ///
     /// **所以不能实现 [`Panel::tab_name`]。** 它不是"放不下时才用的短名"：
     /// `render_tabs` 一看它有值就整个换掉标题元素，一个纯字符串，菜单连画
     /// 都不画。栽过一次，`the_tab_bar_keeps_the_conversation_menu` 守着它。
@@ -2147,8 +2634,7 @@ impl Panel for AssistantPanel {
             .child(self.render_conversation_menu(title, cx))
     }
 
-    /// 自动执行亮一块警示牌：命令不送审是要一眼看得见的状态，所以它钉在
-    /// 标签条右端，而不是混在对话里（输入行上那颗模式键也同样是琥珀色）。
+    /// 自动执行亮一块警示牌：停进 Dock 时由标签条代画。
     fn title_suffix(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<impl IntoElement> {
         assistant_config::global().auto_execute.then(|| {
             div()
@@ -2188,11 +2674,14 @@ impl Panel for AssistantPanel {
 
 impl Render for AssistantPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let disconnected = self.host_of.is_some() && self.session.get().is_none();
+
         v_flex()
             .id("assistant-panel")
             .size_full()
             .bg(cx.theme().background)
             .when(self.sidebar, |this| this.child(self.render_sidebar_header(cx)))
+            .child(self.render_context_ribbon(cx))
             .child(div().flex_1().min_h_0().child(self.render_transcript(cx)))
             // 运行指示：泵还开着、没在等审核、也还没开口说话（或者流出思考）
             // 时，说明模型在等首字或者命令在跑。字一旦流出来，那行字本身就是
@@ -2206,11 +2695,11 @@ impl Render for AssistantPanel {
                     this.child(
                         h_flex()
                             .flex_shrink_0()
-                            .gap_2()
-                            .px_3()
-                            .pb_2()
+                            .gap_1p5()
+                            .px_2p5()
+                            .pb_1p5()
                             .items_center()
-                            .text_xs()
+                            .text_size(px(11.))
                             .text_color(cx.theme().muted_foreground)
                             .child(Spinner::new().small())
                             .child(t!("assistant.thinking")),
@@ -2221,7 +2710,9 @@ impl Render for AssistantPanel {
                 Some(pending) => this.child(self.render_approval(pending, cx)),
                 None => this,
             })
-            .child(self.render_current_session(cx))
+            .when(disconnected && !self.running && self.pending.is_none(), |this| {
+                this.child(self.render_disconnected_notice(cx))
+            })
             .child(self.render_composer(window, cx))
     }
 }
@@ -2267,34 +2758,86 @@ fn reply_footers(messages: &[ChatMessage], running: bool) -> HashSet<usize> {
         .collect()
 }
 
-/// 一条消息画成一行。独立函数：MessageScroller 的行渲染器拿不到 `Context<Self>`。
+/// 上下文细带右端的紧凑语义胶囊（`执行中` / `自动执行` / `会话已断开` / `仅本机`）。
+fn render_ribbon_pill(icon: Option<AppIcon>, label: impl Into<SharedString>, tone: Hsla) -> impl IntoElement {
+    h_flex()
+        .h(px(16.))
+        .px_1p5()
+        .gap_0p5()
+        .items_center()
+        .rounded(px(3.))
+        .bg(tone.opacity(0.12))
+        .border_1()
+        .border_color(tone.opacity(0.32))
+        .text_size(px(10.))
+        .font_medium()
+        .text_color(tone)
+        .when_some(icon, |this, icon| {
+            this.child(Icon::new(icon).with_size(px(10.)).flex_shrink_0())
+        })
+        .child(label.into())
+}
+
+/// 这一行是不是属于"执行步骤链"（思考 / 命令 / 传输）：连续步骤以左侧细导轨与 3px
+/// 紧贴收拢成一组。
+fn is_step_body(body: &MessageBody) -> bool {
+    matches!(
+        body,
+        MessageBody::Reasoning { .. } | MessageBody::Command { .. } | MessageBody::Transfer(_)
+    )
+}
+
+/// 统计当前对话里跑过的命令与传输条数，供吸顶上下文细带右侧展示。
+fn count_run_stats(messages: &[ChatMessage]) -> (usize, usize) {
+    let mut cmds = 0;
+    let mut xfers = 0;
+    for message in messages {
+        match &message.body {
+            MessageBody::Command { .. } => cmds += 1,
+            MessageBody::Transfer(_) => xfers += 1,
+            _ => {}
+        }
+    }
+    (cmds, xfers)
+}
+
+fn format_run_stats(cmds: usize, xfers: usize) -> SharedString {
+    match (cmds > 0, xfers > 0) {
+        (true, true) => format!(
+            "{} · {}",
+            t!("assistant.stats_cmds", count => cmds),
+            t!("assistant.stats_xfers", count => xfers),
+        )
+        .into(),
+        (true, false) => t!("assistant.stats_cmds", count => cmds).into(),
+        (false, true) => t!("assistant.stats_xfers", count => xfers).into(),
+        (false, false) => SharedString::default(),
+    }
+}
+
+/// 从路径末尾取文件名，支持 `/` 与 `\`，空串或根目录退回原文。
+fn path_basename(path: &str) -> &str {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(path)
+}
+
+/// 一条消息画成一行（方案 A · 运维流水线）。
 ///
-/// 两边的话都走同一个 [`Message`]，差的只是对齐和气泡档位：用户的话靠右、
-/// 一块 Muted 的实底气泡（组件库给它 80% 的宽上限，短句子就是短的一块）；
-/// 助手的话靠左、Ghost 档 —— 没有面、没有内边距、铺满整宽，长 Markdown 在
-/// 380px 的面板里不该再被一圈内边距挤掉两个字。
-///
-/// 脚注里那颗复制键两边都有，但时机不一样：用户的话一发出就是完整的，复制键
-/// 一直在；助手的话要等它那一场跑完，而且只落在这一场的最后一条上（哪一条算
-/// 最后一条见 [`reply_footers`]）—— 一场多轮的运行，中间那些片段下面不画
-/// 复制键与模型名，不然看着就像这一场已经说完了。Ghost 那档 [`MessageFooter`]
-/// 会自己去掉横向内边距（`MessageContent::bubble` 把"这是个没有面的气泡"往外
-/// 传），所以按钮和正文左边缘对得齐，实底气泡那边则跟着气泡的内边距缩进。
-///
-/// 贴着图的提问，图排在气泡上方（[`render_message_images`]）；只贴了图、没写
-/// 字的那条不画气泡，也就没有复制键 —— 没有字可复制。
-///
-/// 模型的回复在复制键旁边写着它的输出速度（[`render_speed`]）。
-///
-/// `thinking`：这一条是不是正在流的那段思考，只有思考那种画法用得上；
-/// `footer`：这一条该不该画脚注（见 [`reply_footers`]），只有文字消息用得上；
-/// `live`：这一条是不是正在搬的传输，只有传输卡片用得上。
+/// 相比旧版去掉了 `Message` + `Bubble` 多层嵌套 flex：
+/// - 用户提问：通栏浅底 + 左侧 2px 蓝条 + 右上悬停浮出复制键（零常驻占位）；
+/// - 助手回复：通栏 12.5px 紧凑 Markdown + 18px 单行等宽微脚注；
+/// - 思考 / 命令 / 传输：收拢到左侧导轨下，折叠态 21–26px 单行。
 fn render_message(
     message: &ChatMessage,
     disclosure: Disclosure,
     thinking: bool,
     footer: bool,
     live: Option<&LiveTransfer>,
+    bound_session: Option<&SharedString>,
     cx: &App,
 ) -> AnyElement {
     match &message.body {
@@ -2303,50 +2846,12 @@ fn render_message(
             images,
             tokens_per_sec,
             model,
-        } => {
-            let from_user = message.role == ChatRole::User;
-            let has_text = !text.is_empty();
-            // 用户的话一发出就是完整的；助手的话等那一场跑完、落在最后一条。
-            let with_footer = has_text && (from_user || footer);
-            Message::new()
-                .alignment(match from_user {
-                    true => MessageAlignment::End,
-                    false => MessageAlignment::Start,
-                })
-                .content(
-                    MessageContent::new()
-                        .when(!images.is_empty(), |this| {
-                            this.child(render_message_images(&message.id, images))
-                        })
-                        .when(has_text, |this| {
-                            this.bubble(match from_user {
-                                true => Bubble::new()
-                                    .with_variant(BubbleVariant::Muted)
-                                    .child(text.clone()),
-                                // Markdown 自己排版，气泡只负责不挡路。
-                                false => Bubble::new().with_variant(BubbleVariant::Ghost).child(
-                                    div().w_full().min_w_0().child(TextView::markdown(
-                                        message.id.clone(),
-                                        text.clone(),
-                                    )),
-                                ),
-                            })
-                        }),
-                )
-                .when(with_footer, |this| {
-                    this.footer(
-                        MessageFooter::new()
-                            .child(render_copy_button(&message.id, text))
-                            .when_some(model.clone(), |this, model| {
-                                this.child(render_model_name(model))
-                            })
-                            .when_some(*tokens_per_sec, |this, speed| {
-                                this.child(render_speed(speed))
-                            }),
-                    )
-                })
-                .into_any_element()
-        }
+        } => match message.role {
+            ChatRole::User => render_user_message(&message.id, text, images, cx),
+            ChatRole::Assistant => {
+                render_assistant_text(&message.id, text, model, *tokens_per_sec, footer, cx)
+            }
+        },
         MessageBody::Reasoning { text } => {
             render_reasoning(message, text, disclosure, thinking, cx)
         }
@@ -2355,21 +2860,141 @@ fn render_message(
             session,
             output,
             status,
-        } => render_command_card(message, command, session, output, *status, disclosure, cx),
+        } => render_command_card(
+            message,
+            command,
+            session,
+            output,
+            *status,
+            disclosure,
+            bound_session,
+            cx,
+        ),
         MessageBody::Transfer(card) => render_transfer_card(message, card, live, cx),
     }
 }
 
-/// 一条提问贴着的那几张图：定死边长的方形缩略图，靠右排、放不下就折行，
+/// 用户提问：通栏浅底 + 左侧 2px 品牌蓝条；悬停右上浮出复制键，不常驻占高。
+/// 只贴图没写字时只画缩略图排、不画复制键。
+fn render_user_message(
+    message_id: &SharedString,
+    text: &SharedString,
+    images: &[ChatImage],
+    cx: &App,
+) -> AnyElement {
+    let has_text = !text.is_empty();
+    let group: SharedString = format!("assistant-user-{message_id}").into();
+
+    div()
+        .group(group.clone())
+        .relative()
+        .w_full()
+        .min_w_0()
+        .px_2()
+        .py_1p5()
+        .rounded_r(px(5.))
+        .border_l_2()
+        .border_color(palette::blue())
+        .bg(palette::surface(cx))
+        .when(!images.is_empty(), |this| {
+            this.child(
+                div()
+                    .when(has_text, |this| this.mb_1p5())
+                    .child(render_message_images(message_id, images)),
+            )
+        })
+        .when(has_text, |this| {
+            this.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_size(px(12.5))
+                    .line_height(relative(1.46))
+                    .text_color(cx.theme().foreground)
+                    .child(text.clone()),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(3.))
+                    .right(px(4.))
+                    .rounded(px(4.))
+                    .bg(cx.theme().background)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .opacity(0.)
+                    .group_hover(group, |this| this.opacity(1.))
+                    .child(render_copy_button(message_id, text)),
+            )
+        })
+        .into_any_element()
+}
+
+/// 助手 Markdown 回复：通栏 12.5px / 1.5 行高，段落收紧到 0.45rem；
+/// 仅一场收尾的最后一条挂 18px 单行等宽微脚注（模型名 · 速度 + 右对齐复制键）。
+fn render_assistant_text(
+    message_id: &SharedString,
+    text: &SharedString,
+    model: &Option<SharedString>,
+    tokens_per_sec: Option<f32>,
+    footer: bool,
+    cx: &App,
+) -> AnyElement {
+    let has_text = !text.is_empty();
+    let with_footer = has_text && footer;
+
+    div()
+        .w_full()
+        .min_w_0()
+        .when(has_text, |this| {
+            this.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_size(px(12.5))
+                    .line_height(relative(1.5))
+                    .text_color(cx.theme().foreground)
+                    .child(
+                        TextView::markdown(message_id.clone(), text.clone())
+                            .style(TextViewStyle::default().paragraph_gap(rems(0.45))),
+                    ),
+            )
+        })
+        .when(with_footer, |this| {
+            let has_both = model.is_some() && tokens_per_sec.is_some();
+            this.child(
+                h_flex()
+                    .mt_1()
+                    .h(px(18.))
+                    .gap_1p5()
+                    .items_center()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_size(px(10.))
+                    .text_color(palette::idle(cx))
+                    .when_some(model.clone(), |this, model| {
+                        this.child(render_model_name(model))
+                    })
+                    .when(has_both, |this| this.child("·"))
+                    .when_some(tokens_per_sec, |this, speed| {
+                        this.child(render_speed(speed))
+                    })
+                    .child(
+                        div()
+                            .ml_auto()
+                            .flex_shrink_0()
+                            .child(render_copy_button(message_id, text)),
+                    ),
+            )
+        })
+        .into_any_element()
+}
+
+/// 一条提问贴着的那几张图：44px 定死边长的紧凑缩略图，左起排、放不下折行，
 /// 停上去看整张。
-///
-/// 边长定死（[`MESSAGE_THUMB`]）是给虚拟列表的：图在后台解码，解完之前和
-/// 之后这一行必须一样高，不然量出来的行高会跟着跳。
 fn render_message_images(message_id: &SharedString, images: &[ChatImage]) -> impl IntoElement {
     h_flex()
         .max_w_full()
         .flex_wrap()
-        .justify_end()
         .gap_1p5()
         .children(images.iter().enumerate().map(|(index, image)| {
             preview_on_hover(
@@ -2377,6 +3002,7 @@ fn render_message_images(message_id: &SharedString, images: &[ChatImage]) -> imp
                 image,
                 Attachment::new()
                     .axis(Axis::Vertical)
+                    .small()
                     .w(MESSAGE_THUMB)
                     .media(AttachmentMedia::new().src(image.image())),
             )
@@ -2442,10 +3068,7 @@ fn clipboard_images(item: &ClipboardItem) -> Vec<Incoming> {
         .collect()
 }
 
-/// 把这条消息的原文复制走。
-///
-/// 复制的是 Markdown 源码，不是画出来的那个样子：这段话多半要粘进工单、
-/// 提交信息或者另一个聊天窗口，那些地方认的正是源码。
+/// 把这条消息的原文复制走（Markdown 源码）。
 fn render_copy_button(id: &SharedString, text: &SharedString) -> Button {
     let text = text.clone();
     Button::new(SharedString::from(format!("assistant-copy-{id}")))
@@ -2460,36 +3083,25 @@ fn render_copy_button(id: &SharedString, text: &SharedString) -> Button {
         })
 }
 
-/// 一条回复是哪个模型说的，写在复制键旁边、速度前面：`glm-4.5`。
-///
-/// 和速度一样只是一行字，跟着脚注那一排的小号灰字走。
+/// 一条回复是哪个模型说的，写在微脚注左侧：`glm-4.5`。
 fn render_model_name(model: SharedString) -> impl IntoElement {
     div()
+        .min_w_0()
+        .truncate()
         .debug_selector(|| MODEL_SELECTOR.to_string())
         .child(model)
 }
 
-/// 一条回复的输出速度，写在复制键旁边：`42.5 tokens/s`。
-///
-/// 只是一行字：脚注那一排本来就是小号的灰字（[`MessageFooter`] 给的），
-/// 它跟着走就对齐了。
+/// 一条回复的输出速度，写在微脚注左侧：`42.5 tok/s`。
 fn render_speed(tokens_per_sec: f32) -> impl IntoElement {
     div()
+        .flex_shrink_0()
         .debug_selector(|| SPEED_SELECTOR.to_string())
-        .child(format!("{tokens_per_sec:.1} tokens/s"))
+        .child(format!("{tokens_per_sec:.1} tok/s"))
 }
 
-/// 模型的一段思考：一行可点的标题，摊开时下面是一段灰字。
-///
-/// 正在想的那一段是摊开的，标题上一道流光写着"思考中"；想完就收起来
-/// （开合归 [`AssistantPanel::expanded`]，见模块文档），标题换成"思考过程"，
-/// 点一下再摊开。
-///
-/// 正文是纯文本不是 Markdown：思考是草稿，排成标题、列表反倒像结论；而且
-/// 它常常有几千字，摊开着一边流一边按 Markdown 重排太贵。左边一道竖线把它
-/// 和正式回复隔开 —— 那是引用的样子，说的是"这是过程，不是答案"。
-///
-/// 外层是 block `div()`：标题与正文上下摞着，不需要 flex 再量一遍。
+/// 模型的一段思考：21px 紧凑单行把手（完成态附带字数），摊开时下方是 11.5px 灰字。
+/// 外层是 block `div()`：零多余 flex 嵌套。
 fn render_reasoning(
     message: &ChatMessage,
     text: &SharedString,
@@ -2498,7 +3110,8 @@ fn render_reasoning(
     cx: &App,
 ) -> AnyElement {
     let Disclosure { open, toggle } = disclosure;
-    let muted = cx.theme().muted_foreground;
+    let idle = palette::idle(cx);
+    let char_count = text.chars().count();
 
     div()
         .w_full()
@@ -2509,12 +3122,21 @@ fn render_reasoning(
                     "assistant-reasoning-head-{}",
                     message.id
                 )))
+                .h(px(21.))
                 .gap_1()
                 .items_center()
-                .text_xs()
-                .text_color(muted)
+                .text_size(px(11.))
+                .text_color(idle)
                 .cursor_pointer()
                 .on_click(move |_, _, cx| toggle(cx))
+                .child(
+                    Icon::new(match open {
+                        true => IconName::ChevronDown,
+                        false => IconName::ChevronRight,
+                    })
+                    .with_size(px(11.))
+                    .flex_shrink_0(),
+                )
                 .child(match thinking {
                     true => ShimmerText::new(t!("assistant.reasoning_live"))
                         .id(SharedString::from(format!(
@@ -2526,24 +3148,32 @@ fn render_reasoning(
                         .child(t!("assistant.reasoning_done"))
                         .into_any_element(),
                 })
-                .child(
-                    Icon::new(match open {
-                        true => IconName::ChevronDown,
-                        false => IconName::ChevronRight,
-                    })
-                    .with_size(px(12.))
-                    .flex_shrink_0(),
-                ),
+                .when(!thinking && char_count > 0, |this| {
+                    this.child(
+                        div()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(px(10.))
+                            .text_color(idle.opacity(0.8))
+                            .child(format!(
+                                "· {}",
+                                t!("assistant.reasoning_chars", count => char_count)
+                            )),
+                    )
+                }),
         )
         .when(open && !text.is_empty(), |this| {
             this.child(
                 div()
-                    .mt_1p5()
-                    .pl_3()
+                    .mt_0p5()
+                    .mb_1()
+                    .ml(px(14.))
+                    .pl_2()
+                    .py_1()
                     .border_l_2()
                     .border_color(cx.theme().border)
-                    .text_sm()
-                    .text_color(muted)
+                    .text_size(px(11.5))
+                    .line_height(relative(1.48))
+                    .text_color(cx.theme().muted_foreground)
                     .debug_selector(|| REASONING_BODY_SELECTOR.to_string())
                     .child(text.clone()),
             )
@@ -2551,13 +3181,13 @@ fn render_reasoning(
         .into_any_element()
 }
 
-/// 命令执行卡片：状态行、命令、输出（有的话）。
+/// 命令执行步骤条（方案 A）：
 ///
-/// **默认收着**：只留状态行和一行截断的命令 —— 一次 `df -hT` 就能吐几十行，
-/// 几张摊开的卡片会把对话本身顶出屏幕。命令那行不跟着收：跑了什么是这张卡片
-/// 的身份，收起来就只剩"在 web-01 上成功了"这种废话。
-///
-/// 点卡片头（状态行和命令那行都算）展开：命令换成完整的，输出跟着上屏。
+/// - **折叠态固定 26px 单行 `h_flex`**（从原先 68px 压到 26px，且省掉两层嵌套 `v_flex`）：
+///   `[状态图标] [可选作用域标] $ 命令截断... [21L / 失败 / 已拒绝] [▸]`
+/// - 与当前绑定会话同台的远端命令不重复印主机名；只有"本机"或历史跨主机记录挂青蓝徽标。
+/// - 点击整行展开完整命令与凹陷等宽输出盒。
+#[allow(clippy::too_many_arguments)]
 fn render_command_card(
     message: &ChatMessage,
     command: &SharedString,
@@ -2565,95 +3195,130 @@ fn render_command_card(
     output: &SharedString,
     status: CommandStatus,
     disclosure: Disclosure,
+    bound_session: Option<&SharedString>,
     cx: &App,
 ) -> AnyElement {
-    let (icon, tone, label): (IconName, Hsla, SharedString) = match status {
+    let (icon, tone, border_tone) = match status {
         CommandStatus::Ok => (
             IconName::CircleCheck,
             palette::green(),
-            t!("assistant.status_ok").into(),
+            cx.theme().border.opacity(0.65),
         ),
         CommandStatus::Failed => (
             IconName::CircleX,
             palette::coral(),
-            t!("assistant.status_failed").into(),
+            palette::coral().opacity(0.35),
         ),
         CommandStatus::Denied => (
             IconName::TriangleAlert,
             palette::amber(),
-            t!("assistant.status_denied").into(),
+            palette::amber().opacity(0.35),
         ),
     };
 
     let Disclosure { open, toggle } = disclosure;
+    let is_local = session == &crate::assistant::local::local_label();
+    // 只有非当前绑定主机（如"本机"或切换前别的机器）才挂作用域小标，去掉重复噪音。
+    let show_scope =
+        !session.is_empty() && (is_local || bound_session.is_some_and(|bound| bound != session));
+    let output_lines = if output.is_empty() {
+        0
+    } else {
+        output.lines().count()
+    };
 
-    v_flex()
+    let right_meta: Option<(SharedString, Hsla)> = match status {
+        CommandStatus::Failed => Some((t!("assistant.status_failed").into(), palette::coral())),
+        CommandStatus::Denied => Some((t!("assistant.status_denied").into(), palette::amber())),
+        CommandStatus::Ok if output_lines > 0 => {
+            Some((format!("{output_lines}L").into(), palette::idle(cx)))
+        }
+        CommandStatus::Ok => None,
+    };
+
+    div()
         .id(SharedString::from(format!(
             "assistant-command-{}",
             message.id
         )))
         .w_full()
         .min_w_0()
-        .gap_1p5()
-        .p_2p5()
-        .rounded_lg()
+        .rounded(px(5.))
         .border_1()
-        .border_color(cx.theme().border)
+        .border_color(border_tone)
         .bg(palette::surface(cx))
+        .overflow_hidden()
         .child(
-            // 开合区：状态行加命令那行一起当把手。命令常常长得要折行，
-            // 让它也能点比逼用户去瞄那一行状态准得多。
-            v_flex()
+            h_flex()
                 .id(SharedString::from(format!(
                     "assistant-command-head-{}",
                     message.id
                 )))
+                .h(px(26.))
                 .w_full()
                 .min_w_0()
+                .px(px(7.))
                 .gap_1p5()
+                .items_center()
                 .cursor_pointer()
                 .debug_selector(|| CARD_HEAD_SELECTOR.to_string())
                 .on_click(move |_, _, cx| toggle(cx))
                 .child(
-                    h_flex()
-                        .gap_1p5()
-                        .items_center()
-                        .text_xs()
-                        .child(Icon::new(icon).with_size(px(14.)).text_color(tone))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(session.clone()),
-                        )
-                        .child(div().flex_shrink_0().text_color(tone).child(label))
-                        .child(
-                            Icon::new(match open {
-                                true => IconName::ChevronDown,
-                                false => IconName::ChevronRight,
-                            })
-                            .with_size(px(12.))
-                            .flex_shrink_0()
-                            .text_color(cx.theme().muted_foreground),
-                        ),
+                    Icon::new(icon)
+                        .with_size(px(12.))
+                        .flex_shrink_0()
+                        .text_color(tone),
                 )
+                .when(show_scope, |this| {
+                    this.child(
+                        div()
+                            .flex_shrink_0()
+                            .px_1()
+                            .rounded(px(3.))
+                            .bg(palette::sky().opacity(0.12))
+                            .border_1()
+                            .border_color(palette::sky().opacity(0.32))
+                            .text_size(px(9.5))
+                            .font_medium()
+                            .text_color(palette::sky())
+                            .child(session.clone()),
+                    )
+                })
                 .child(
                     div()
-                        .w_full()
+                        .flex_1()
                         .min_w_0()
+                        .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
-                        .text_sm()
-                        // 收着的时候只给一行：命令本身可以是一长串用 `;`
-                        // 串起来的东西，摊开来就跟输出一样占地方。
-                        .when(!open, |this| this.truncate())
-                        .child(command.clone()),
+                        .text_size(px(11.))
+                        .text_color(cx.theme().foreground)
+                        .child(match is_local {
+                            true => command.clone(),
+                            false => SharedString::from(format!("$ {command}")),
+                        }),
+                )
+                .when_some(right_meta, |this, (text, color)| {
+                    this.child(
+                        div()
+                            .flex_shrink_0()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(px(10.))
+                            .text_color(color)
+                            .child(text),
+                    )
+                })
+                .child(
+                    Icon::new(match open {
+                        true => IconName::ChevronDown,
+                        false => IconName::ChevronRight,
+                    })
+                    .with_size(px(11.))
+                    .flex_shrink_0()
+                    .text_color(palette::idle(cx)),
                 ),
         )
-        .when(open && !output.is_empty(), |this| {
-            // 摊开的这一份还要再紧一档：工具层喂给模型的已经截到 8000 字，
-            // 画出来还是能顶掉整屏。
+        .when(open, |this| {
+            let has_output = !output.is_empty();
             let shown: SharedString = if output.chars().count() > OUTPUT_DISPLAY_CHARS {
                 let mut clipped: String = output.chars().take(OUTPUT_DISPLAY_CHARS).collect();
                 clipped.push('…');
@@ -2665,95 +3330,169 @@ fn render_command_card(
                 div()
                     .w_full()
                     .min_w_0()
-                    .p_2()
-                    .rounded_md()
+                    .px_2()
+                    .py_1p5()
+                    .border_t_1()
+                    .border_color(cx.theme().border.opacity(0.5))
                     .bg(palette::recessed(cx))
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .debug_selector(|| CARD_OUTPUT_SELECTOR.to_string())
-                    .child(shown),
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_size(px(10.5))
+                            .line_height(relative(1.42))
+                            .text_color(cx.theme().foreground)
+                            .when(has_output, |this| {
+                                this.pb_1()
+                                    .mb_1()
+                                    .border_b_1()
+                                    .border_color(cx.theme().border.opacity(0.5))
+                            })
+                            .child(match is_local {
+                                true => command.clone(),
+                                false => SharedString::from(format!("$ {command}")),
+                            }),
+                    )
+                    .when(has_output, |this| {
+                        this.child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .text_size(px(10.5))
+                                .line_height(relative(1.42))
+                                .text_color(cx.theme().muted_foreground)
+                                .debug_selector(|| CARD_OUTPUT_SELECTOR.to_string())
+                                .child(shown),
+                        )
+                    }),
             )
         })
         .into_any_element()
 }
 
-/// 一张传输卡片：方向、会话与状态一行，两端路径各一行，再往下是进度条
-/// （搬着的时候）、搬了多少（搬完了）或者失败原因。
-///
-/// 不开合：两端路径就是这张卡片的身份，比命令输出短得多，收起来反倒看不出
-/// 搬的是什么。
+/// 紧缩传输步骤条：第一行「方向 + 文件名 + 统计/进度」，第二行「源 → 目标」，
+/// 传输中底部附 3px 品红进度条。外层 block `div()`，减少 flex 嵌套。
 fn render_transfer_card(
     message: &ChatMessage,
     card: &TransferCard,
     live: Option<&LiveTransfer>,
     cx: &App,
 ) -> AnyElement {
-    let (tone, label): (Hsla, SharedString) = match (live, card.status) {
-        (Some(_), _) => (palette::magenta(), t!("assistant.transfer_running").into()),
-        (None, CommandStatus::Ok) => (palette::green(), t!("assistant.transfer_done").into()),
-        (None, CommandStatus::Failed) => (palette::coral(), t!("assistant.status_failed").into()),
-        (None, CommandStatus::Denied) => (palette::amber(), t!("assistant.status_denied").into()),
+    let (tone, border_tone) = match (live, card.status) {
+        (Some(_), _) => (palette::magenta(), palette::magenta().opacity(0.38)),
+        (None, CommandStatus::Ok) => (palette::green(), cx.theme().border.opacity(0.65)),
+        (None, CommandStatus::Failed) => (palette::coral(), palette::coral().opacity(0.35)),
+        (None, CommandStatus::Denied) => (palette::amber(), palette::amber().opacity(0.35)),
     };
-    let (icon, direction): (AppIcon, SharedString) = match card.direction {
-        TransferDirection::Upload => (AppIcon::Upload, t!("assistant.transfer_upload").into()),
-        TransferDirection::Download => {
+    let (icon, direction): (AppIcon, SharedString) = match (card.direction, live.is_some()) {
+        (TransferDirection::Upload, false) => (AppIcon::Upload, t!("assistant.transfer_upload").into()),
+        (TransferDirection::Download, false) => {
             (AppIcon::Download, t!("assistant.transfer_download").into())
         }
+        (TransferDirection::Upload, true) => (AppIcon::Upload, t!("assistant.transfer_running").into()),
+        (TransferDirection::Download, true) => {
+            (AppIcon::Download, t!("assistant.transfer_running").into())
+        }
         // 同上：助手产不出跨服务器复制 / 移动的那一张卡片。
-        TransferDirection::RemoteCopy | TransferDirection::RemoteMove => {
+        (TransferDirection::RemoteCopy | TransferDirection::RemoteMove, _) => {
             unreachable!("助手不搬远端到远端的复制 / 移动")
         }
     };
 
-    v_flex()
+    let filename: SharedString = path_basename(&card.source).to_owned().into();
+    let right_stat: (SharedString, Hsla) = match (live, card.status) {
+        (Some(live), _) if live.total > 0 => {
+            let pct = ((live.transferred as f64 / live.total as f64) * 100.0).min(100.0);
+            (
+                format!(
+                    "{pct:.0}% · {}/{}",
+                    human_size(live.transferred),
+                    human_size(live.total)
+                )
+                .into(),
+                palette::idle(cx),
+            )
+        }
+        (Some(live), _) => (human_size(live.transferred).into(), palette::idle(cx)),
+        (None, CommandStatus::Ok) => (
+            t!(
+                "assistant.transfer_summary",
+                files => card.files,
+                size => human_size(card.bytes),
+            )
+            .into(),
+            palette::idle(cx),
+        ),
+        (None, CommandStatus::Failed) => (t!("assistant.status_failed").into(), palette::coral()),
+        (None, CommandStatus::Denied) => (t!("assistant.status_denied").into(), palette::amber()),
+    };
+
+    div()
         .id(SharedString::from(format!(
             "assistant-transfer-{}",
             message.id
         )))
         .w_full()
         .min_w_0()
-        .gap_1p5()
-        .p_2p5()
-        .rounded_lg()
+        .px(px(7.))
+        .py(px(5.))
+        .rounded(px(5.))
         .border_1()
-        .border_color(cx.theme().border)
+        .border_color(border_tone)
         .bg(palette::surface(cx))
-        .text_xs()
         .child(
             h_flex()
                 .gap_1p5()
                 .items_center()
-                .child(Icon::new(icon).with_size(px(14.)).text_color(tone))
-                .child(div().flex_shrink_0().child(direction))
+                .min_w_0()
+                .child(Icon::new(icon).with_size(px(11.)).flex_shrink_0().text_color(tone))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(10.5))
+                        .font_medium()
+                        .text_color(tone)
+                        .child(direction),
+                )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(card.session.clone()),
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(11.))
+                        .text_color(cx.theme().foreground)
+                        .child(filename),
                 )
-                .child(div().flex_shrink_0().text_color(tone).child(label)),
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(10.))
+                        .text_color(right_stat.1)
+                        .child(right_stat.0),
+                ),
         )
-        .child(render_path_row(
-            t!("assistant.transfer_from"),
-            card.source.clone(),
-            cx,
-        ))
-        .child(render_path_row(
-            t!("assistant.transfer_to"),
-            card.destination.clone(),
-            cx,
-        ))
-        .map(|this| match (live, card.status) {
-            (Some(live), _) => {
-                // 目录要先走完一遍才知道总数，那之前转着等。
-                let fraction = match live.total {
-                    0 => None,
-                    total => Some((live.transferred as f32 / total as f32).min(1.)),
-                };
-                this.child(
+        .child(
+            div()
+                .mt_0p5()
+                .w_full()
+                .min_w_0()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(10.))
+                .line_height(relative(1.38))
+                .text_color(palette::idle(cx))
+                .child(format!("{} → {}", card.source, card.destination)),
+        )
+        .when_some(live, |this, live| {
+            let fraction = match live.total {
+                0 => None,
+                total => Some((live.transferred as f32 / total as f32).min(1.)),
+            };
+            this.child(
+                div().mt_1().child(
                     Progress::new(SharedString::from(format!(
                         "assistant-transfer-progress-{}",
                         message.id
@@ -2763,39 +3502,26 @@ fn render_transfer_card(
                     .value(fraction.unwrap_or(0.) * 100.)
                     .loading(fraction.is_none())
                     .color(palette::magenta()),
-                )
-                .child(
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!(
-                            "{} / {}",
-                            human_size(live.transferred),
-                            human_size(live.total)
-                        )),
-                )
-            }
-            (None, CommandStatus::Ok) => this.child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!(
-                        "assistant.transfer_summary",
-                        files => card.files,
-                        size => human_size(card.bytes),
-                    )),
-            ),
-            (None, CommandStatus::Failed) if !card.error.is_empty() => {
-                this.child(div().text_color(palette::coral()).child(card.error.clone()))
-            }
-            _ => this,
+                ),
+            )
         })
+        .when(
+            live.is_none() && card.status == CommandStatus::Failed && !card.error.is_empty(),
+            |this| {
+                this.child(
+                    div()
+                        .mt_0p5()
+                        .text_size(px(10.5))
+                        .text_color(palette::coral())
+                        .child(card.error.clone()),
+                )
+            },
+        )
         .into_any_element()
 }
 
 /// 本机文件操作的审核正文：做什么（一行等宽字），要写的话再带上正文开头；
-/// 会盖掉已有文件、碰到放密钥的地方各一行提醒。
-///
-/// 正文只摆开头 [`WRITE_PREVIEW_LINES`] 行：整篇可能有一兆，审核卡片固定在
-/// 输入行上方，摆不下也不该摆下 —— 要紧的是"往哪儿写、写的是什么东西"。
+/// 覆盖与敏感告警已经前置到审批标题右端的徽标里，正文只专心交代内容。
 fn render_local_proposal(review: &LocalReview, cx: &App) -> impl IntoElement {
     let preview = match &review.action {
         LocalAction::Write { content, .. } => {
@@ -2818,10 +3544,14 @@ fn render_local_proposal(review: &LocalReview, cx: &App) -> impl IntoElement {
 
     div()
         .w_full()
-        .p_2()
-        .rounded_md()
+        .px_2()
+        .py_1p5()
+        .rounded(px(4.))
         .bg(palette::recessed(cx))
-        .text_xs()
+        .border_1()
+        .border_color(cx.theme().border.opacity(0.5))
+        .text_size(px(10.5))
+        .line_height(relative(1.42))
         .child(
             div()
                 .font_family(cx.theme().mono_font_family.clone())
@@ -2830,45 +3560,30 @@ fn render_local_proposal(review: &LocalReview, cx: &App) -> impl IntoElement {
         .when_some(preview, |this, preview| {
             this.child(
                 div()
-                    .mt_1p5()
-                    .pt_1p5()
+                    .mt_1()
+                    .pt_1()
                     .border_t_1()
-                    .border_color(cx.theme().border)
+                    .border_color(cx.theme().border.opacity(0.6))
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_color(cx.theme().muted_foreground)
                     .child(preview),
             )
         })
-        .when(review.replaces, |this| {
-            this.child(
-                div()
-                    .pt_1()
-                    .text_color(palette::coral())
-                    .child(t!("assistant.local_replaces")),
-            )
-        })
-        .when(review.sensitive, |this| {
-            this.child(
-                div()
-                    .pt_1()
-                    .text_color(palette::coral())
-                    .child(t!("assistant.local_sensitive")),
-            )
-        })
 }
 
 /// 本机命令的审核正文：逐字的命令（等宽、可折行）。
-///
-/// 不像文件卡片那样只摆个开头 —— 一条命令要紧的正是它逐字的样子，
-/// 用户批准前看到的就该是它真正会跑的那一段。
 fn render_local_shell_proposal(command: &LocalCommand, cx: &App) -> impl IntoElement {
     div()
         .w_full()
-        .p_2()
-        .rounded_md()
+        .px_2()
+        .py_1p5()
+        .rounded(px(4.))
         .bg(palette::recessed(cx))
+        .border_1()
+        .border_color(cx.theme().border.opacity(0.5))
         .font_family(cx.theme().mono_font_family.clone())
-        .text_xs()
+        .text_size(px(10.5))
+        .line_height(relative(1.42))
         .child(command.command.clone())
 }
 
@@ -2887,7 +3602,7 @@ fn render_path_row(
         .child(
             div()
                 .flex_shrink_0()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(palette::idle(cx))
                 .child(label.into()),
         )
         .child(

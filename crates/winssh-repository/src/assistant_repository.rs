@@ -75,6 +75,23 @@ impl AssistantRepository {
         Ok(result.rows_affected == 1)
     }
 
+    /// 改掉一段对话的标题（例如首轮提问后由模型归纳出的简短标题）。不动"最近
+    /// 动过" —— 补齐标题不是新说了一句话，对话列表的先后不该跟着跳。返回是否
+    /// 真的改了一行。
+    pub async fn update_conversation_title(
+        &self,
+        conn: &impl ConnectionTrait,
+        id: &str,
+        title: &str,
+    ) -> Result<bool, DbErr> {
+        let result = ai_conversation::Entity::update_many()
+            .col_expr(ai_conversation::Column::Title, Expr::value(title))
+            .filter(ai_conversation::Column::Id.eq(id))
+            .exec(conn)
+            .await?;
+        Ok(result.rows_affected == 1)
+    }
+
     /// 删除一段对话，消息由外键连带删掉。返回是否真的删了一行。
     pub async fn delete_conversation(
         &self,

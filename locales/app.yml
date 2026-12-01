@@ -5948,6 +5948,129 @@ assistant.missing_conversation:
 assistant.untitled:
   en: New chat
   zh-CN: 新对话
+assistant.session_ready:
+  en: Ready
+  zh-CN: 已就绪
+assistant.session_running:
+  en: Running
+  zh-CN: 执行中
+assistant.session_locked_hint:
+  en: Pinned to this host while running
+  zh-CN: 运行期间锁定此主机
+assistant.session_disconnected_short:
+  en: Disconnected
+  zh-CN: 会话已断开
+assistant.session_local_only:
+  en: Local only
+  zh-CN: 仅本机
+assistant.stats_cmds:
+  en: "%{count} cmd"
+  zh-CN: "%{count} 命令"
+assistant.stats_xfers:
+  en: "%{count} xfer"
+  zh-CN: "%{count} 传输"
+assistant.auto_run_badge:
+  en: Auto-run
+  zh-CN: 自动执行
+assistant.reasoning_chars:
+  en: "%{count} chars"
+  zh-CN: "%{count} 字"
+assistant.composer_on_host:
+  en: "Ask %{host}… (Ctrl+V image · Enter send)"
+  zh-CN: "向 %{host} 提问…（Ctrl+V 贴图 · ⏎ 发送）"
+assistant.composer_disconnected:
+  en: Session disconnected — reconnect to continue…
+  zh-CN: 会话已断开，重连后可继续…
+assistant.composer_running:
+  en: Type your next message…
+  zh-CN: 下一条问题可以先打在这里…
+assistant.approval_cmd_short:
+  en: Remote command
+  zh-CN: 远端命令
+assistant.approval_local_short:
+  en: Local file
+  zh-CN: 本机操作
+assistant.approval_local_write_short:
+  en: Local write
+  zh-CN: 本机写入
+assistant.approval_local_shell_short:
+  en: "Local %{shell}"
+  zh-CN: "本机 %{shell}"
+assistant.approval_upload_short:
+  en: SFTP upload
+  zh-CN: SFTP 上传
+assistant.approval_download_short:
+  en: SFTP download
+  zh-CN: SFTP 下载
+assistant.risk_overwrite:
+  en: Overwrites
+  zh-CN: 覆盖已有
+assistant.risk_sensitive:
+  en: Sensitive
+  zh-CN: 敏感凭据
+assistant.approval_transfer_note:
+  en: Transfers always require approval
+  zh-CN: 传输始终需人工确认
+assistant.approve_transfer:
+  en: Transfer
+  zh-CN: 批准传输
+assistant.empty_bound_hint:
+  en: Bound to the active terminal tab and follows host switches automatically.
+  zh-CN: 已绑定当前终端会话，切标签页自动跟随对应主机。
+assistant.empty_unbound_hint:
+  en: Open an SSH session to manage remote hosts; local file and shell tools work anytime.
+  zh-CN: 打开 SSH 会话即可操控远端主机；本机文件与本机 Shell 工具随时可用。
+assistant.cap_remote_title:
+  en: Remote Shell
+  zh-CN: 远端命令
+assistant.cap_remote_desc:
+  en: Diagnose & fix on active tab
+  zh-CN: 当前会话排查与修复
+assistant.cap_local_title:
+  en: Local Tools
+  zh-CN: 本机协同
+assistant.cap_local_desc:
+  en: Read/write files & local shell
+  zh-CN: 读写文件与本机 Shell
+assistant.cap_sftp_title:
+  en: SFTP Transfer
+  zh-CN: SFTP 传输
+assistant.cap_sftp_desc:
+  en: Always asks before copying
+  zh-CN: 上传下载始终送审
+assistant.starters_label:
+  en: Quick prompts (click to fill)
+  zh-CN: 快捷排障（点击填入）
+assistant.starter_terminal:
+  en: Read recent terminal output and diagnose any errors
+  zh-CN: 读取终端最近输出并分析报错原因
+assistant.starter_terminal_tag:
+  en: terminal
+  zh-CN: 终端
+assistant.starter_resources:
+  en: Check top CPU, memory, and disk usage processes and directories
+  zh-CN: 检查 CPU / 内存 / 磁盘占用最高的进程与目录
+assistant.starter_resources_tag:
+  en: inspect
+  zh-CN: 巡检
+assistant.starter_services:
+  en: List failed services and active listening ports
+  zh-CN: 列出异常退出服务与当前监听端口
+assistant.starter_services_tag:
+  en: ports
+  zh-CN: 服务
+assistant.empty_policy:
+  en: "Safety: commands & local reads ask first (toggle at bottom-left). Local writes, SFTP transfers, and key paths always require confirmation."
+  zh-CN: 安全边界：默认命令与本机读取需确认（左下可切自动）；写本机文件、SFTP 传输、密钥路径任何模式下均强制确认。
+assistant.disconnected_banner_title:
+  en: Bound session disconnected
+  zh-CN: 绑定会话已断开
+assistant.disconnected_banner_hint:
+  en: Reconnect the host session to continue this chat, or click + to start a new one.
+  zh-CN: 重连对应主机会话后可继续此对话，或点右上角 ＋ 新开对话。
+assistant.copy_short:
+  en: Copy
+  zh-CN: 复制
 # 图片：贴进输入行，以及把它们规整成模型收的样子（src/assistant/image.rs）
 assistant.remove_image:
   en: Remove image
@@ -5980,9 +6103,15 @@ assistant.image_unreadable:
 execution_mode.manual:
   en: Ask first
   zh-CN: 手动确认
+execution_mode.manual_short:
+  en: Ask
+  zh-CN: 手动
 execution_mode.auto:
   en: Auto-run
   zh-CN: 自动执行
+execution_mode.auto_short:
+  en: Auto
+  zh-CN: 自动
 execution_mode.manual_hint:
   en: Every command waits for your approval
   zh-CN: 每条命令执行前都需要你批准

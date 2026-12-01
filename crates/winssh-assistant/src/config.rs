@@ -225,6 +225,22 @@ impl AssistantConfig {
             max_tokens: model.max_tokens,
         })
     }
+
+    /// 自动生成对话标题用的模型目标：复用当前模型，但把思考强度压到该模型认的
+    /// 最低档（支持 `none` 就关掉，避免十几个字的标题白烧思考 token）。
+    pub fn title_target(&self, model_id: &str) -> Option<ModelTarget> {
+        let (provider, model) = self.resolve_model(model_id)?;
+        Some(ModelTarget {
+            protocol: provider.protocol,
+            base_url: provider.base_url.clone(),
+            api_key: provider.api_key.clone(),
+            thinking_switch: provider.thinking_switch,
+            model: model.name.clone(),
+            vision: false,
+            effort: model.efforts.iter().copied().min(),
+            max_tokens: model.max_tokens,
+        })
+    }
 }
 
 /// 一场运行实际要连的那个模型：所属服务商的连接信息，加上模型本身与这一场

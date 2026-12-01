@@ -1291,6 +1291,59 @@
         });
     }
 
+    /// 后台生成完简短标题后回写面板内存快照：标题栏立刻读到新标题，
+    /// 对话已不在列表里时静默跳过。
+    #[gpui_kit::test]
+    fn applying_generated_title_updates_the_active_chat_header(cx: &mut gpui_kit::TestAppContext) {
+        let (_root, panel, cx) = root_harness(cx, Vec::new());
+        panel.update(cx, |panel, cx| {
+            panel.conversations = vec![Conversation {
+                id: "chat-1".into(),
+                title: "帮我看看 nginx 为什么一直报 502…".into(),
+                host_id: "web-01".into(),
+                model_id: SharedString::default(),
+                effort: None,
+            }];
+            panel.active = Some("chat-1".into());
+
+            panel.apply_conversation_title(&"chat-1".into(), "排查 Nginx 502 超时".into(), cx);
+            assert_eq!(panel.conversation_title().as_ref(), "排查 Nginx 502 超时");
+
+            // 不存在的 id 静默跳过，不影响已有标题。
+            panel.apply_conversation_title(&"chat-gone".into(), "无效标题".into(), cx);
+            assert_eq!(panel.conversation_title().as_ref(), "排查 Nginx 502 超时");
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    /// 空态运维起手面板与断连态都要能干净画通，点快捷排障条能填入输入框。
+    #[gpui_kit::test]
+    fn empty_state_launchpad_fills_composer_and_renders_cleanly(cx: &mut gpui_kit::TestAppContext) {
+        let (_root, panel, cx) = root_harness(cx, Vec::new());
+        cx.update(|window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.set_sidebar_mode(true);
+                panel.fill_starter("检查 CPU 与磁盘占用".into(), window, cx);
+                assert_eq!(panel.composer.read(cx).value().as_ref(), "检查 CPU 与磁盘占用");
+                // 模拟绑定的主机已断开：上下文带与断连提示条都要画通。
+                panel.host_of = Some("web-prod-01".into());
+                cx.notify();
+            });
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[test]
+    fn path_basename_and_run_stats_extract_compact_signals() {
+        assert_eq!(path_basename("./deploy/nginx.conf"), "nginx.conf");
+        assert_eq!(path_basename("/var/log/nginx/"), "nginx");
+        assert_eq!(path_basename(r"C:\Users\ops\app.yml"), "app.yml");
+        assert_eq!(path_basename("/"), "/");
+
+        let messages = sample_messages();
+        assert_eq!(count_run_stats(&messages), (2, 0));
+    }
+
     /// 把面板当窗口的根视图画两帧，不进 Dock —— 要按下去的测试用这个。
     ///
     /// 不是图省事：Dock 把面板挂成一块 `cached` 子视图，缓存命中的那些帧
