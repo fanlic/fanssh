@@ -170,9 +170,9 @@ impl HostMenu {
         }
     }
 
-    /// 触发按钮不画自己的底（常态 / 悬停 / 按下全透明）。挂在主机行悬停
-    /// 换出的那一格里时用：按钮要融进行悬停底色，而不是在它上面再顶一个
-    /// 小方块。默认仍是 ghost，别处单挂时照旧有自己的悬停反馈。
+    /// 触发按钮常态不画底色，仅在指针直接悬停到按钮本身时给一层柔和底色。
+    /// 挂在主机行悬停浮层里时用：常态与行悬停底无缝融合，指向按钮本身时
+    /// 仍有清晰的命中反馈。默认仍是 ghost，别处单挂时照旧。
     pub fn transparent(mut self) -> Self {
         self.transparent = true;
         self
@@ -194,8 +194,8 @@ impl RenderOnce for HostMenu {
         let blend = ButtonCustomVariant::new(cx)
             .color(transparent_black())
             .foreground(palette::idle(cx))
-            .hover(transparent_black())
-            .active(transparent_black());
+            .hover(palette::surface_strong(cx))
+            .active(palette::surface_strong(cx));
 
         Button::new(self.id)
             .xsmall()

@@ -16,4 +16,4 @@ pub mod icons;
 pub mod palette;
 pub mod selection;
 
-pub use icons::{AppIcon, OsIcon};
+pub use icons::AppIcon;

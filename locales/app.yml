@@ -1456,8 +1456,8 @@ palette.toggle_right_dock:
 
 # ── 主机浏览器（侧边栏主机列表） ─────────────────────────────────────────
 host_explorer.search_placeholder:
-  en: Search hosts
-  zh-CN: 搜索主机
+  en: Search hosts, address or #tag
+  zh-CN: 搜索主机、地址或 #标签
 host_explorer.load_failed:
   en: "Could not read the host configuration: %{error}"
   zh-CN: 读取主机配置失败：%{error}
@@ -1491,20 +1491,50 @@ host_explorer.save_order_failed:
 host_explorer.new_host:
   en: New host
   zh-CN: 新建主机
+host_explorer.toggle_groups:
+  en: Expand / collapse all groups
+  zh-CN: 展开 / 收起全部分组
 host_explorer.filter_all:
-  en: All %{count}
-  zh-CN: 全部 %{count}
+  en: All
+  zh-CN: 全部
+host_explorer.more_protocols:
+  en: More protocols
+  zh-CN: 更多协议
 host_explorer.delete_group:
   en: Delete group
   zh-CN: 删除分组
+host_explorer.empty_hosts:
+  en: No saved hosts yet
+  zh-CN: 还没有保存的主机
 host_explorer.group_empty:
   en: This group has no hosts yet.
   zh-CN: 此分组下尚无主机。
 host_explorer.no_match:
-  en: No matching host.
-  zh-CN: 暂无匹配的主机。
+  en: No matching host
+  zh-CN: 没有匹配的主机
+host_explorer.no_match_hint:
+  en: Try another keyword or reset filters
+  zh-CN: 试试更换关键词或重置筛选条件
+host_explorer.reset_filters:
+  en: Reset filters
+  zh-CN: 重置筛选
+host_explorer.status_connected:
+  en: "%{count} connected"
+  zh-CN: "%{count} 已连接"
+host_explorer.status_connected_tooltip:
+  en: Show only hosts with active sessions
+  zh-CN: 点击仅查看当前有活动会话的主机
+host_explorer.status_total:
+  en: "%{count} hosts"
+  zh-CN: 共 %{count} 台
+host_explorer.status_add:
+  en: New
+  zh-CN: 新建
+host_explorer.group_has_live:
+  en: Contains active session
+  zh-CN: 含活动会话
 
-# ── 主机卡片（列表里那条 48px 的平铺行，见 src/ui/cards/host_card.rs） ────
+# ── 主机卡片（列表里那条 46px 的平铺行，见 src/ui/cards/host_card.rs） ────
 host_card.connect:
   en: Connect
   zh-CN: 连接

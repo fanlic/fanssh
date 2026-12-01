@@ -1,29 +1,27 @@
-//! 主机列表里代表一台主机的卡片。
+//! 主机列表里代表一台主机的平铺行（v2 极简对齐版）。
 //!
-//! 重设计后它是一条 48px 的平铺行，不再是一个带边框的盒子：侧边栏只有
-//! 300px 宽，每张卡片一圈描边加一层缩进导轨，留下的全是框线，地址被截得
-//! 只剩一半。去掉盒子之后，一列主机扫下来靠的是节奏而不是格子：
+//! 定高 46px，去边框、去离线灰点、去右侧常驻占位，让 300px 侧边栏里
+//! 名字与地址对齐在同一条主轴上，地址独享第二行全宽：
 //!
-//! 1. 左端一枚 26px 的协议徽标（`>_` / SFTP / S3 …），一列看下来哪台是
-//!    什么协议不用读字 —— 这是这一版唯一的重音，其余全部安静。
-//! 2. 中间两行：名字（会话指示点 ＋ 名字）与地址。地址等宽独占一行 ——
-//!    它是要照抄进别处的东西，不再和系统、协议、标签挤同一行被截断。
-//! 3. 整行最右缘平时是系统标识（商标 ＋ 名字，行内垂直居中）与可达性
-//!    （延迟点 ＋ 毫秒数）；悬停时换出「▶ 连接 ＋ ⋮」—— 连接从"知道要双击"
-//!    变成看得见的按钮。标识贴整行右缘而不是地址列右缘：一列扫下来，
-//!    右缘那条线是对齐的，不随地址长短漂移。
-//!
-//! 底色平时透明（落在列表的内容表面上），悬停与选中提一档到
-//! [`palette::surface_strong`]。选中时左缘仍竖一条品牌蓝 —— 比整圈蓝框
-//! 安静，也不会和“有活着的会话”（名字前那个品红点）抢同一个视觉信号。
+//! 1. 左端一枚 26×26 无边框柔底圆角块，内嵌 14px 协议矢量图标（10 种协议
+//!    各有一枚清晰轮廓，告别 8px 压缩字母方框）。仅在**有活动会话**时，
+//!    图标底色微微提亮并在右下角亮起带底色镂空环的品红角标（与终端标签页
+//!    同色呼应）—— 离线主机零噪点，也不把名字推偏。
+//! 2. 右侧两行严格共享同一左对齐轴线：
+//!    - 第一行：主机名（占满左侧）＋ 静默右缘标签（SSH 显示发行版简称，
+//!      其余协议显示等宽协议微标；无平台则不占空间）。
+//!    - 第二行：等宽地址独占全宽，不再被右侧系统标识或 48px 空洞腰斩。
+//! 3. 悬停时第一行右缘标签隐去，行右缘垂直居中浮出「▶ 连接 ＋ ⋮」两枚按钮，
+//!    与左端 26×26 图标呈水平中轴对称；浮层使用与行底色实色混合后的不透明底，
+//!    无半透明叠加色差，且每枚按钮各自保留清晰的悬停反馈。
 //!
 //! 操作菜单有两个入口，内容是同一份 [`HostMenu::items`]：右端的 ⋮ 按钮，
-//! 以及在行上右键。右键是桌面端的习惯动作，菜单跟着鼠标位置弹。
+//! 以及在行上右键。
 
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Icon, IconName, IconNamed, Sizable as _, StyledExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
     menu::ContextMenuExt as _,
@@ -40,76 +38,111 @@ use crate::{
     host::{Host, HostKind, HostStatus},
     ui::{
         menus::{HostAction, HostActionHandler, HostMenu},
-        theme::{OsIcon, palette},
+        theme::{AppIcon, palette},
     },
 };
 
-/// 行高。内容的高度是定死的，不随内容伸缩 —— 列表要靠它做虚拟滚动，
-/// 也只有等高才能让一列主机扫读起来是整齐的。
-pub const HOST_CARD_HEIGHT: Pixels = px(48.);
+/// 行高。定死高度供虚拟列表算滚动，也保证一列主机扫读节奏整齐。
+pub const HOST_CARD_HEIGHT: Pixels = px(46.);
 
-/// 行两端的留白。
-const PADDING_X: Pixels = px(8.);
+/// 行左右留白：左略宽于右，与分组头下沿构成柔和层级缩进。
+const PADDING_LEFT: Pixels = px(10.);
+const PADDING_RIGHT: Pixels = px(8.);
 
-/// 协议徽标、正文、右端状态位三段之间的距离。
-const SECTION_GAP: Pixels = px(9.);
+/// 左侧图标块与正文列之间的间距。
+const SECTION_GAP: Pixels = px(10.);
 
-/// 协议徽标的边长。一列徽标是这版列表的节奏所在，尺寸固定。
+/// 左侧协议图标块的边长与内嵌矢量图标尺寸。
 const TILE_SIZE: Pixels = px(26.);
+const TILE_ICON_SIZE: Pixels = px(14.);
 
-/// 徽标里那枚缩写用的字号。等宽、加粗 —— 四个字母也要在 26px 里站得下。
-const TILE_TEXT: Pixels = px(8.);
+/// 活动会话角标点的直径（含 1.5px 镂空环，锚在图标块右下角）。
+const LIVE_BADGE_SIZE: Pixels = px(8.);
+const LIVE_BADGE_OFFSET: Pixels = px(-2.);
 
-/// 名字行的高度与两行之间的缝。地址行不钉行高：让字走自然行盒，
-/// 钉了行盒字形就不在盒的视觉中心，和右端居中的商标对不齐。
+/// 名字行高度与两行间距。
 const NAME_HEIGHT: Pixels = px(18.);
 const ROW_GAP: Pixels = px(2.);
 
-/// 会话指示点的直径。
-const SESSION_DOT: Pixels = px(7.);
+/// 地址行字号与行高。
+const ADDR_TEXT_SIZE: Pixels = px(11.);
+const ADDR_LINE_HEIGHT: Pixels = px(15.);
 
-/// 可达性指示点的直径。它是延迟数字的附注，所以做小。
+/// 可达性指示点直径。
 const LATENCY_DOT: Pixels = px(5.);
-
-/// 名字行里点与名字的缝。
-const NAME_GAP: Pixels = px(6.);
-
-/// 状态位里那枚系统商标的边长。实心商标缩到跟字一样高就糊成一个点了。
-const PLATFORM_ICON: Pixels = px(12.);
-
-/// 右端状态位的最小宽度。平时那层宽度随系统名字长短，但右缘永远贴行尾；
-/// 这个下限留给悬停时「连接 ＋ ⋮」两枚 20px 的按钮 —— 平台字段空着的主机
-/// 平时那层没有内容，也得有地方换出按钮。
-const STATUS_WIDTH: Pixels = px(48.);
 
 /// 选中时左缘那条品牌蓝竖条的宽度与上下留白。
 const SELECTION_BAR: Pixels = px(2.);
-const SELECTION_INSET: Pixels = px(9.);
+const SELECTION_INSET: Pixels = px(10.);
 
-/// 延迟超过这个数就不再算“快”。真正的阈值应该跟着连接层的探测策略走，
-/// 这里只是不让一个两秒的往返也顶着一片绿色。
+/// 延迟超过这个数不再算“快”。
 const SLOW_LATENCY_MS: u32 = 200;
 
-/// 这一行悬停区域的名字：右端「平时延迟 / 悬停按钮」的互换靠它关联。
-/// 所有行共用同一个名字没关系 —— `group_hover` 认的是最近的那个祖先。
+/// 这一行悬停区域的名字：用于联动第一行右缘标签隐去、操作浮层显形与角标镂空环色。
 const HOVER_GROUP: &str = "host-card";
 
-/// 协议徽标里的那枚缩写。徽标只有 26px，长名字站不下：SSH 用终端的
-/// 提示符 `>_`（认得比字快），其余取协议名的前几个字母。它只是扫读用的
-/// 轮廓，完整协议名在筛选片与主机信息面板里。
-fn tile_label(kind: HostKind) -> &'static str {
-    match kind {
-        HostKind::Ssh => ">_",
-        HostKind::Sftp => "SFTP",
-        HostKind::Ftp => "FTP",
-        HostKind::S3 => "S3",
-        HostKind::Webdav => "DAV",
-        HostKind::Vnc => "VNC",
-        HostKind::Rdp => "RDP",
-        HostKind::Telnet => "TEL",
-        HostKind::Serial => "SER",
-        HostKind::EasyTier => "ET",
+/// 第一行右缘静默展示的补充信息。
+///
+/// SSH 是默认连接类型，右缘给更有区分度的发行版简称（没填平台就不画，让长名字
+/// 拿满整行）；其余协议在右缘给一枚安静的协议微标，扫一眼就能从大群 SSH 中认出。
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RightMeta {
+    Platform(SharedString),
+    Protocol(SharedString),
+}
+
+fn right_meta(host: &Host) -> Option<RightMeta> {
+    if host.kind == HostKind::Ssh {
+        let tag = host.platform_tag();
+        (!tag.is_empty()).then_some(RightMeta::Platform(tag))
+    } else {
+        Some(RightMeta::Protocol(host.kind.label()))
     }
+}
+
+/// 每种协议对应的左侧矢量图标（同时给渲染与单测共用，单一事实来源）。
+#[derive(Clone)]
+enum ProtocolIcon {
+    App(AppIcon),
+    BuiltIn(IconName),
+}
+
+impl IconNamed for ProtocolIcon {
+    fn path(self) -> SharedString {
+        match self {
+            Self::App(icon) => icon.path(),
+            Self::BuiltIn(icon) => icon.path(),
+        }
+    }
+}
+
+fn protocol_icon(kind: HostKind) -> ProtocolIcon {
+    match kind {
+        HostKind::Ssh => ProtocolIcon::App(AppIcon::Terminal),
+        HostKind::Sftp => ProtocolIcon::App(AppIcon::FolderSync),
+        HostKind::Ftp => ProtocolIcon::BuiltIn(IconName::Folder),
+        HostKind::S3 => ProtocolIcon::App(AppIcon::Database),
+        HostKind::Webdav => ProtocolIcon::BuiltIn(IconName::Globe),
+        HostKind::Vnc => ProtocolIcon::App(AppIcon::TvMinimal),
+        HostKind::Rdp => ProtocolIcon::App(AppIcon::Monitor),
+        HostKind::Telnet => ProtocolIcon::App(AppIcon::Plug),
+        HostKind::Serial => ProtocolIcon::App(AppIcon::Cable),
+        HostKind::EasyTier => ProtocolIcon::BuiltIn(IconName::Network),
+    }
+}
+
+/// 侧边栏悬停/选中时的实色底：把半透明强调色预混合到 `sidebar` 上，
+/// 悬停操作浮层与角标镂空环才能与行底无缝齐色，不会把半透明色叠厚一层。
+fn row_hover_bg(cx: &App) -> Hsla {
+    cx.theme()
+        .sidebar
+        .blend(cx.theme().sidebar_accent.opacity(0.45))
+}
+
+fn row_selected_bg(cx: &App) -> Hsla {
+    cx.theme()
+        .sidebar
+        .blend(cx.theme().sidebar_accent.opacity(0.68))
 }
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -145,18 +178,13 @@ impl HostCard {
         self
     }
 
-    /// 这张卡片正在被拖着走。
-    ///
-    /// 原位上留下的这一条压到半透明，跟禁用状态是同一套画法（框架里的
-    /// 禁用也是把颜色压到五成）：它已经不是能点的东西了，真正在手上的是
-    /// 跟着鼠标那一枚，落点由列表那条蓝线指。
+    /// 这张卡片正在被拖着走：原位压成半透明。
     pub fn dragging(mut self, dragging: bool) -> Self {
         self.dragging = dragging;
         self
     }
 
-    /// 点击卡片。单击与双击的区别由宿主从 [`ClickEvent::click_count`] 里读，
-    /// 卡片不替它决定“几下算打开”。
+    /// 点击行。单击与双击的区别由宿主从 [`ClickEvent::click_count`] 里读。
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -165,8 +193,7 @@ impl HostCard {
         self
     }
 
-    /// 用户在操作菜单里选了某一项，⋮ 按钮、▶ 按钮和右键都走这里。卡片不做
-    /// 任何一项动作，它既没有会话，也没有主机仓储 —— 只负责把选择报出去。
+    /// 悬停连接钮、⋮ 下拉或右键菜单触发的动作，统一往外报。
     pub fn on_action(
         mut self,
         handler: impl Fn(&HostAction, &mut Window, &mut App) + 'static,
@@ -175,34 +202,61 @@ impl HostCard {
         self
     }
 
-    /// 左端的协议徽标：凹陷底色 ＋ 一圈细边 ＋ 等宽缩写。
-    fn render_tile(&self, cx: &App) -> impl IntoElement {
+    /// 左端 26×26 无边框协议矢量图标块；有活动会话时底色微亮并在右下角亮品红角标。
+    fn render_tile(&self, hover_bg: Hsla, selected_bg: Hsla, cx: &App) -> impl IntoElement {
+        let connected = self.status.connected;
+        let tile_bg = if connected {
+            palette::magenta().opacity(0.12)
+        } else {
+            palette::surface(cx)
+        };
+        let icon_color = if connected {
+            cx.theme().sidebar_foreground
+        } else {
+            palette::idle(cx)
+        };
+        let cutout_bg = if self.selected {
+            selected_bg
+        } else {
+            cx.theme().sidebar
+        };
+
         div()
+            .relative()
             .flex_shrink_0()
             .size(TILE_SIZE)
             .rounded(px(6.))
-            .bg(palette::recessed(cx))
-            .border_1()
-            .border_color(cx.theme().sidebar_border)
+            .bg(tile_bg)
             .flex()
             .items_center()
             .justify_center()
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(TILE_TEXT)
-            .font_bold()
-            .text_color(palette::idle(cx))
-            .child(tile_label(self.host.kind))
+            .child(
+                Icon::new(protocol_icon(self.host.kind))
+                    .with_size(TILE_ICON_SIZE)
+                    .text_color(icon_color),
+            )
+            .when(connected, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .right(LIVE_BADGE_OFFSET)
+                        .bottom(LIVE_BADGE_OFFSET)
+                        .size(LIVE_BADGE_SIZE)
+                        .rounded_full()
+                        .bg(palette::magenta())
+                        .border(px(1.5))
+                        .border_color(cutout_bg)
+                        .when(!self.selected && !self.dragging, |dot| {
+                            dot.group_hover(HOVER_GROUP, |style| style.border_color(hover_bg))
+                        }),
+                )
+            })
     }
 
-    /// 中间两行：名字（会话点 ＋ 名字）与地址（等宽独占一行）。
-    /// 系统标识不在这一列 —— 它固定在整行的最右缘（[`Self::render_status`]）。
+    /// 正文两行：名字与地址严格共享同一左对齐轴线；
+    /// 右缘补充信息仅停在第一行末尾，第二行地址独享整行全宽。
     fn render_body(&self, cx: &App) -> impl IntoElement {
-        // 没有活着的会话时这个点不消失，只是暗下去 —— 位置固定，名字才不会左右跳。
-        let dot = if self.status.connected {
-            palette::magenta()
-        } else {
-            cx.theme().sidebar_border
-        };
+        let meta = right_meta(&self.host);
 
         v_flex()
             .flex_1()
@@ -211,143 +265,63 @@ impl HostCard {
             .child(
                 h_flex()
                     .h(NAME_HEIGHT)
+                    .min_w_0()
                     .items_center()
-                    .gap(NAME_GAP)
-                    .child(dot_element(SESSION_DOT, dot))
+                    .gap(px(6.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .text_sm()
-                            // medium 而不是 semibold：雅黑只有 400/700 两档，
-                            // 600 会被取成 700，名字比分组头还重，一列扫下来
-                            // 不协调。名字靠字号与全色和地址拉开，不靠加粗。
+                            // medium 而不是 semibold：Windows 雅黑无 600 字重，
+                            // semibold 会落到 700 显得偏粗。
                             .font_medium()
                             .text_color(cx.theme().sidebar_foreground)
                             .child(self.host.name.clone()),
-                    ),
+                    )
+                    .children(self.render_latency(cx))
+                    .when_some(meta, |this, meta| {
+                        this.child(self.render_right_meta(meta, cx))
+                    }),
             )
             .child(
-                // 地址用等宽字体：它是要被照抄进别处的东西，
-                // 数字对齐比排版好看更值钱。独占一行、超出截断，
-                // 不再和系统、协议、标签挤在一起。
                 div()
                     .truncate()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_xs()
+                    .text_size(ADDR_TEXT_SIZE)
+                    .line_height(ADDR_LINE_HEIGHT)
                     .text_color(palette::idle(cx))
                     .child(SharedString::from(self.host.address())),
             )
     }
 
-    /// 整行最右缘的状态位：平时是系统标识（商标 ＋ 名字）与延迟，
-    /// 悬停时换出「▶ 连接 ＋ ⋮」。
-    ///
-    /// 系统标识贴的是**整行**的右缘，不是地址列的右缘 —— 地址列右边还留着
-    /// 这一格，标识若停在地址列里就会离行尾差一截，一列扫下来右缘参差。
-    /// 宽度随内容（各家系统名字长短不一），但右缘永远对齐；最小宽度留给
-    /// 悬停那两枚按钮，平台字段空着的主机也有地方换出按钮。
-    ///
-    /// 两层叠在同一格上：平时那层悬停时隐去（`invisible` 仍占位，宽度不变），
-    /// 按钮那层平时隐着、悬停显形。按钮层**不画任何底**：平时那层已经隐去、
-    /// 不会透出来；而 surface_strong 是半透明色，再垫一层会和行悬停底叠成
-    /// 一块更亮的小方块 —— 踩过一次（悬停时按钮区背景割裂）。
-    /// 平时那层在行高里垂直居中：标识是整行的注脚，不挂在地址那一行上。
-    fn render_status(&self, cx: &App) -> impl IntoElement {
-        let on_action = self.on_action.clone();
-        let connect_action = self.on_action.clone();
-        let platform = self.host.platform_tag();
-        // 悬停那两枚按钮不画自己的底（常态 / 悬停 / 按下全透明）：它们落在
-        // 行悬停底色垫出来的那一格上，再各顶一个小方块就把 hover 背景割碎了。
-        let blend = ButtonCustomVariant::new(cx)
-            .color(transparent_black())
-            .foreground(palette::idle(cx))
-            .hover(transparent_black())
-            .active(transparent_black());
-
-        div()
-            .relative()
-            .flex_shrink_0()
-            .h_full()
-            .min_w(STATUS_WIDTH)
-            .child(
-                h_flex()
-                    .h_full()
-                    .items_center()
-                    .justify_end()
-                    .gap_1()
-                    .children(self.render_latency(cx))
-                    // 商标留着 —— 一列扫下来，那几个熟悉的轮廓不用读就知道
-                    // 哪台是哪一家；名字仍旧跟着，同一家的标识缩到 12px
-                    // 之后彼此并不总是分得开。
-                    .when(!platform.is_empty(), |this| {
-                        this.child(
-                            Icon::new(OsIcon::from_platform(&self.host.platform))
-                                .with_size(PLATFORM_ICON)
-                                .flex_shrink_0()
-                                // 不垫偏移，和右边延迟点一样交给 items_center。
-                                // 早前名字用的 "monospace" 是假族名，回退到比例
-                                // 字体后字形偏上，才手补了 3px 垫高；现在名字
-                                // 走主题等宽族，字形在行盒里居中，那笔补偿反而
-                                // 把商标顶得比字高一截。
-                                .text_color(palette::idle(cx).opacity(0.7)),
-                        )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .text_xs()
-                                .text_color(palette::idle(cx).opacity(0.7))
-                                .child(platform),
-                        )
-                    })
-                    .group_hover(HOVER_GROUP, |style| style.invisible()),
-            )
-            .child(
-                h_flex()
-                    .absolute()
-                    .inset_0()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(2.))
-                    .invisible()
-                    .group_hover(HOVER_GROUP, |style| style.visible())
-                    .child(
-                        Button::new(SharedString::from(format!(
-                            "host-card-connect:{}",
-                            self.host.id
-                        )))
-                        .custom(blend)
-                        .xsmall()
-                        .icon(Icon::new(IconName::Play).text_color(palette::green()))
-                        .tooltip(t!("host_card.connect"))
-                        .accessibility_id(t!("host_card.connect"))
-                        .when_some(connect_action, |this, on_action| {
-                            this.on_click(move |_, window, cx| {
-                                // 这一击只连接，不冒泡成行上的选中 / 双击打开。
-                                cx.stop_propagation();
-                                on_action(&HostAction::OpenTerminal, window, cx);
-                            })
-                        }),
-                    )
-                    .child(
-                        // 菜单的开合状态按元素 id 存在窗口上，所以 id 取主机自己的 ——
-                        // 卡片在列表里的序号会随筛选和展开变化，拿它当 id 会串。
-                        HostMenu::new(SharedString::from(format!(
-                            "host-card-menu:{}",
-                            self.host.id
-                        )))
-                        .transparent()
-                        .when_some(on_action, |this, on_action| {
-                            this.on_action(move |action, window, cx| on_action(action, window, cx))
-                        }),
-                    ),
-            )
+    /// 第一行末尾的静默标签，悬停时隐去让位给快速操作按钮。
+    fn render_right_meta(&self, meta: RightMeta, cx: &App) -> impl IntoElement {
+        match meta {
+            RightMeta::Platform(platform) => div()
+                .flex_shrink_0()
+                .text_size(px(11.))
+                .text_color(palette::idle(cx).opacity(0.75))
+                .group_hover(HOVER_GROUP, |style| style.invisible())
+                .child(platform),
+            RightMeta::Protocol(protocol) => div()
+                .flex_shrink_0()
+                .h(px(16.))
+                .px(px(5.))
+                .rounded(px(4.))
+                .bg(palette::surface(cx))
+                .flex()
+                .items_center()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(10.))
+                .text_color(palette::idle(cx))
+                .group_hover(HOVER_GROUP, |style| style.invisible())
+                .child(protocol),
+        }
     }
 
-    /// 可达性：一个点加一个毫秒数。还没探过就整段不画 ——
-    /// 画一个灰点写“--”只是在占位，读者还得再判断一次那是什么意思。
+    /// 可达性读数：仅在有探测结果时显示在第一行右缘，悬停时随右缘标签一并隐去。
     fn render_latency(&self, cx: &App) -> Option<impl IntoElement> {
         let latency_ms = self.status.latency_ms?;
         let tone = if latency_ms <= SLOW_LATENCY_MS {
@@ -361,26 +335,86 @@ impl HostCard {
                 .flex_shrink_0()
                 .gap_1()
                 .items_center()
-                .child(dot_element(LATENCY_DOT, tone))
+                .group_hover(HOVER_GROUP, |style| style.invisible())
                 .child(
                     div()
-                        .text_xs()
+                        .flex_shrink_0()
+                        .size(LATENCY_DOT)
+                        .rounded_full()
+                        .bg(tone),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
                         .text_color(tone)
                         .child(SharedString::from(format!("{latency_ms}ms"))),
                 ),
         )
     }
-}
 
-/// 一个实心圆点。
-fn dot_element(size: Pixels, tone: Hsla) -> impl IntoElement {
-    div().flex_shrink_0().size(size).rounded_full().bg(tone)
+    /// 悬停时在行右缘垂直居中浮出的「▶ 连接 ＋ ⋮」操作层。
+    /// 使用实色混合底遮挡长地址尾部，与左端 26px 图标呈水平中轴对称。
+    fn render_actions(&self, action_bg: Hsla, cx: &App) -> impl IntoElement {
+        let connect_action = self.on_action.clone();
+        let menu_action = self.on_action.clone();
+        let play_variant = ButtonCustomVariant::new(cx)
+            .color(transparent_black())
+            .foreground(palette::green())
+            .hover(palette::green().opacity(0.14))
+            .active(palette::green().opacity(0.22));
+
+        h_flex()
+            .absolute()
+            .right(px(6.))
+            .top_0()
+            .bottom_0()
+            .pl(px(10.))
+            .items_center()
+            .gap(px(2.))
+            .bg(action_bg)
+            .invisible()
+            .when(!self.dragging, |this| {
+                this.group_hover(HOVER_GROUP, |style| style.visible())
+            })
+            .child(
+                Button::new(SharedString::from(format!(
+                    "host-card-connect:{}",
+                    self.host.id
+                )))
+                .custom(play_variant)
+                .xsmall()
+                .icon(Icon::new(IconName::Play).text_color(palette::green()))
+                .tooltip(t!("host_card.connect"))
+                .accessibility_id(t!("host_card.connect"))
+                .when_some(connect_action, |this, on_action| {
+                    this.on_click(move |_, window, cx| {
+                        // 这一击只连接，不冒泡成行上的选中 / 双击打开。
+                        cx.stop_propagation();
+                        on_action(&HostAction::OpenTerminal, window, cx);
+                    })
+                }),
+            )
+            .child(
+                // 菜单的开合状态按元素 id 存在窗口上，取主机 id 防筛选/展开后串位。
+                HostMenu::new(SharedString::from(format!(
+                    "host-card-menu:{}",
+                    self.host.id
+                )))
+                .transparent()
+                .when_some(menu_action, |this, on_action| {
+                    this.on_action(move |action, window, cx| on_action(action, window, cx))
+                }),
+            )
+    }
 }
 
 impl RenderOnce for HostCard {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let on_click = self.on_click.clone();
         let on_action = self.on_action.clone();
+        let hover_bg = row_hover_bg(cx);
+        let selected_bg = row_selected_bg(cx);
+        let action_bg = if self.selected { selected_bg } else { hover_bg };
 
         h_flex()
             .id(self.id.clone())
@@ -388,18 +422,15 @@ impl RenderOnce for HostCard {
             .relative()
             .w_full()
             .h(HOST_CARD_HEIGHT)
-            .px(PADDING_X)
+            .pl(PADDING_LEFT)
+            .pr(PADDING_RIGHT)
             .gap(SECTION_GAP)
             .items_center()
-            .rounded(cx.theme().radius)
-            .when(self.selected, |this| this.bg(palette::surface_strong(cx)))
-            // 拖着走的时候不再给悬停反馈：指针虽然还压在它身上，
-            // 但这一条已经不是能点的东西了。
+            .rounded(px(7.))
+            .when(self.selected, |this| this.bg(selected_bg))
             .when(!self.selected && !self.dragging, |this| {
-                this.hover(|this| this.bg(palette::surface_strong(cx)))
+                this.hover(move |this| this.bg(hover_bg))
             })
-            // 选中时左缘竖一条品牌蓝。整圈蓝框太响，会和“有活着的会话”
-            // 那个品红点抢注意力；一条边只回答“我当前在哪”。
             .when(self.selected, |this| {
                 this.child(
                     div()
@@ -412,16 +443,14 @@ impl RenderOnce for HostCard {
                         .bg(palette::blue()),
                 )
             })
-            .when(self.dragging, |this| this.opacity(0.5))
-            .child(self.render_tile(cx))
+            .when(self.dragging, |this| this.opacity(0.45))
+            .child(self.render_tile(hover_bg, selected_bg, cx))
             .child(self.render_body(cx))
-            .child(self.render_status(cx))
+            .child(self.render_actions(action_bg, cx))
             .when_some(on_click, |this, on_click| {
                 this.on_click(move |event, window, cx| on_click(event, window, cx))
             })
-            // 右键菜单挂在整行上，所以要摆在链子最后 —— 它包住上面这一整个
-            // 元素，之后再接 `child`、`on_click` 就接不上了。菜单的开合状态按
-            // 卡片的元素 id 存，和 ⋮ 那个下拉菜单各存一份，互不干扰。
+            // 右键菜单挂在整行链尾，与悬停浮层里的 ⋮ 共用同一份菜单项。
             .context_menu(HostMenu::items(on_action))
     }
 }

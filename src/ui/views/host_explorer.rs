@@ -1,21 +1,19 @@
 //! 主机视图：侧边栏里管理主机的那一块，按分组浏览、搜索并打开主机。
 //!
-//! 版式来自设计稿，自上而下四段：标题行、搜索 + 协议筛选、列表、底部主操作。
-//! 标题行和底部是 chrome（面板自己的底色），中间的输入框、筛选片和列表都落在
-//! 亮一档的内容表面上，段与段之间用 1px 分隔线断开。
+//! 整栏落在单一的 `sidebar` 底色上，自上而下四段：极简无底边标题行、
+//! 搜索 ＋ 无边框协议筛选条、定高虚拟列表、底部 30px 轻盈状态栏。
+//! 仅在搜索区下沿与状态栏上沿各画一条 1px 细分隔线，告别早先四段频繁换底、
+//! 双层底边框与巨型实心蓝按钮带来的割裂与视觉压迫。
 //!
-//! 搜索框下面是一排可横向滚动的协议筛选片：“全部”之后只列主机表里真有的
-//! 那几种协议，选中哪一片，列表就只留那种协议的主机，第一层仍然是分组本身。
+//! 协议筛选条只在主机表里真有 2 种及以上协议时才画；超出宽度的协议自动折叠进
+//! 右端 `+N ▾` 下拉，绝不横向硬截断。
 //!
-//! 列表是一个按行记尺寸的虚拟列表：分组头是一行 28 的普通行，展开后的主机是
-//! 一条 48 的平铺行（[`HostCard`]），两者高度不同，所以用不了
-//! [`gpui_kit::component::tree`] 那种等高列表（它底层是 `uniform_list`，
-//! 所有行共用第一行量出来的高度）。换来的是虚拟滚动仍然在，代价是树自带的
-//! 键盘上下左右没有了。
+//! 列表是一个按行记尺寸的虚拟列表：首组分组头 30px、后续分组头 38px（含 8px
+//! 组间呼吸缝）、展开后的主机行 47px（[`HostCard`] 46px ＋ 1px 缝），行高全部
+//! 定死以保持 120fps 虚拟滚动。
 //!
 //! 面板内搜索绑在 `HostExplorer` 上下文的 ⌘F / Ctrl+F 上（[`FocusSearch`]），
-//! 搜索框右缘那枚键位牌就是从 keymap 反查出来的。⌘K 不在这儿抢 —— 它是
-//! 全局命令面板的键位，那边也能搜主机。
+//! ⌘K 不在这儿抢 —— 它是全局命令面板的键位。
 //!
 //! 卡片可以拖：拖到别的卡片上是排序（一条蓝线画出它会落在哪儿），拖到分组头上
 //! 是移动到那个分组的末尾。顺序就是 [`HostGroup::hosts`] 的顺序，所以拖动改的是
@@ -33,18 +31,19 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     kbd::Kbd,
     list::ListItem,
+    menu::{DropdownMenu as _, PopupMenuItem},
     scroll::{ScrollableElement as _, ScrollbarAxis},
     separator::Separator,
     v_flex, v_virtual_list,
 };
 use gpui_kit::{
-    App, AppContext as _, ClickEvent, Context, DragMoveEvent, Entity, EntityId, EventEmitter,
-    FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    Point, Render, SharedString, Size, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, actions, div, prelude::FluentBuilder as _, px, size,
+    Anchor, App, AppContext as _, ClickEvent, Context, DragMoveEvent, Entity, EntityId,
+    EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Point, Render, SharedString, Size, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, actions, div, prelude::FluentBuilder as _, px, size, transparent_black,
 };
 
-use super::{GUTTER, ICON_SIZE, SidebarView, collapse_button, view_header};
+use super::{SidebarView, collapse_button};
 use crate::{
     host::{Host, HostGroup, HostKind, HostStatus},
     proxy::ProxyMode,
@@ -75,71 +74,75 @@ actions!(
 /// 命中 [`FocusSearch`]；焦点在别处（终端、表格）时不沾。
 pub(crate) const KEY_CONTEXT: &str = "HostExplorer";
 
+/// 面板顶部标题行高度（无下边框，直接衔接搜索框）。
+const PANEL_HEADER_HEIGHT: Pixels = px(38.);
+
+/// 底部轻盈状态栏高度（与 Docker 视图底栏同档）。
+const FOOTER_HEIGHT: Pixels = px(30.);
+
 /// 分组头那一行的高度，也就是它悬停底色的高度。
 const GROUP_ROW_HEIGHT: Pixels = px(28.);
 
-/// 分组头下面留给第一条主机行的缝。主机行现在是平铺的、没有边框，
-/// 这道缝只需要把悬停底色和下一行隔开一点。
-const GROUP_ROW_GAP: Pixels = px(4.);
+/// 非首个分组头上方的呼吸缝，把不同分组自然隔开，不再需要分隔线。
+const GROUP_TOP_GAP: Pixels = px(8.);
+
+/// 分组头下面留给第一条主机行的缝。
+const GROUP_ROW_GAP: Pixels = px(2.);
 
 /// 一条主机行下面留给下一条的缝。
-const HOST_ROW_GAP: Pixels = px(2.);
+const HOST_ROW_GAP: Pixels = px(1.);
 
-/// 分组头那一行的高度：悬停底色，加下面那道缝。
-fn group_row_height() -> Pixels {
-    GROUP_ROW_HEIGHT + GROUP_ROW_GAP
+/// 分组头整行占高：首个分组不加顶部呼吸缝，其余分组上方留 8px。
+fn group_row_height(is_first: bool) -> Pixels {
+    let top = if is_first { px(0.) } else { GROUP_TOP_GAP };
+    top + GROUP_ROW_HEIGHT + GROUP_ROW_GAP
 }
 
-/// 主机那一行的高度：卡片本身，加下面那道缝。虚拟列表要先知道每一行多高，
-/// 所以卡片的高度由 [`HOST_CARD_HEIGHT`] 声明，不能靠内容量出来。
+/// 主机行整行占高：46px 卡片加 1px 行缝。虚拟列表靠它定高算滚动。
 fn host_row_height() -> Pixels {
     HOST_CARD_HEIGHT + HOST_ROW_GAP
 }
 
-/// 展开箭头占位宽度：叶子节点也留出同样的宽度，图标才会排成一列。
-const CHEVRON_WIDTH: Pixels = px(16.);
+/// 筛选条最多横向平铺的协议数；超出宽度收入右端 `+N ▾` 下拉。
+const MAX_INLINE_PROTOCOLS: usize = 4;
+/// 需要留出 `+N ▾` 按钮时的字符预算。
+const INLINE_CHAR_BUDGET: usize = 16;
+/// 全部协议都不超过上限、无需 `+N ▾` 按钮时的字符预算。
+const NO_OVERFLOW_CHAR_BUDGET: usize = 20;
 
-/// 主机行相对分组头的缩进单位。行缩进两个单位，落点那条蓝线从一个单位处起画。
-/// 早先这儿还有一条竖直的缩进导轨，平铺行自带协议徽标那一列节奏之后，
-/// 导轨只剩噪音，去掉了。
-const GUIDE_OFFSET: Pixels = px(8.);
-
-/// 相邻筛选片之间的缝。
-const CHIP_GAP: Pixels = px(6.);
-
-/// 拖拽时那条插入位置线的粗细。
+/// 拖拽时那条插入位置线的粗细与左右留白。
 const DROP_LINE: Pixels = px(2.);
+const DROP_INSET: Pixels = px(8.);
 
-/// 分组行这一片悬停区域的名字：行里悬停才显形的删除按钮靠它跟上级行关联。
+/// 分组行这一片悬停区域的名字：空分组悬停时删除按钮原位替换计数靠它联动。
 const GROUP_ROW_GROUP: &str = "host-explorer-group-row";
 
-/// 分组头在被拖着的主机悬在上面时的底色。品牌蓝压到很淡：它说的是
-/// “松手就落这儿”，不该盖过分组头本身的字。
+/// 分组头在被拖着的主机悬在上面时的底色。
 fn drop_tint() -> gpui_kit::Hsla {
-    palette::blue().opacity(0.35)
+    palette::blue().opacity(0.24)
 }
 
 /// 列表里的一行。
 enum Row {
-    /// 分组头：箭头、文件夹、名字、组内主机数。
+    /// 分组头：折叠箭头、组名、右缘齐平的计数（空分组悬停原位换删除钮）。
+    ///
+    /// 是否含活动会话不缓存进这里 —— 和主机卡片的在线态一样每帧从会话名册现算，
+    /// 折叠分组里的会话一关，那枚品红小点当帧就灭。
     Group {
         name: SharedString,
         count: usize,
         expanded: bool,
+        is_first: bool,
+        is_empty: bool,
     },
-    /// 一台主机，画成一张卡片，挂在它的分组下面。
-    ///
-    /// 这里**不存**它的运行时状态（[`HostStatus`]）：那是每一帧从会话名册上
-    /// 数出来的（[`HostExplorerView::status`]）。存进行里的话，一条会话断掉
-    /// 之后就得记得把整张列表重建一遍，漏一次那颗点就一直亮着 —— 正是
-    /// 这个视图曾经犯的错。
+    /// 一台主机，画成一条 46px 平铺行（[`HostCard`]）。
     Host { host: Host },
 }
 
 impl Row {
     fn height(&self) -> Pixels {
         match self {
-            Self::Group { .. } => group_row_height(),
+            Self::Group { is_first, .. } => group_row_height(*is_first),
             Self::Host { .. } => host_row_height(),
         }
     }
@@ -303,18 +306,60 @@ impl HostFilter {
     }
 }
 
-/// 主机表里出现过的协议，按 [`HostKind::ALL`] 的顺序 —— 筛选片的顺序因此
-/// 固定，不随哪台主机先建而跳。一台都没有的协议不出片。
-fn present_kinds(groups: &[HostGroup]) -> Vec<HostKind> {
+/// 主机表里出现过的协议及各自数量，按 [`HostKind::ALL`] 的顺序 —— 筛选条的顺序因此
+/// 固定，不随哪台主机先建而跳。一台都没有的协议不出现。
+fn present_kind_counts(groups: &[HostGroup]) -> Vec<(HostKind, usize)> {
     HostKind::ALL
         .into_iter()
-        .filter(|kind| {
-            groups
+        .filter_map(|kind| {
+            let count = groups
                 .iter()
                 .flat_map(|group| &group.hosts)
-                .any(|host| host.kind == *kind)
+                .filter(|host| host.kind == kind)
+                .count();
+            (count > 0).then_some((kind, count))
         })
         .collect()
+}
+
+/// 主机表里出现过的协议（不含计数），按 [`HostKind::ALL`] 排序。
+fn present_kinds(groups: &[HostGroup]) -> Vec<HostKind> {
+    present_kind_counts(groups)
+        .into_iter()
+        .map(|(kind, _)| kind)
+        .collect()
+}
+
+/// 把协议列表拆成「横向平铺」与「收入右端 `+N ▾` 下拉」两段。
+///
+/// 窄侧边栏里横向滚动会把最后一个协议切半截；按数量上限与标签字符预算拆分后，
+/// 常见 2–4 种协议直接平铺不出现下拉，再多就优雅折叠进菜单，永不硬截断。
+fn partition_protocol_kinds(
+    kinds: &[(HostKind, usize)],
+) -> (&[(HostKind, usize)], &[(HostKind, usize)]) {
+    let total_chars: usize = kinds
+        .iter()
+        .map(|(kind, _)| kind.label().chars().count())
+        .sum();
+    if kinds.len() <= MAX_INLINE_PROTOCOLS && total_chars <= NO_OVERFLOW_CHAR_BUDGET {
+        return (kinds, &[]);
+    }
+
+    let mut split = 0;
+    let mut used_chars = 0;
+    for (kind, _) in kinds {
+        let len = kind.label().chars().count();
+        if split >= MAX_INLINE_PROTOCOLS {
+            break;
+        }
+        if split >= 2 && used_chars + len > INLINE_CHAR_BUDGET {
+            break;
+        }
+        used_chars += len;
+        split += 1;
+    }
+
+    kinds.split_at(split)
 }
 
 /// 视图往外发的请求。列表自己能办的（增删改、开终端、拖排序）都在视图里办完了，
@@ -342,8 +387,10 @@ pub struct HostExplorerView {
     /// （[`TerminalPanel::alive`]）；关掉的那条会由它报一声 [`SessionEvent::Ended`]
     /// 从这里划掉。
     sessions: Vec<TrackedSession>,
-    /// 当前选中的筛选片。
+    /// 当前选中的协议筛选条件。
     filter: HostFilter,
+    /// 是否仅显示当前有活动会话的主机（底部状态栏「● N 已连接」切换）。
+    live_only: bool,
     /// 用户手动收起的分组，重建列表时保留他的选择。
     collapsed: HashSet<SharedString>,
     /// 当前正在看的主机。卡片靠它显示选中态。
@@ -353,8 +400,6 @@ pub struct HostExplorerView {
     /// 拖拽过程中记下的落点，只在指针停在某张卡片上时有值 ——
     /// 分组头那个落点由 `drag_over` 直接画，不用记。
     drop_target: Option<DropTarget>,
-    /// 当前过滤词命中的主机数，不受分组筛选影响 —— 它是“全部”那一片上的计数。
-    matched: usize,
     rows: Vec<Row>,
     /// 每一行的尺寸，交给虚拟列表算滚动，和 `rows` 一一对应。
     row_sizes: Rc<Vec<Size<Pixels>>>,
@@ -385,11 +430,11 @@ impl HostExplorerView {
             groups: Vec::new(),
             sessions: Vec::new(),
             filter: HostFilter::All,
+            live_only: false,
             collapsed: HashSet::new(),
             selected: None,
             dragging: None,
             drop_target: None,
-            matched: 0,
             rows: Vec::new(),
             row_sizes: Rc::new(Vec::new()),
             scroll_handle: VirtualListScrollHandle::new(),
@@ -400,6 +445,44 @@ impl HostExplorerView {
         this.rebuild_rows(cx);
         this.load_initially(window, cx);
         this.serve_network_joins(window, cx);
+        this
+    }
+
+    /// 搭一个带着现成快照的视图，不碰真库、不派异步加载，供 GPUI 无头画法测试使用。
+    #[cfg(test)]
+    fn from_snapshot(
+        service: HostService,
+        credentials: CredentialService,
+        groups: Vec<HostGroup>,
+        dock_area: WeakEntity<DockArea>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("host_explorer.search_placeholder"))
+        });
+        cx.subscribe(&search, |this, _, _: &InputEvent, cx| this.rebuild_rows(cx))
+            .detach();
+
+        let mut this = Self {
+            service,
+            credentials,
+            groups,
+            sessions: Vec::new(),
+            filter: HostFilter::All,
+            live_only: false,
+            collapsed: HashSet::new(),
+            selected: None,
+            dragging: None,
+            drop_target: None,
+            rows: Vec::new(),
+            row_sizes: Rc::new(Vec::new()),
+            scroll_handle: VirtualListScrollHandle::new(),
+            search,
+            dock_area,
+            focus_handle: cx.focus_handle(),
+        };
+        this.rebuild_rows(cx);
         this
     }
 
@@ -489,6 +572,7 @@ impl HostExplorerView {
     ) {
         self.reload(window, cx);
         self.collapsed.remove(&group);
+        self.live_only = false;
         if !self.filter.admits(&host) {
             self.filter = HostFilter::All;
         }
@@ -518,9 +602,32 @@ impl HostExplorerView {
         self.rebuild_rows(cx);
     }
 
+    fn toggle_live_only(&mut self, cx: &mut Context<Self>) {
+        self.live_only = !self.live_only;
+        self.rebuild_rows(cx);
+    }
+
+    fn reset_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.filter = HostFilter::All;
+        self.live_only = false;
+        self.rebuild_rows(cx);
+    }
+
     fn toggle_group(&mut self, name: &SharedString, cx: &mut Context<Self>) {
         if !self.collapsed.remove(name) {
             self.collapsed.insert(name.clone());
+        }
+        self.rebuild_rows(cx);
+    }
+
+    /// 一键展开或收起全部分组：只要还有收起着的分组就全部展开，否则全部收起。
+    fn toggle_all_groups(&mut self, cx: &mut Context<Self>) {
+        if !self.collapsed.is_empty() {
+            self.collapsed.clear();
+        } else {
+            self.collapsed = self.groups.iter().map(|group| group.name.clone()).collect();
         }
         self.rebuild_rows(cx);
     }
@@ -812,7 +919,11 @@ impl HostExplorerView {
         }
         // 顺手清掉已经被回收的那几条：窗口整个关掉时没有谁来报 `Ended`。
         self.sessions.retain(|session| session.panel.exists());
-        cx.notify();
+        if self.live_only {
+            self.rebuild_rows(cx);
+        } else {
+            cx.notify();
+        }
     }
 
     /// 卡片菜单里选中的那一项。开会话是这个视图自己的事（它连着 Dock）；
@@ -1128,6 +1239,37 @@ impl HostExplorerView {
         })
     }
 
+    fn is_host_live(&self, id: &SharedString, cx: &App) -> bool {
+        self.sessions
+            .iter()
+            .filter(|session| &session.host == id)
+            .any(|session| session.panel.alive(cx))
+    }
+
+    fn total_hosts(&self) -> usize {
+        self.groups.iter().map(|group| group.hosts.len()).sum()
+    }
+
+    fn live_host_count(&self, cx: &App) -> usize {
+        self.groups
+            .iter()
+            .flat_map(|group| &group.hosts)
+            .filter(|host| self.is_host_live(&host.id, cx))
+            .count()
+    }
+
+    fn group_has_live(&self, name: &SharedString, cx: &App) -> bool {
+        self.groups
+            .iter()
+            .find(|group| &group.name == name)
+            .is_some_and(|group| {
+                group
+                    .hosts
+                    .iter()
+                    .any(|host| self.is_host_live(&host.id, cx))
+            })
+    }
+
     /// 这台主机此刻的运行时状态，每帧现算。
     ///
     /// `connected` 的意思是"这台机器上还有活着的会话"：名册里属于它的那几条，
@@ -1138,14 +1280,8 @@ impl HostExplorerView {
     /// `latency_ms` 还是 `None`：延迟要等连接层往这边推探测结果，见
     /// [`HostStatus::latency_ms`]。没有读数时卡片整段不画。
     fn status(&self, id: &SharedString, cx: &App) -> HostStatus {
-        let connected = self
-            .sessions
-            .iter()
-            .filter(|session| &session.host == id)
-            .any(|session| session.panel.alive(cx));
-
         HostStatus {
-            connected,
+            connected: self.is_host_live(id, cx),
             latency_ms: None,
         }
     }
@@ -1184,8 +1320,12 @@ impl HostExplorerView {
                 .any(|tag| tag.to_lowercase().contains(query))
     }
 
-    /// 按当前的过滤词和协议筛选重建整个列表。
-    /// 搜索时全部展开，清空搜索后回到用户自己的展开状态。
+    fn is_narrowed(&self, cx: &App) -> bool {
+        !self.query(cx).is_empty() || self.filter != HostFilter::All || self.live_only
+    }
+
+    /// 按当前的过滤词、协议筛选与活动会话开关重建整个列表。
+    /// 搜索或仅看活动会话时全部展开，清空后回到用户自己的展开状态。
     fn rebuild_rows(&mut self, cx: &mut Context<Self>) {
         // 正筛着的那种协议最后一台被删掉或改了协议，它的片就没了 —— 回到“全部”，
         // 不然列表空着、却没有一片是选中的。
@@ -1197,38 +1337,35 @@ impl HostExplorerView {
 
         let query = self.query(cx);
         let searching = !query.is_empty();
-        // 筛着某种协议时，一台都不剩的分组和搜索时一样不出现。
-        let narrowed = searching || self.filter != HostFilter::All;
+        // 筛着某种协议或活动会话时，一台都不剩的分组和搜索时一样不出现。
+        let narrowed = searching || self.filter != HostFilter::All || self.live_only;
         let mut rows = Vec::new();
-
-        // “全部”那一片上的计数只看过滤词，不看协议筛选：
-        // 换协议的时候这个数跳来跳去，就没法当参照了。
-        let mut matched = 0;
-        for group in &self.groups {
-            matched += group
-                .hosts
-                .iter()
-                .filter(|host| Self::matches(host, group, &query))
-                .count();
-        }
+        let mut group_seen = 0usize;
 
         for group in &self.groups {
             let hosts: Vec<&Host> = group
                 .hosts
                 .iter()
-                .filter(|host| self.filter.admits(host) && Self::matches(host, group, &query))
+                .filter(|host| {
+                    self.filter.admits(host)
+                        && (!self.live_only || self.is_host_live(&host.id, cx))
+                        && Self::matches(host, group, &query)
+                })
                 .collect();
             // 平时空分组要留着 —— 它是能往里拖东西的落点，拖空了的分组也得有地方拖回去。
             if hosts.is_empty() && narrowed {
                 continue;
             }
 
-            let expanded = searching || !self.collapsed.contains(&group.name);
+            let expanded = searching || self.live_only || !self.collapsed.contains(&group.name);
             rows.push(Row::Group {
                 name: group.name.clone(),
                 count: hosts.len(),
                 expanded,
+                is_first: group_seen == 0,
+                is_empty: group.hosts.is_empty(),
             });
+            group_seen += 1;
 
             if !expanded {
                 continue;
@@ -1238,7 +1375,6 @@ impl HostExplorerView {
             }
         }
 
-        self.matched = matched;
         self.row_sizes = Rc::new(
             rows.iter()
                 .map(|row| size(px(0.), row.height()))
@@ -1248,78 +1384,201 @@ impl HostExplorerView {
         cx.notify();
     }
 
-    /// 标题行：视图图标 + 名称 + 收起。前两段是所有视图共用的 chrome，
-    /// 由 [`view_header`] 提供。新建主机只留底部那一个主操作入口 ——
-    /// 早先这儿还有一枚「＋」，和底部按钮是同一个动作的两个入口，去掉了。
+    /// 标题行：极简无底边，直接衔接下方搜索框；右端收纳「新建 ＋」「全部分组开合」「收起」。
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        view_header(SidebarView::Hosts, cx).child(
-            collapse_button()
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(HostExplorerEvent::Collapse))),
-        )
+        h_flex()
+            .flex_shrink_0()
+            .h(PANEL_HEADER_HEIGHT)
+            .pl(px(12.))
+            .pr(px(10.))
+            .gap(px(6.))
+            .items_center()
+            .child(
+                Icon::new(SidebarView::Hosts.icon())
+                    .with_size(px(15.))
+                    .flex_shrink_0()
+                    .text_color(palette::teal()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .font_semibold()
+                    .child(SidebarView::Hosts.label()),
+            )
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(
+                        Button::new("host-explorer-header-new")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Plus)
+                            .tooltip(t!("host_explorer.new_host"))
+                            .accessibility_id(t!("host_explorer.new_host"))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(HostExplorerEvent::NewHost))),
+                    )
+                    .child(
+                        Button::new("host-explorer-toggle-groups")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::ChevronsUpDown)
+                            .tooltip(t!("host_explorer.toggle_groups"))
+                            .accessibility_id(t!("host_explorer.toggle_groups"))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_all_groups(cx))),
+                    )
+                    .child(
+                        collapse_button()
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(HostExplorerEvent::Collapse))),
+                    ),
+            )
     }
 
-    /// 搜索框 + 协议筛选片。两者一起决定列表里出现什么，所以合成一段。
-    /// 搜索框右缘那枚键位牌从 keymap 反查（[`Kbd::binding_for_action`]），
-    /// 改键位时它跟着变，不用两处维护。
+    /// 搜索框 ＋ 无边框轻量协议筛选条。
+    /// 仅 1 种协议时自动隐藏筛选条；协议较多时超出预算的部分收入右端 `+N ▾` 下拉，永不硬截断。
     fn render_filters(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // 先把片渲染出来再交给 `children`：闭包借了 `cx`，惰性迭代器会把这个
-        // 借用带出闭包体，borrow checker 不放行。
-        let chips: Vec<_> = self
-            .filters()
-            .into_iter()
-            .enumerate()
-            .map(|(ix, (filter, label))| self.render_filter_chip(ix, filter, label, cx))
-            .collect();
+        let query_empty = self.query(cx).is_empty();
 
         v_flex()
             .flex_shrink_0()
-            .px(GUTTER)
-            .py(GUTTER)
-            .gap(GUTTER)
+            .px(px(10.))
+            .pt(px(2.))
+            .pb(px(8.))
+            .gap(px(7.))
             .child(
                 Input::new(&self.search)
+                    .small()
                     .cleanable(true)
                     .prefix(
                         Icon::new(IconName::Search)
-                            .with_size(ICON_SIZE)
+                            .with_size(px(13.))
                             .text_color(palette::idle(cx)),
                     )
-                    .when_some(
-                        Kbd::binding_for_action(&FocusSearch, Some(KEY_CONTEXT), window),
-                        |this, kbd| this.suffix(kbd.text_xs()),
-                    )
+                    .when(query_empty, |this| {
+                        this.when_some(
+                            Kbd::binding_for_action(&FocusSearch, Some(KEY_CONTEXT), window),
+                            |this, kbd| this.suffix(kbd.text_xs()),
+                        )
+                    })
                     .w_full()
                     .bg(palette::surface(cx)),
             )
-            .child(
-                // 片比面板宽是常态：横向滚动，不换行也不挤压 ——
-                // 换行会让这一段的高度随协议数量变化，整个面板就跟着跳。
-                h_flex()
-                    .id("host-explorer-filters")
-                    .w_full()
-                    .gap(CHIP_GAP)
-                    .overflow_x_scroll()
-                    .children(chips),
-            )
+            .children(self.render_protocol_bar(cx))
     }
 
-    /// 筛选片的顺序：全部，然后是主机表里出现过的各种协议（[`present_kinds`]）。
-    fn filters(&self) -> Vec<(HostFilter, SharedString)> {
-        let mut filters = vec![(
+    /// 无边框协议筛选条：选中态用柔和浅底色胶囊替代生硬蓝框。
+    fn render_protocol_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let kinds = present_kind_counts(&self.groups);
+        if kinds.len() <= 1 {
+            return None;
+        }
+
+        let (inline, overflow) = partition_protocol_kinds(&kinds);
+        let mut pills = Vec::with_capacity(inline.len() + 1);
+        pills.push(self.render_filter_pill(
+            0,
             HostFilter::All,
-            SharedString::from(t!("host_explorer.filter_all", count => self.matched)),
-        )];
-        filters.extend(
-            present_kinds(&self.groups)
-                .into_iter()
-                .map(|kind| (HostFilter::Kind(kind), kind.label())),
-        );
-        filters
+            SharedString::from(t!("host_explorer.filter_all")),
+            cx,
+        ));
+        for (ix, (kind, _)) in inline.iter().enumerate() {
+            pills.push(self.render_filter_pill(ix + 1, HostFilter::Kind(*kind), kind.label(), cx));
+        }
+
+        let overflow_trigger = (!overflow.is_empty()).then(|| {
+            let active_in_overflow = overflow.iter().find_map(|(kind, _)| {
+                (self.filter == HostFilter::Kind(*kind)).then_some(*kind)
+            });
+            let label = match active_in_overflow {
+                Some(kind) => kind.label(),
+                None => SharedString::from(format!("+{}", overflow.len())),
+            };
+            let selected = active_in_overflow.is_some();
+            let items: Vec<(HostKind, usize)> = overflow.to_vec();
+            let active_filter = self.filter;
+            let explorer = cx.weak_entity();
+
+            let variant = self.filter_pill_variant(selected, cx);
+            div().ml_auto().flex_shrink_0().child(
+                Button::new("host-explorer-filter-more")
+                    .custom(variant)
+                    .xsmall()
+                    .compact()
+                    .h(px(22.))
+                    .px(px(7.))
+                    .rounded(px(5.))
+                    .label(label)
+                    .dropdown_caret(true)
+                    .tooltip(t!("host_explorer.more_protocols"))
+                    .accessibility_id(t!("host_explorer.more_protocols"))
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                        menu = menu.min_w(px(132.));
+                        for &(kind, count) in &items {
+                            let is_selected = active_filter == HostFilter::Kind(kind);
+                            let name = kind.label();
+                            let explorer = explorer.clone();
+                            menu = menu.item(
+                                PopupMenuItem::element(move |_, cx| {
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_3()
+                                        .child(name.clone())
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(palette::idle(cx))
+                                                .child(SharedString::from(count.to_string())),
+                                        )
+                                })
+                                .checked(is_selected)
+                                .on_click(move |_, _, cx| {
+                                    explorer
+                                        .update(cx, |this, cx| {
+                                            this.set_filter(HostFilter::Kind(kind), cx);
+                                        })
+                                        .ok();
+                                }),
+                            );
+                        }
+                        menu
+                    }),
+            )
+        });
+
+        Some(
+            h_flex()
+                .id("host-explorer-filters")
+                .w_full()
+                .items_center()
+                .gap(px(2.))
+                .children(pills)
+                .children(overflow_trigger),
+        )
     }
 
-    /// 返回具体的 [`Button`] 而不是 `impl IntoElement`：后者会隐式捕获 `cx` 的
-    /// 生命周期，装进 `Vec` 之后借用就跟着跑出闭包了。
-    fn render_filter_chip(
+    fn filter_pill_variant(&self, selected: bool, cx: &App) -> ButtonCustomVariant {
+        if selected {
+            ButtonCustomVariant::new(cx)
+                .color(palette::surface_strong(cx))
+                .foreground(cx.theme().sidebar_foreground)
+                .hover(palette::surface_strong(cx))
+                .active(palette::surface_strong(cx))
+        } else {
+            ButtonCustomVariant::new(cx)
+                .color(transparent_black())
+                .foreground(palette::idle(cx))
+                .hover(palette::surface(cx))
+                .active(palette::surface_strong(cx))
+        }
+    }
+
+    fn render_filter_pill(
         &self,
         ix: usize,
         filter: HostFilter,
@@ -1327,103 +1586,114 @@ impl HostExplorerView {
         cx: &mut Context<Self>,
     ) -> Button {
         let selected = self.filter == filter;
-
-        // 一排片里只有一个是“当前”，所以选中态用品牌蓝描边加亮字就够了；
-        // 换成实心底色反而会跟底部那个主按钮抢注意力。
-        let variant = ButtonCustomVariant::new(cx)
-            .color(palette::surface(cx))
-            .foreground(if selected {
-                cx.theme().sidebar_foreground
-            } else {
-                palette::idle(cx)
-            })
-            .hover(palette::surface_strong(cx))
-            .active(palette::surface_strong(cx));
+        let variant = self.filter_pill_variant(selected, cx);
 
         Button::new(("host-explorer-filter", ix))
             .custom(variant)
-            .small()
+            .xsmall()
             .compact()
-            .rounded(cx.theme().radius)
+            .h(px(22.))
+            .px(px(8.))
+            .rounded(px(5.))
             .label(label)
-            .when(selected, |this| {
-                this.border_1().border_color(palette::blue())
-            })
             .on_click(cx.listener(move |this, _, _, cx| this.set_filter(filter, cx)))
     }
 
-    /// 分组头：整行可点，点一下开合这一组。可点的那块只占上面 [`GROUP_ROW_HEIGHT`]，
-    /// 下面那道缝留在外层容器里 —— 悬停底色因此不会贴上第一张卡片。
-    ///
-    /// 它同时是“移动到这个分组”的落点：拖一台主机悬在上面，整行染成淡蓝，
-    /// 松手就落到这个分组的末尾。行尾还有一个悬停才显形的删除按钮
-    /// （[`Self::render_group_delete`]），和开合互不打架。
+    /// 极简分组头：去掉冗余文件夹图标与右侧隐形占位，计数紧贴右缘对齐；
+    /// 收起且含活动会话时在计数旁亮一枚 5px 品红点；仅空分组悬停时原位换出删除按钮。
     fn render_group_row(
         &self,
         ix: usize,
         name: SharedString,
         count: usize,
         expanded: bool,
+        is_first: bool,
+        is_empty: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let toggled = name.clone();
         let dropped = name.clone();
+        let show_live_dot = !expanded && self.group_has_live(&name, cx);
 
         let row = ListItem::new(("group", ix))
             .w_full()
             .h(GROUP_ROW_HEIGHT)
-            .px(GUTTER)
-            .rounded(cx.theme().radius)
+            .px(px(8.))
+            .rounded(px(6.))
             .group(GROUP_ROW_GROUP)
             .child(
                 h_flex()
                     .w_full()
-                    .gap_2()
+                    .gap(px(6.))
                     .items_center()
                     .child(
-                        div().w(CHEVRON_WIDTH).flex_shrink_0().child(
-                            Icon::new(if expanded {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .with_size(ICON_SIZE)
-                            .text_color(palette::idle(cx)),
-                        ),
-                    )
-                    .child(
                         Icon::new(if expanded {
-                            IconName::FolderOpen
+                            IconName::ChevronDown
                         } else {
-                            IconName::Folder
+                            IconName::ChevronRight
                         })
-                        .with_size(ICON_SIZE)
+                        .with_size(px(12.))
                         .flex_shrink_0()
-                        .text_color(palette::coral()),
+                        .text_color(palette::idle(cx).opacity(0.75)),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_sm()
+                            .text_xs()
                             .font_medium()
+                            .text_color(palette::idle(cx))
                             .child(name),
                     )
                     .child(
-                        // 计数是一段安静的纯文字，不再装进角标盒子里 ——
-                        // 分组头本来就只有 28px，盒子比字还高。
                         div()
+                            .relative()
                             .flex_shrink_0()
-                            .text_xs()
-                            .text_color(palette::idle(cx))
-                            .child(SharedString::from(count.to_string())),
-                    )
-                    .child(self.render_group_delete(&toggled, cx)),
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .when(is_empty, |this| {
+                                        this.group_hover(GROUP_ROW_GROUP, |style| style.invisible())
+                                    })
+                                    .when(show_live_dot, |this| {
+                                        this.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .size(px(5.))
+                                                .rounded_full()
+                                                .bg(palette::magenta()),
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_size(px(11.))
+                                            .text_color(palette::idle(cx).opacity(0.75))
+                                            .child(SharedString::from(count.to_string())),
+                                    ),
+                            )
+                            .when(is_empty, |this| {
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .right(px(-4.))
+                                        .top_0()
+                                        .bottom_0()
+                                        .flex()
+                                        .items_center()
+                                        .invisible()
+                                        .group_hover(GROUP_ROW_GROUP, |style| style.visible())
+                                        .child(self.render_group_delete(&toggled, cx)),
+                                )
+                            }),
+                    ),
             )
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_group(&toggled, cx)))
-            // 悬停高亮交给 `drag_over`，落点不用记在状态里：分组头只有“落进来”
-            // 这一种落法，不像卡片还要分上半张和下半张。
             .drag_over::<DraggedHost>(|style, _, _, _| style.bg(drop_tint()))
             .on_drop(cx.listener(move |this, dragged: &DraggedHost, window, cx| {
                 let id = dragged.host.id.clone();
@@ -1432,14 +1702,13 @@ impl HostExplorerView {
 
         div()
             .w_full()
-            .h(group_row_height())
+            .h(group_row_height(is_first))
+            .when(!is_first, |this| this.pt(GROUP_TOP_GAP))
             .pb(GROUP_ROW_GAP)
             .child(row)
     }
 
-    /// 分组行尾的删除按钮：悬停在这一行上才显形。平时隐着但占着位 ——
-    /// 计数不会因为它的出现左右挪，隐着的时候也点不到（`invisible` 的元素
-    /// 不参与命中测试），不会有人在看似空白的地方误触删除。
+    /// 空分组悬停时原位显形的删除按钮，不推歪分组计数。
     fn render_group_delete(&self, name: &SharedString, cx: &mut Context<Self>) -> Button {
         let deleted = name.clone();
 
@@ -1451,8 +1720,6 @@ impl HostExplorerView {
         .icon(Icon::new(AppIcon::Trash).text_color(cx.theme().danger))
         .tooltip(t!("host_explorer.delete_group"))
         .accessibility_id(t!("host_explorer.delete_group"))
-        .invisible()
-        .group_hover(GROUP_ROW_GROUP, |style| style.visible())
         .on_click(cx.listener(move |this, _, window, cx| {
             // 这一击只删分组，不再冒泡成分组头上的开合。
             cx.stop_propagation();
@@ -1460,18 +1727,11 @@ impl HostExplorerView {
         }))
     }
 
-    /// 一台主机：行本身由 [`HostCard`] 负责，这里只管它在列表里的位置 ——
-    /// 缩进、下面留给下一条的缝，以及拖拽。
-    ///
-    /// 拖拽挂在这一层而不是卡片上：卡片不知道自己在哪个列表的第几位，
-    /// 排到哪儿去只有这个视图算得出来。筛着某种协议时照样能拖 —— 落点
-    /// 认的是整组里的那张卡片（[`Self::resolve`]），被筛掉的主机不跟着挪。
+    /// 一台主机：全宽对齐（与分组头共享左右边界），不额外叠加缩进挤窄地址列。
     fn render_host_row(&self, ix: usize, host: &Host, cx: &mut Context<Self>) -> impl IntoElement {
         // 会话点这一帧的答案现算，见 [`Self::status`]。
         let status = self.status(&host.id, cx);
         let selected = self.selected.as_ref() == Some(&host.id);
-        // 拖拽结束后 `dragging` 可能还留着，跟着 `has_active_drag` 一起判断，
-        // 拖到一半松手在别处也不会留下一张压暗的卡片。
         let dragging = cx.has_active_drag() && self.dragging.as_ref() == Some(&host.id);
         let clicked = host.clone();
         let actioned = host.clone();
@@ -1485,10 +1745,6 @@ impl HostExplorerView {
             .w_full()
             .h(host_row_height())
             .pb(HOST_ROW_GAP)
-            // 缩进只走内边距，不走外边距：`w_full()` 的宽度是父级内容宽，
-            // 再叠一个 `ml` 会让整行比列表内容宽出那一截，行的右缘正好
-            // 顶到侧边栏边上。
-            .pl(GUIDE_OFFSET + GUIDE_OFFSET)
             .on_drag(
                 DraggedHost { host: dragged },
                 |dragged, click_offset, _, cx| {
@@ -1502,8 +1758,6 @@ impl HostExplorerView {
                 }),
             )
             .on_drop(cx.listener(move |this, dragged: &DraggedHost, window, cx| {
-                // 落点是拖拽移动时记下的。万一一次移动事件都没赶上，
-                // 就按“插到这张卡片前面”办 —— 指针正停在它上面。
                 let target = this.drop_target.clone().unwrap_or(DropTarget::Host {
                     id: dropped.clone(),
                     after: false,
@@ -1531,7 +1785,6 @@ impl HostExplorerView {
 
     /// 插入位置那条线：画在卡片的上沿或下沿，线在哪儿松手后主机就落在哪儿。
     fn render_drop_line(&self, id: &SharedString, cx: &App) -> Option<impl IntoElement> {
-        // 拖拽在别处松了手的话状态可能还留着，这里一并挡掉：没有拖拽就没有线。
         if !cx.has_active_drag() {
             return None;
         }
@@ -1546,8 +1799,8 @@ impl HostExplorerView {
         Some(
             div()
                 .absolute()
-                .left(GUIDE_OFFSET)
-                .right_0()
+                .left(DROP_INSET)
+                .right(DROP_INSET)
                 .h(DROP_LINE)
                 .rounded_full()
                 .bg(palette::blue())
@@ -1564,33 +1817,102 @@ impl HostExplorerView {
                 name,
                 count,
                 expanded,
+                is_first,
+                is_empty,
             } => self
-                .render_group_row(ix, name.clone(), *count, *expanded, cx)
+                .render_group_row(
+                    ix,
+                    name.clone(),
+                    *count,
+                    *expanded,
+                    *is_first,
+                    *is_empty,
+                    cx,
+                )
                 .into_any_element(),
             Row::Host { host } => self.render_host_row(ix, host, cx).into_any_element(),
         }
     }
 
+    /// 空列表引导态：首次无主机时给「＋ 新建主机」，筛选命中为空时给「重置筛选」。
+    fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let narrowed = self.is_narrowed(cx);
+        let blue = palette::blue();
+        let primary_variant = ButtonCustomVariant::new(cx)
+            .color(blue)
+            .foreground(palette::on_accent())
+            .hover(blue.lighten(0.08))
+            .active(blue.darken(0.08));
+
+        v_flex()
+            .w_full()
+            .pt(px(48.))
+            .px(px(20.))
+            .items_center()
+            .gap(px(8.))
+            .child(
+                if narrowed {
+                    Icon::new(IconName::Search)
+                } else {
+                    Icon::new(AppIcon::Server)
+                }
+                .with_size(px(20.))
+                .text_color(palette::idle(cx).opacity(0.65)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_center()
+                    .text_color(palette::idle(cx))
+                    .child(SharedString::from(if narrowed {
+                        t!("host_explorer.no_match")
+                    } else {
+                        t!("host_explorer.empty_hosts")
+                    })),
+            )
+            .when(narrowed, |this| {
+                this.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_center()
+                        .text_color(palette::idle(cx).opacity(0.7))
+                        .child(SharedString::from(t!("host_explorer.no_match_hint"))),
+                )
+                .child(
+                    div().pt(px(4.)).child(
+                        Button::new("host-explorer-reset-filters")
+                            .outline()
+                            .small()
+                            .label(t!("host_explorer.reset_filters"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.reset_filters(window, cx);
+                            })),
+                    ),
+                )
+            })
+            .when(!narrowed, |this| {
+                this.child(
+                    div().pt(px(4.)).child(
+                        Button::new("host-explorer-empty-new")
+                            .custom(primary_variant)
+                            .bg(blue)
+                            .small()
+                            .rounded(cx.theme().radius)
+                            .icon(IconName::Plus)
+                            .label(t!("host_explorer.new_host"))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(HostExplorerEvent::NewHost))),
+                    ),
+                )
+            })
+    }
+
     fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.rows.is_empty();
-        let hint = SharedString::from(match self.query(cx).is_empty() {
-            true => t!("host_explorer.group_empty"),
-            false => t!("host_explorer.no_match"),
-        });
 
         div()
             .flex_1()
             .min_h_0()
-            .bg(palette::surface(cx))
-            .when(empty, |this| {
-                this.child(
-                    div()
-                        .p_3()
-                        .text_sm()
-                        .text_color(palette::idle(cx))
-                        .child(hint),
-                )
-            })
+            .when(empty, |this| this.child(self.render_empty(cx)))
             .when(!empty, |this| {
                 this.child(
                     v_flex()
@@ -1607,39 +1929,115 @@ impl HostExplorerView {
                                 },
                             )
                             .track_scroll(&self.scroll_handle)
-                            .px(GUTTER)
-                            .py_1(),
+                            .px(px(6.))
+                            .py(px(6.)),
                         )
                         .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical),
                 )
             })
     }
 
-    /// 底部只放一个动作：新建主机。这是这块面板唯一的“主操作”，
-    /// 所以用实心品牌蓝占满整行，和上面那些安静的行拉开层级。
+    /// 底部 30px 轻盈状态栏（与 Docker 视图同档）：
+    /// 左侧展示活动会话数（可点击一键过滤）与总台数，右侧留一枚轻盈的「＋ 新建」。
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let blue = palette::blue();
-        let variant = ButtonCustomVariant::new(cx)
-            .color(blue)
-            .foreground(palette::on_accent())
-            .hover(blue.lighten(0.08))
-            .active(blue.darken(0.08));
+        let total = self.total_hosts();
+        let live = self.live_host_count(cx);
+        let show_live = live > 0 || self.live_only;
 
-        div()
+        let live_variant = if self.live_only {
+            ButtonCustomVariant::new(cx)
+                .color(palette::magenta().opacity(0.14))
+                .foreground(cx.theme().sidebar_foreground)
+                .hover(palette::magenta().opacity(0.2))
+                .active(palette::magenta().opacity(0.25))
+        } else {
+            ButtonCustomVariant::new(cx)
+                .color(transparent_black())
+                .foreground(palette::idle(cx))
+                .hover(palette::surface(cx))
+                .active(palette::surface_strong(cx))
+        };
+
+        let add_variant = ButtonCustomVariant::new(cx)
+            .color(transparent_black())
+            .foreground(palette::idle(cx))
+            .hover(palette::surface(cx))
+            .active(palette::surface_strong(cx));
+
+        h_flex()
             .flex_shrink_0()
-            .p(GUTTER)
-            .border_t_1()
-            .border_color(cx.theme().sidebar_border)
+            .h(FOOTER_HEIGHT)
+            .pl(px(10.))
+            .pr(px(8.))
+            .items_center()
+            .justify_between()
+            .gap(px(6.))
+            .child(
+                h_flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(5.))
+                    .when(show_live, |this| {
+                        this.child(
+                            Button::new("host-explorer-live-filter")
+                                .custom(live_variant)
+                                .xsmall()
+                                .compact()
+                                .h(px(20.))
+                                .px(px(6.))
+                                .rounded(px(5.))
+                                .tooltip(t!("host_explorer.status_connected_tooltip"))
+                                .accessibility_id(t!("host_explorer.status_connected_tooltip"))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_live_only(cx)))
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap(px(5.))
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .size(px(6.))
+                                                .rounded_full()
+                                                .bg(palette::magenta()),
+                                        )
+                                        .child(
+                                            div().text_size(px(11.)).child(SharedString::from(t!(
+                                                "host_explorer.status_connected",
+                                                count => live
+                                            ))),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(palette::idle(cx).opacity(0.5))
+                                .child("·"),
+                        )
+                    })
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(palette::idle(cx))
+                            .child(SharedString::from(t!(
+                                "host_explorer.status_total",
+                                count => total
+                            ))),
+                    ),
+            )
             .child(
                 Button::new("host-explorer-new-host")
-                    .custom(variant)
-                    // Custom 变体的常态底色会被稀释两成，这里把设计稿的实色压回去；
-                    // 悬停与按下仍然走上面 variant 里的颜色。
-                    .bg(blue)
-                    .rounded(cx.theme().radius)
-                    .icon(IconName::Plus)
-                    .label(t!("host_explorer.new_host"))
-                    .w_full()
+                    .custom(add_variant)
+                    .xsmall()
+                    .compact()
+                    .h(px(22.))
+                    .px(px(6.))
+                    .rounded(px(5.))
+                    .icon(Icon::new(IconName::Plus).with_size(px(12.)))
+                    .label(t!("host_explorer.status_add"))
+                    .tooltip(t!("host_explorer.new_host"))
+                    .accessibility_id(t!("host_explorer.new_host"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(HostExplorerEvent::NewHost))),
             )
     }
@@ -1659,8 +2057,7 @@ impl Render for HostExplorerView {
             .id("host-explorer")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            // ⌘F / Ctrl+F：焦点落到搜索框上。绑在面板自己的上下文里，
-            // 终端里的 ⌘F（终端内搜索）不受影响。
+            // ⌘F / Ctrl+F：焦点落到面板搜索框上。终端里的 ⌘F 不受影响。
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 let handle = this.search.read(cx).focus_handle(cx);
                 window.focus(&handle, cx);
@@ -1670,9 +2067,9 @@ impl Render for HostExplorerView {
             .text_color(cx.theme().sidebar_foreground)
             .child(self.render_header(cx))
             .child(self.render_filters(window, cx))
-            .child(Separator::horizontal().color(cx.theme().sidebar_border))
+            .child(Separator::horizontal().color(cx.theme().sidebar_border.opacity(0.6)))
             .child(self.render_list(cx))
-            .child(Separator::horizontal().color(cx.theme().sidebar_border))
+            .child(Separator::horizontal().color(cx.theme().sidebar_border.opacity(0.6)))
             .child(self.render_footer(cx))
     }
 }

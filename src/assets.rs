@@ -84,6 +84,10 @@ const OWNED: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/copy-plus.svg"),
     ),
     (
+        "icons/database.svg",
+        include_bytes!("../assets/icons/database.svg"),
+    ),
+    (
         "icons/docker.svg",
         include_bytes!("../assets/icons/docker.svg"),
     ),
@@ -169,6 +173,7 @@ const OWNED: &[(&str, &[u8])] = &[
         "icons/pencil.svg",
         include_bytes!("../assets/icons/pencil.svg"),
     ),
+    ("icons/plug.svg", include_bytes!("../assets/icons/plug.svg")),
     (
         "icons/refresh-cw.svg",
         include_bytes!("../assets/icons/refresh-cw.svg"),
@@ -204,6 +209,10 @@ const OWNED: &[(&str, &[u8])] = &[
     (
         "icons/trash-2.svg",
         include_bytes!("../assets/icons/trash-2.svg"),
+    ),
+    (
+        "icons/tv-minimal.svg",
+        include_bytes!("../assets/icons/tv-minimal.svg"),
     ),
     (
         "icons/upload.svg",

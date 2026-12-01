@@ -31,6 +31,8 @@ pub enum AppIcon {
     /// 的"复制全部输出"已经在用；这一枚说的是再开一条同样的会话。
     /// 默认图标集没带 `CopyPlus`（只在全量目录里），所以自带一份。
     CopyPlus,
+    /// 三层圆柱：S3 对象存储协议图标。默认图标集没带 `Database`，自带一份。
+    Database,
     /// Docker 鲸鱼标：Docker 容器管理（右活动栏那一枚、详情标签页）。
     /// 用仓库自带的 `assets/icons/docker.svg`（填充式商标），不用组件库的集装箱。
     Docker,
@@ -77,6 +79,8 @@ pub enum AppIcon {
     Monitor,
     /// 铅笔：编辑已有的东西。
     Pencil,
+    /// 插头：Telnet 协议图标。默认图标集没带 `Plug`，自带一份。
+    Plug,
     /// 首尾相接的两个箭头：重新列一次。组件库的 `Reload` 不存在，`LoaderCircle` 是转圈。
     RefreshCw,
     /// 一条穿过两个端点的路径：Clash 订阅这一档 —— 流量从哪儿进、按什么规矩
@@ -98,6 +102,8 @@ pub enum AppIcon {
     Terminal,
     /// 垃圾桶：删除。组件库的 `Delete` 是退格键那个图标，不是桶。
     Trash,
+    /// 极简屏幕：VNC 远程桌面图标（与 RDP 的 `Monitor` 区分）。默认图标集没带，自带一份。
+    TvMinimal,
     /// 向上箭头出盘：上传到远端。
     Upload,
     /// 闪电：快速连接这类即时动作。
@@ -117,6 +123,7 @@ impl IconNamed for AppIcon {
             Self::Brain => "icons/brain.svg",
             Self::Cable => "icons/cable.svg",
             Self::CopyPlus => "icons/copy-plus.svg",
+            Self::Database => "icons/database.svg",
             Self::Docker => "icons/docker.svg",
             Self::Pause => "icons/pause.svg",
             Self::ArrowDown => "icons/arrow-down.svg",
@@ -138,6 +145,7 @@ impl IconNamed for AppIcon {
             Self::Laptop => "icons/laptop.svg",
             Self::Monitor => "icons/monitor.svg",
             Self::Pencil => "icons/pencil.svg",
+            Self::Plug => "icons/plug.svg",
             Self::RefreshCw => "icons/refresh-cw.svg",
             Self::Route => "icons/route.svg",
             Self::Server => "icons/server.svg",
@@ -147,6 +155,7 @@ impl IconNamed for AppIcon {
             Self::Squircle => "icons/squircle.svg",
             Self::Terminal => "icons/terminal.svg",
             Self::Trash => "icons/trash-2.svg",
+            Self::TvMinimal => "icons/tv-minimal.svg",
             Self::Upload => "icons/upload.svg",
             Self::Zap => "icons/zap.svg",
             Self::Logo => "icons/logo.svg",
@@ -164,6 +173,7 @@ impl IconNamed for AppIcon {
 /// 上面那套线条图标是界面动作的符号，两者本来就是两类东西，所以分开放
 /// （`assets/icons/os/`），也不要拿这两套的画法互相要求。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum OsIcon {
     Alpine,
     Arch,
@@ -179,6 +189,7 @@ pub enum OsIcon {
     Linux,
 }
 
+#[allow(dead_code)]
 impl OsIcon {
     /// 从主机的平台字段认出是哪一家。
     ///
