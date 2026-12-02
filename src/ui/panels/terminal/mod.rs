@@ -171,10 +171,9 @@ enum Source {
 impl Source {
     /// 这条会话背后有没有一条 SSH 连接。
     ///
-    /// 决定信息栏上端口转发那颗按钮和它的快捷键在不在：隧道要在这条连接上
-    /// 开 `direct-tcpip` 通道，没有连接就无从开起。本机 shell 与 WSL 都不画
-    /// （点不动的控件比没有更让人困惑），动作也不注册：Alt+P 照旧作为转义
-    /// 序列进 shell，那才是本机 shell 里该有的行为。
+    /// 决定端口转发快捷键（`Alt+P`）在不在：隧道要在这条连接上
+    /// 开 `direct-tcpip` 通道，没有连接就无从开起。本机 shell 与 WSL 都不注册
+    /// 这个动作：Alt+P 照旧作为转义序列进 shell，那才是本机 shell 里该有的行为。
     ///
     /// 监控与文件栏不归这一条管：WSL 没有 SSH 连接也两样都有，见
     /// [`Self::has_monitor`] 与 [`Self::has_file_panel`]。
@@ -182,8 +181,8 @@ impl Source {
         match self {
             Self::Ssh => true,
             Self::Local | Self::Wsl(_) => false,
-            // 测试里那个壳按 SSH 会话算：整帧渲染那个测试要能走到那几颗按钮，
-            // 它们各自都还有点亮/不点亮两条分支。
+            // 测试里那个壳按 SSH 会话算：整帧渲染那个测试要能走到信息栏按钮
+            // 与快捷键分支。
             #[cfg(test)]
             Self::Detached => true,
         }
@@ -193,7 +192,7 @@ impl Source {
     ///
     /// SSH 有（在对端跑采集脚本），WSL 也有 —— 脚本经 `wsl.exe` 喂进本机
     /// 发行版的 `/bin/sh`，读的是发行版自己的 `/proc`（见
-    /// `MonitorService::wsl`）。本机 shell 没有可采的"对端"，这一颗不画，
+    /// `MonitorService::wsl`）。本机 shell 没有可采的"对端"，不注册这个动作，
     /// Alt+M 也照旧进 shell。
     fn has_monitor(&self) -> bool {
         match self {
@@ -557,8 +556,9 @@ pub struct TerminalPanel {
     focus_handle: FocusHandle,
     /// 右侧栏此刻正显示着本会话的哪一个工具（`None` = 右栏没在看本会话）。
     /// 由工作区在"右栏开合 / 换工具 / 中心区换标签页"时推过来
-    /// （[`Self::set_shown_tool`]）：监控靠它决定采轻量还是全量，信息栏上那几颗
-    /// 按钮靠它点亮。视图实体本身常驻在本标签页里，右栏只是借去画。
+    /// （[`Self::set_shown_tool`]）：监控靠它决定采轻量还是全量，转发、Docker
+    /// 与历史视图靠它决定是否运行后台刷新。视图实体本身常驻在本标签页里，
+    /// 右栏只是借去画。
     shown_tool: Option<SessionTool>,
     monitor_panel: Entity<MonitorPanel>,
     /// 端口转发视图。和监控面板同一条生命周期：常驻在本标签页里，连上之后
@@ -1616,17 +1616,9 @@ impl TerminalPanel {
         .detach();
     }
 
-    /// 现在有几条隧道在跑。会话信息栏上 "Tunnels N" 那个数。
-    fn active_forwards(&self) -> usize {
-        self.forwards
-            .as_ref()
-            .map(|service| service.active_count())
-            .unwrap_or(0)
-    }
-
     /// 请工作区把右栏切到某一块会话工具。
     ///
-    /// **挪到帧末**：调用方（信息栏按钮、Alt+M/P/H、监控头上那颗关闭）正借着
+    /// **挪到帧末**：调用方（Alt+M/P/H、监控头上那颗关闭）正借着
     /// 本标签页（`cx.listener` / 订阅回调都把 `&mut Self` 借出去了），而工作区
     /// 那一步要回头读中心区每一条终端认"当前是谁"（[`TerminalPanel::active_in`]）
     /// —— 当场读会撞上 "cannot read … while it is already being updated"。
@@ -1644,7 +1636,7 @@ impl TerminalPanel {
         });
     }
 
-    /// 展开右栏的端口转发页（信息栏上那颗按钮，或者 Alt+P）。
+    /// 展开右栏的端口转发页（Alt+P）。
     ///
     /// 视图常驻在本标签页里，这里只是请工作区把右栏切到它；还没连上时那一页
     /// 自己画"需要 SSH 连接"的空状态，不必在这儿拦。
@@ -1707,11 +1699,11 @@ impl TerminalPanel {
         cx.stop_propagation();
     }
 
-    /// 展开右栏的命令历史页（信息栏上那颗按钮，或者 Alt+H）。
+    /// 展开右栏的命令历史页（Alt+H）。
     ///
     /// 点中一条就发进**当前**这条会话 —— 历史是按主机存的，但用它的总是
     /// 手边这个终端（分屏时是活动的那一半，跟着 [`Self::run_line`] 走）。
-    /// 本机 Shell 没有主机记录、也就没有历史页，那一档不接这颗按钮。
+    /// 本机 Shell 没有主机记录、也就没有历史页，那一档不注册快捷键。
     fn open_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.history_view.is_none() {
             return;
@@ -1740,8 +1732,8 @@ impl TerminalPanel {
         // "already being updated"（这一刻它正被确认框的回调借着）。
 
         let Some(hosts) = self.hosts.clone() else {
-            // 本机 Shell 没有主机记录。这一档根本走不到（命令历史那颗按钮
-            // 跟着 `hosts` 走），留着是为了万一将来走得到时不会悄悄丢掉。
+            // 本机 Shell 没有主机记录。这一档根本走不到（`history_view` 跟着
+            // `hosts` 走），留着是为了万一将来走得到时不会悄悄丢掉。
             return;
         };
         let id = self.host.id.clone();
@@ -1843,7 +1835,7 @@ impl TerminalPanel {
     ///
     /// 监控靠这一格决定采轻量还是全量 —— 右栏没在看它时采集不停，只是换成
     /// 轻量脚本（状态栏中间那三个数字一直看得见，来自同一次采集），见
-    /// `MonitorPanel::set_expanded`。信息栏上那几颗按钮也靠它点亮。
+    /// `MonitorPanel::set_expanded`。
     pub(crate) fn set_shown_tool(&mut self, tool: Option<SessionTool>, cx: &mut Context<Self>) {
         if self.shown_tool == tool {
             return;
@@ -2241,10 +2233,6 @@ impl Render for TerminalPanel {
 
         let connected = self.connected(cx);
         let grid = self.grid(cx);
-        // 信息栏上那几颗"开右栏"的按钮点不点亮，看右栏此刻在看本会话的哪一块。
-        let monitor_open = self.shown_tool == Some(SessionTool::Monitor);
-        let forwards_open = self.shown_tool == Some(SessionTool::Forwards);
-        let history_open = self.shown_tool == Some(SessionTool::History);
         let split = self.split;
         let over_ssh = self.source.over_ssh();
         let can_reconnect = self.source.can_reconnect();
@@ -2252,12 +2240,10 @@ impl Render for TerminalPanel {
         let has_monitor = self.source.has_monitor();
         let has_file_panel = self.source.has_file_panel();
         let has_history = self.history.is_some();
-        // 库里有没有这台主机。信息栏上"命令历史"与"配色"那两颗都跟着它走
-        // （`history` 是 `hosts` 的派生，见 [`Self::history`]），但分成两个
-        // 名字读：将来哪一颗松了绑，不至于顺手把另一颗也带过去。
+        // 库里有没有这台主机。命令历史快捷键（`has_history`，见 [`Self::history`]）
+        // 与信息栏上的"配色"按钮各自读：将来哪一处松了绑，不至于顺手把另一处也带过去。
         let saved_host = self.hosts.is_some();
         let sftp_open = self.sftp_open;
-        let tunnels = self.active_forwards();
         let terminal = self.render_panes(window, cx);
 
         v_flex()
@@ -2278,7 +2264,7 @@ impl Render for TerminalPanel {
             .when(has_file_panel, |this| {
                 this.on_action(cx.listener(Self::on_toggle_sftp))
             })
-            // 历史那一颗跟着"库里有没有这台主机"走，不跟 `over_ssh` 走：
+            // 历史快捷键跟着"库里有没有这台主机"走，不跟 `over_ssh` 走：
             // 本机 shell 没有主机记录，它那条外键无处可挂（见 `Self::history`）。
             .when(has_history, |this| {
                 this.on_action(cx.listener(Self::on_toggle_history))
@@ -2294,25 +2280,8 @@ impl Render for TerminalPanel {
                 .on_split(cx.listener(move |this, layout: &SplitLayout, window, cx| {
                     this.set_split(*layout, window, cx);
                 }))
-                // 隧道只对 SSH 会话接：不接的那颗信息栏不画。
-                // 它是"开右栏对应页"的入口，点亮跟着右栏走。
-                .when(over_ssh, |bar| {
-                    bar.tunnels_count(tunnels)
-                        .forwards_active(forwards_open)
-                        .on_tunnels(cx.listener(|this, _, window, cx| {
-                            this.open_forwards(window, cx);
-                        }))
-                })
-                // 监控 SSH 与 WSL 都有（见 [`Source::has_monitor`]）。
-                .when(has_monitor, |bar| {
-                    bar.on_monitor(
-                        monitor_open,
-                        cx.listener(|this, _, window, cx| {
-                            this.request_tool(SessionTool::Monitor, window, cx);
-                        }),
-                    )
-                })
                 // 文件栏 SSH 与 WSL 都有（见 [`Source::has_file_panel`]）。
+                // 端口转发、命令历史、资源监控已收拢到右侧活动栏，信息栏不再重复摆放。
                 .when(has_file_panel, |bar| {
                     bar.sftp_active(sftp_open)
                         .on_sftp(cx.listener(|this, _, window, cx| {
@@ -2335,13 +2304,7 @@ impl Render for TerminalPanel {
                         cx.listener(|this, _, window, cx| this.reconnect(window, cx)),
                     )
                 })
-                .when(has_history, |bar| {
-                    bar.history_active(history_open)
-                        .on_history(cx.listener(|this, _, window, cx| {
-                            this.open_history(window, cx);
-                        }))
-                })
-                // 配色那一颗跟着"库里有没有这台主机"走，同命令历史那一颗。
+                // 配色那一颗跟着"库里有没有这台主机"走。
                 // 本机 shell 换出来的配色无处可存，那一档就不摆这颗按钮。
                 .when(saved_host, |bar| {
                     bar.scheme(self.host.terminal_scheme.clone())

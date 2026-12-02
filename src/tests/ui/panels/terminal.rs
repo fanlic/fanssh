@@ -1,7 +1,9 @@
     use super::*;
 
     use crate::service::HostService;
-    use crate::ui::bars::{DUPLICATE_PROBE, RECONNECT_PROBE, SCHEME_PROBE};
+    use crate::ui::bars::{
+        DUPLICATE_PROBE, RECONNECT_PROBE, SCHEME_PROBE, SFTP_PROBE, SPLIT_GROUP_PROBE,
+    };
 
     /// 把这一栏完整画一遍：layout → prepaint → paint 全走完。
     ///
@@ -29,12 +31,12 @@
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }
 
-    /// 库里有这台主机时，信息栏上多一颗"命令历史"。
+    /// 库里有这台主机时，快捷键路径（`has_history`）能正常挂上且信息栏不再多出按钮。
     ///
-    /// 那颗按钮走的是一条单独的分支（`has_history`，跟 `over_ssh` 不是一回事
-    /// —— 本机 shell 没有主机记录），不专门画一遍就没有任何用例走到它。
+    /// 端口转发、命令历史、资源监控已收拢到右侧活动栏，即便主机有历史记录，
+    /// SFTP 按钮也应当紧挨在复制会话左边（中间没有被监控按钮隔开）。
     #[gpui_kit::test]
-    fn a_session_backed_by_a_host_record_draws_its_history_button(
+    fn a_session_backed_by_a_host_record_keeps_history_out_of_info_bar(
         cx: &mut gpui_kit::TestAppContext,
     ) {
         // 开窗之前把这一下阻塞做完，之后一次异步都不能再发
@@ -51,6 +53,31 @@
         });
         // 再画一帧：理由同 [`the_panel_draws_all_the_way_through`]。
         cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let split_group = cx
+            .debug_bounds(SPLIT_GROUP_PROBE)
+            .expect("信息栏上该有分屏按钮组");
+        let sftp = cx
+            .debug_bounds(SFTP_PROBE)
+            .expect("SSH 会话的信息栏上该保留 SFTP 面板按钮");
+        let duplicate = cx
+            .debug_bounds(DUPLICATE_PROBE)
+            .expect("SSH 会话的信息栏上该有复制会话按钮");
+        assert!(
+            sftp.size.width > px(0.) && sftp.size.height > px(0.),
+            "SFTP 面板按钮被压没了（{:?}）",
+            sftp.size
+        );
+        let split_to_sftp = sftp.origin.x - (split_group.origin.x + split_group.size.width);
+        assert!(
+            split_to_sftp >= px(0.) && split_to_sftp < px(16.),
+            "分屏组应当紧挨着 SFTP 按钮，中间不该再有端口转发与命令历史按钮（split={split_group:?}, sftp={sftp:?}）"
+        );
+        let sftp_to_duplicate = duplicate.origin.x - (sftp.origin.x + sftp.size.width);
+        assert!(
+            sftp_to_duplicate >= px(0.) && sftp_to_duplicate < px(16.),
+            "SFTP 按钮应当紧挨在复制会话左边，中间不该再有资源监控按钮（sftp={sftp:?}, duplicate={duplicate:?}）"
+        );
     }
 
     /// 库里有这台主机时，信息栏上多一颗配色按钮；本机 shell 那一档不摆。
@@ -542,14 +569,14 @@
         assert!(ended.get(), "关掉标签页之后没人知道这条会话结束了");
     }
 
-    /// 本机 shell 不给隧道、SFTP、监控那三颗按钮。
+    /// 本机 shell 不接需要 SSH 连接的动作（文件栏、监控、端口转发快捷键）。
     ///
     /// 它们背后都是"在这条 SSH 连接上再开一条通道"，本机根本没有连接 ——
-    /// 点了只会各弹一句"需要 SSH"，或者开出一栏永远连不上的空面板。
+    /// 动作接上去的话要么没反应，要么开出一栏永远连不上的空面板。
     #[test]
     fn a_local_shell_has_no_ssh_only_actions() {
         assert!(Source::Ssh.over_ssh());
-        assert!(!Source::Local.over_ssh(), "本机 shell 不该有那三颗按钮");
+        assert!(!Source::Local.over_ssh(), "本机 shell 不该接 SSH 专属动作");
     }
 
     /// 没有 SSH 连接的会话对智能助手是不存在的。

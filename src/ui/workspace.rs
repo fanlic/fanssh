@@ -487,7 +487,7 @@ impl Workspace {
         }
     }
 
-    /// 右活动栏 / 信息栏按钮 / 快捷键共用的入口：把右栏切到某一块会话工具。
+    /// 右活动栏 / 快捷键共用的入口：把右栏切到某一块会话工具。
     /// 再次选中当前这一块等于收起右栏 —— 和左栏"同一个键既是去这儿也是别看了"
     /// 同一条语义。
     fn toggle_tool(&mut self, tool: SessionTool, window: &mut Window, cx: &mut Context<Self>) {
@@ -513,8 +513,8 @@ impl Workspace {
 
     /// 把"右栏在看哪一块"推给中心区活动的那条终端，并收回上一条的。
     ///
-    /// 监控靠这一格决定采轻量还是全量；信息栏上那几颗按钮靠它点亮。右栏收起时
-    /// 推 `None`，所有终端的监控都回到轻量采集（状态栏那几个数字照旧有）。
+    /// 监控靠这一格决定采轻量还是全量；右栏收起时推 `None`，所有终端的监控都
+    /// 回到轻量采集（状态栏那几个数字照旧有）。
     fn sync_shown_tool(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let active = TerminalPanel::active_in(&self.dock_area, window, cx);
         let tool = self.right_open.then_some(self.right_tool);
@@ -532,7 +532,7 @@ impl Workspace {
         }
     }
 
-    /// 会话侧（终端信息栏按钮、Alt+M/P/H、监控头上那颗关闭）够不到外壳实体，
+    /// 会话侧（Alt+M/P/H、监控头上那颗关闭）够不到外壳实体，
     /// 经窗口根视图找回来再喊话 —— 与 [`Self::toggle_desktop_fullscreen`] 同一条路。
     pub(crate) fn show_session_tool(tool: SessionTool, window: &mut Window, cx: &mut App) {
         let Some(workspace) = Self::in_window(window, cx) else {

@@ -9,7 +9,7 @@
 //!
 //! 无状态：显示什么由 [`crate::ui::panels::TerminalPanel`] 每帧给，
 //! 那几个动作也只是把意图发回去。**每一颗按钮都只在宿主接了它的回调时才画**
-//! —— 本机 shell 那一档没有 SSH 连接，隧道、SFTP、远端监控三颗就整个不出现。
+//! —— 本机 shell 那一档没有 SSH 连接，SFTP、复制会话、重连、配色这几颗就整个不出现。
 
 use std::rc::Rc;
 
@@ -20,10 +20,9 @@ use gpui_kit::component::{
     tooltip::Tooltip,
 };
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, CursorStyle, Hsla, InteractiveElement as _,
+    AnyElement, App, ClickEvent, ClipboardItem, CursorStyle, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, RenderOnce, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
-    rgb,
 };
 
 use crate::terminal::scheme;
@@ -59,6 +58,12 @@ pub(crate) const SCHEME_PROBE: &str = "session-info-scheme";
 /// 测试，理由同 [`SCHEME_PROBE`]。
 pub(crate) const RECONNECT_PROBE: &str = "session-info-reconnect";
 
+/// 分屏那一组的测试探针名。理由同 [`RECONNECT_PROBE`]。
+pub(crate) const SPLIT_GROUP_PROBE: &str = "session-info-split-group";
+
+/// SFTP 面板按钮的测试探针名。理由同 [`RECONNECT_PROBE`]。
+pub(crate) const SFTP_PROBE: &str = "session-info-sftp";
+
 /// 复制会话按钮的测试探针名。理由同 [`RECONNECT_PROBE`]。
 pub(crate) const DUPLICATE_PROBE: &str = "session-info-duplicate";
 
@@ -77,10 +82,7 @@ pub struct SessionInfoBar {
     connected: bool,
     on_copy: Option<Handler>,
     on_clear: Option<Handler>,
-    on_tunnels: Option<Handler>,
-    on_history: Option<Handler>,
     on_sftp: Option<Handler>,
-    on_monitor: Option<Handler>,
     on_duplicate: Option<Handler>,
     on_reconnect: Option<Handler>,
     reconnecting: bool,
@@ -90,13 +92,7 @@ pub struct SessionInfoBar {
     scheme: SharedString,
     on_split: Option<Rc<SplitHandler>>,
     split: SplitLayout,
-    monitor_active: bool,
     sftp_active: bool,
-    /// 右栏此刻是否正开着端口转发 / 命令历史页。这两颗按钮 now 是"开右栏"的
-    /// 入口，开着的时候点亮，和监控 / SFTP 那两颗同一条规矩。
-    forwards_active: bool,
-    history_active: bool,
-    tunnels_count: usize,
 }
 
 impl SessionInfoBar {
@@ -113,10 +109,7 @@ impl SessionInfoBar {
             connected: true,
             on_copy: None,
             on_clear: None,
-            on_tunnels: None,
-            on_history: None,
             on_sftp: None,
-            on_monitor: None,
             on_duplicate: None,
             on_reconnect: None,
             reconnecting: false,
@@ -124,24 +117,8 @@ impl SessionInfoBar {
             scheme: SharedString::default(),
             on_split: None,
             split: SplitLayout::default(),
-            monitor_active: false,
             sftp_active: false,
-            forwards_active: false,
-            history_active: false,
-            tunnels_count: 0,
         }
-    }
-
-    /// 右栏此刻是否正开着端口转发页（这颗按钮点亮）。
-    pub fn forwards_active(mut self, active: bool) -> Self {
-        self.forwards_active = active;
-        self
-    }
-
-    /// 右栏此刻是否正开着命令历史页（这颗按钮点亮）。
-    pub fn history_active(mut self, active: bool) -> Self {
-        self.history_active = active;
-        self
     }
 
     /// 连接还在不在。断了之后点变灰，右边两个动作仍然可用 ——
@@ -184,26 +161,7 @@ impl SessionInfoBar {
         self
     }
 
-    /// 右侧的 Tunnels 按钮（蓝色区域）。
-    pub fn on_tunnels(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_tunnels = Some(Box::new(handler));
-        self
-    }
-
-    /// 右侧的 SFTP 面板按钮。
-    /// 命令历史那一颗。和上面几颗一样：没接回调就不画
-    /// —— 本机 shell 没有主机记录，也就没有历史可看。
-    pub fn on_history(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_history = Some(Box::new(handler));
-        self
-    }
-
+    /// 右侧的 SFTP 面板按钮。没接回调就不画 —— 本机 shell 没有远端目录可看。
     pub fn on_sftp(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -215,17 +173,6 @@ impl SessionInfoBar {
     /// SFTP 按钮是不是按下状态（这一栏展开着）。
     pub fn sftp_active(mut self, active: bool) -> Self {
         self.sftp_active = active;
-        self
-    }
-
-    /// 右侧的 Top Monitor 按钮，`active` 决定是否高亮为绿色。
-    pub fn on_monitor(
-        mut self,
-        active: bool,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.monitor_active = active;
-        self.on_monitor = Some(Box::new(handler));
         self
     }
 
@@ -252,13 +199,6 @@ impl SessionInfoBar {
         self
     }
 
-    /// 此刻有几条隧道在跑。0 条时按钮上只写 "Tunnels" ——
-    /// 一个灰着的 0 会让人以为那是个坏掉的计数。
-    pub fn tunnels_count(mut self, count: usize) -> Self {
-        self.tunnels_count = count;
-        self
-    }
-
     /// 这个终端现在用的是哪一套配色（方案 id，空串是"跟随全局"）。
     pub fn scheme(mut self, scheme: impl Into<SharedString>) -> Self {
         self.scheme = scheme.into();
@@ -282,7 +222,7 @@ impl SessionInfoBar {
     /// 样子。图标说明不了"现在用的是哪一套"，一块样本可以 —— 十二个终端并排
     /// 摆着的时候，哪一块是 Dracula 一眼就认得出。
     ///
-    /// 没接 [`Self::on_scheme`] 时不画（见 [`Self::render_tunnels`]）。
+    /// 没接 [`Self::on_scheme`] 时不画（点不动的控件比没有更让人困惑）。
     fn render_scheme(&mut self, cx: &App) -> Option<AnyElement> {
         let handler = self.on_scheme.take()?;
         let background = ansi::background_for_host(&self.scheme, cx);
@@ -334,6 +274,7 @@ impl SessionInfoBar {
             .flex_shrink_0()
             .items_center()
             .gap_px()
+            .debug_selector(|| SPLIT_GROUP_PROBE.to_owned())
             .when_some(self.on_split.clone(), |bar, handler| {
                 bar.children(SplitLayout::ALL.map(|layout| {
                     let active = layout == self.split;
@@ -368,87 +309,8 @@ impl SessionInfoBar {
             .into_any_element()
     }
 
-    /// 隧道那一颗。
-    ///
-    /// 没接 [`Self::on_tunnels`] 时不画 —— 和分屏组同一条规矩。本机 shell
-    /// 走的就是这一档：端口转发是开在 SSH 连接上的，本机没有可开的连接，
+    /// SFTP 那一颗。没接 [`Self::on_sftp`] 时不画 —— 本机 shell 没有远端目录，
     /// 画一颗点了没反应的按钮不如没有。
-    fn render_tunnels(&mut self, cx: &App) -> Option<AnyElement> {
-        let handler = self.on_tunnels.take()?;
-        // 有隧道在跑的时候整颗按钮点亮 —— 转发是一件"背后一直
-        // 在发生"的事，它在不在跑得从余光里看得见。右栏正开着转发页时也点亮：
-        // 这颗按钮 now 是那一页的入口，开着就该看得出来。
-        let active = self.tunnels_count > 0 || self.forwards_active;
-        let tone = palette::green();
-        let label = match self.tunnels_count {
-            0 => SharedString::from(t!("session_info.tunnels")),
-            count => SharedString::from(t!("session_info.tunnels_count", count => count)),
-        };
-        let mut btn = Button::new("session-info-tunnels")
-            .xsmall()
-            .icon(
-                Icon::new(IconName::Network)
-                    .with_size(ICON_SIZE)
-                    .text_color(if active { tone } else { palette::idle(cx) }),
-            )
-            .label(label)
-            .tooltip(t!("session_info.tunnels_tooltip"))
-            .on_click(handler);
-        btn = if active {
-            btn.custom(
-                ButtonCustomVariant::new(cx)
-                    .color(tone.opacity(0.15))
-                    .foreground(tone)
-                    .hover(tone.opacity(0.22))
-                    .active(tone.opacity(0.28)),
-            )
-            .border_1()
-            .border_color(tone.opacity(0.4))
-        } else {
-            btn.ghost()
-        };
-        Some(btn.into_any_element())
-    }
-
-    /// 命令历史那一颗。没接 [`Self::on_history`] 时不画（见 [`Self::render_tunnels`]）。
-    ///
-    /// 它 now 是右栏历史页的入口：右栏正开着那一页时整颗点亮，和 SFTP / 监控
-    /// 那两颗同一条规矩 —— 亮着的是"那一页开着"，不是"这里有个按钮"。
-    fn render_history(&mut self, cx: &App) -> Option<AnyElement> {
-        let handler = self.on_history.take()?;
-        let tone = palette::teal();
-        let mut btn = Button::new("session-info-history")
-            .xsmall()
-            .icon(
-                Icon::new(AppIcon::History)
-                    .with_size(ICON_SIZE)
-                    .text_color(if self.history_active {
-                        tone
-                    } else {
-                        palette::idle(cx)
-                    }),
-            )
-            .label(t!("session_info.history"))
-            .tooltip(t!("session_info.history_tooltip"))
-            .accessibility_id(t!("session_info.history"))
-            .on_click(handler);
-        btn = if self.history_active {
-            btn.custom(
-                ButtonCustomVariant::new(cx)
-                    .color(tone.opacity(0.15))
-                    .foreground(tone)
-                    .hover(tone.opacity(0.22))
-                    .active(tone.opacity(0.28)),
-            )
-            .border_1()
-            .border_color(tone.opacity(0.4))
-        } else {
-            btn.ghost()
-        };
-        Some(btn.into_any_element())
-    }
-
-    /// SFTP 那一颗。没接 [`Self::on_sftp`] 时不画（见 [`Self::render_tunnels`]）。
     fn render_sftp(&mut self, cx: &App) -> Option<AnyElement> {
         let handler = self.on_sftp.take()?;
         // 展开时整颗按钮点亮：这一栏就贴在下面，亮着的是"下面那栏开着"
@@ -471,6 +333,7 @@ impl SessionInfoBar {
             } else {
                 t!("session_info.sftp_show")
             })
+            .debug_selector(|| SFTP_PROBE.to_owned())
             .on_click(handler);
         btn = if self.sftp_active {
             btn.custom(
@@ -536,39 +399,6 @@ impl SessionInfoBar {
         )
     }
 
-    /// 监控那一颗。没接 [`Self::on_monitor`] 时不画（见 [`Self::render_tunnels`]）。
-    fn render_monitor(&mut self, cx: &App) -> Option<AnyElement> {
-        let handler = self.on_monitor.take()?;
-        let green: Hsla = rgb(0x27C93F).into();
-        let mut btn = Button::new("session-info-monitor")
-            .xsmall()
-            .icon(
-                Icon::new(AppIcon::Activity)
-                    .with_size(ICON_SIZE)
-                    .text_color(green),
-            )
-            .label(t!("session_info.monitor"))
-            .tooltip(if self.monitor_active {
-                t!("session_info.monitor_hide")
-            } else {
-                t!("session_info.monitor_show")
-            })
-            .on_click(handler);
-        btn = if self.monitor_active {
-            btn.custom(
-                ButtonCustomVariant::new(cx)
-                    .color(green.opacity(0.15))
-                    .foreground(green)
-                    .hover(green.opacity(0.22))
-                    .active(green.opacity(0.28)),
-            )
-            .border_1()
-            .border_color(green.opacity(0.4))
-        } else {
-            btn.ghost()
-        };
-        Some(btn.into_any_element())
-    }
 }
 
 impl RenderOnce for SessionInfoBar {
@@ -576,10 +406,7 @@ impl RenderOnce for SessionInfoBar {
         // 先把右半边那几组画出来：下面那条链会一段段把 `self` 拆开搬进元素里，
         // 到右半边的时候就借不到 `&self` 了。
         let split_group = self.render_split_group(cx);
-        let tunnels = self.render_tunnels(cx);
-        let history = self.render_history(cx);
         let sftp = self.render_sftp(cx);
-        let monitor = self.render_monitor(cx);
         let duplicate = self.render_duplicate(cx);
         let reconnect = self.render_reconnect(cx);
         let scheme = self.render_scheme(cx);
@@ -654,10 +481,7 @@ impl RenderOnce for SessionInfoBar {
                     .items_center()
                     .gap_1()
                     .child(split_group)
-                    .children(tunnels)
-                    .children(history)
                     .children(sftp)
-                    .children(monitor)
                     .children(duplicate)
                     .children(reconnect)
                     .children(scheme)

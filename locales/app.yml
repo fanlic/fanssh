@@ -174,12 +174,6 @@ session_info.address_copied:
 session_info.tunnels:
   en: Tunnels
   zh-CN: 端口转发
-session_info.tunnels_count:
-  en: Tunnels %{count}
-  zh-CN: 端口转发 %{count}
-session_info.tunnels_tooltip:
-  en: Session port forwarding (Alt+P)
-  zh-CN: 会话端口转发（Alt+P）
 session_info.sftp:
   en: SFTP Panel
   zh-CN: SFTP 面板
@@ -192,12 +186,6 @@ session_info.sftp_show:
 session_info.monitor:
   en: Top Monitor
   zh-CN: 资源监控
-session_info.monitor_hide:
-  en: Hide right-side monitor (Alt+M)
-  zh-CN: 隐藏右侧资源监控（Alt+M）
-session_info.monitor_show:
-  en: Show right-side monitor (Alt+M)
-  zh-CN: 显示右侧资源监控（Alt+M）
 session_info.reconnect:
   en: Reconnect
   zh-CN: 重连
@@ -689,9 +677,6 @@ session_info.scheme_tooltip:
 session_info.history:
   en: History
   zh-CN: 命令历史
-session_info.history_tooltip:
-  en: Commands run on this host (Alt+H)
-  zh-CN: 此主机上执行过的命令（Alt+H）
 session_info.copy_all:
   en: Copy all output
   zh-CN: 复制全部输出
@@ -704,7 +689,7 @@ session_tools.no_session:
   en: No SSH session in front. Open a host to use this tool.
   zh-CN: 当前没有 SSH 会话。打开一台主机后才能使用这一工具。
 
-# ── 命令历史（会话信息栏上那颗按钮弹出） ─────────────────────────────────
+# ── 命令历史（右侧边栏视图） ───────────────────────────────────────────────
 command_history.title:
   en: Command History
   zh-CN: 命令历史
