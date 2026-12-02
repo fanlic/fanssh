@@ -25,6 +25,7 @@ mod key_generator;
 mod mihomo_download;
 mod password_generator;
 mod remote_copy;
+mod session_group;
 mod sftp_chmod;
 mod sftp_form;
 mod snippet_form;
@@ -53,6 +54,9 @@ pub use password_generator::PasswordGeneratorDialog;
 pub use remote_copy::{
     RemoteCopyChannel, RemoteCopyDialog, RemoteCopyHandler, RemoteCopyRequest, RemoteCopyTarget,
     RemoteTransferKind,
+};
+pub use session_group::{
+    SessionGroupCandidate, SessionGroupCreateRequest, SessionGroupDialog,
 };
 pub use sftp_chmod::{ChmodHandler, SftpChmodDialog};
 pub use sftp_form::{SftpFormDialog, SftpFormKind, SftpNameHandler};

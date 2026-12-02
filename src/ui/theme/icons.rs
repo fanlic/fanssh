@@ -13,6 +13,8 @@ use gpui_kit::component::IconNamed;
 pub enum AppIcon {
     /// 折线脉冲：资源监控。
     Activity,
+    /// 三角感叹号：高危广播命令提示。
+    AlertTriangle,
     /// 打包箱：`.tar.gz`、`.zip` 这类归档。
     Archive,
     /// 缎带书签：收藏夹的入口（SFTP 远端目录收藏那一颗）。组件库默认图标集
@@ -106,6 +108,20 @@ pub enum AppIcon {
     TvMinimal,
     /// 向上箭头出盘：上传到远端。
     Upload,
+    /// 拆出窗口：将会话组里的某个窗格拆回独立标签页。
+    ExternalLink,
+    /// 三层叠片：SSH 会话组。
+    Layers,
+    /// 对角外扩：临时最大化单个窗格。
+    Maximize2,
+    /// 对角内收：从单窗格最大化还原分屏网格。
+    Minimize2,
+    /// 广播电波：命令广播开启。
+    Radio,
+    /// 带斜杠的广播电波：单窗格静音（不接收命令广播）。
+    RadioOff,
+    /// 拆分方块：解散会话组（全部还原为独立标签）。
+    Ungroup,
     /// 闪电：快速连接这类即时动作。
     Zap,
     /// 品牌主徽标（带深色圆角底座与发光效果）。
@@ -118,6 +134,7 @@ impl IconNamed for AppIcon {
     fn path(self) -> SharedString {
         match self {
             Self::Activity => "icons/activity.svg",
+            Self::AlertTriangle => "icons/alert-triangle.svg",
             Self::Archive => "icons/archive.svg",
             Self::Bookmark => "icons/bookmark.svg",
             Self::Brain => "icons/brain.svg",
@@ -157,6 +174,13 @@ impl IconNamed for AppIcon {
             Self::Trash => "icons/trash-2.svg",
             Self::TvMinimal => "icons/tv-minimal.svg",
             Self::Upload => "icons/upload.svg",
+            Self::ExternalLink => "icons/external-link.svg",
+            Self::Layers => "icons/layers.svg",
+            Self::Maximize2 => "icons/maximize-2.svg",
+            Self::Minimize2 => "icons/minimize-2.svg",
+            Self::Radio => "icons/radio.svg",
+            Self::RadioOff => "icons/radio-off.svg",
+            Self::Ungroup => "icons/ungroup.svg",
             Self::Zap => "icons/zap.svg",
             Self::Logo => "icons/logo.svg",
             Self::LogoSlim => "icons/logo-slim.svg",

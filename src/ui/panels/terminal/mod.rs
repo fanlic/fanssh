@@ -34,18 +34,20 @@ mod split;
 
 pub use pane::{BackTab, CloseSearch, CopySelection, Find, PasteClipboard, Tab};
 // 容器详情标签页要内嵌一个真的终端窗格（Share 同一条连接 + 待发送的 docker exec）。
-pub use pane::{PaneOrigin, TerminalPane};
+pub use pane::{InputInterceptor, PaneInput, PaneOrigin, TerminalPane};
 pub use split::SplitLayout;
 
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, ResizablePanelEvent, ResizableState, Sizable as _,
+    ActiveTheme as _, Icon, IconName, ResizablePanelEvent, ResizableState, Sizable as _,
     WindowExt as _,
     button::{Button, ButtonVariants as _},
     dock::{
         BasePanel, DockArea, DockPlacement, InsertTarget, PaneRef, Panel, PanelEvent, PanelId,
         TabGroup, panel_handle,
     },
-    h_flex, resizable_panel, v_flex, v_resizable,
+    h_flex,
+    menu::{PopupMenu, PopupMenuItem},
+    resizable_panel, v_flex, v_resizable,
 };
 use gpui_kit::{
     App, AppContext as _, Axis, ClickEvent, Context, Entity, EntityId, EventEmitter, FocusHandle,
@@ -75,10 +77,10 @@ use crate::{
         dialogs::{RemoteCopyChannel, RemoteCopyTarget, ZmodemTransferDialog},
         panels::{
             DockerContainerPanel, DockerNodePanel, DockerServicePanel, MonitorEvent, MonitorPanel,
-            SftpPanel, SftpPanelEvent,
+            SessionGroupPanel, SftpPanel, SftpPanelEvent,
         },
         pickers::scheme_picker::{SchemePicker, SchemePickerOptions},
-        theme::palette,
+        theme::{AppIcon, palette},
         views::{
             CommandHistoryView, DockerView, DockerViewEvent, ForwardsHandler, ForwardsView,
             HistoryRunHandler, SessionTool, ShellIntegrationHandler,
@@ -135,6 +137,25 @@ pub enum SessionEvent {
     /// 记得住这条新会话（卡片上那颗会话点、关掉之后的清理都靠那份名册）。
     /// 所以这里只报一声，由视图照 [`TerminalPanel::host`] 去开。
     Duplicate,
+}
+
+/// 终端面板被归入 [`crate::ui::panels::SessionGroupPanel`] 时向所属会话组发送的事件。
+///
+/// 独立留在 [`SessionEvent`] 之外：[`SessionEvent`] 是所有协议面板（VNC/RDP/SFTP…）
+/// 与主机列表/AI 助手共用的存活协议；这里只表达终端窗格跟会话组之间的协作，
+/// 非分组会话不会触发。
+#[derive(Clone, Debug)]
+pub enum TerminalGroupEvent {
+    /// 成员窗格收到了用户原始输入（按键 / 输入法 / 粘贴 / Tab），供会话组广播给其它成员。
+    Input(PaneInput),
+    /// 成员的连接状态、目录、遥测或焦点发生了变化，会话组顶栏 / 底栏需要刷新。
+    Updated,
+    /// 用户在窗格内请求关闭（例如右键「关闭会话」），且这是该成员最后一个窗格。
+    CloseRequested,
+    /// 分组态下用户在底部共享 SFTP 面板内点击了关闭按钮。
+    CloseSftp,
+    /// 分组态下用户在底部共享 SFTP 面板内点击了高度展开/收缩按钮。
+    SetSftpHeight(gpui_kit::Pixels),
 }
 
 /// 标签页上那个颜色点的直径。
@@ -344,6 +365,18 @@ impl ActiveCenterPanel {
                         panel: Some(terminal),
                     });
                 }
+            } else if let Ok(group) = view.clone().downcast::<SessionGroupPanel>() {
+                for terminal in group.read(cx).member_sessions() {
+                    terminals.push(terminal.clone());
+                    if let Some(target) = terminal.read(cx).session_target(cx)
+                        && seen.insert(target.id.clone())
+                    {
+                        sessions.push(OpenTerminalSession {
+                            target,
+                            panel: Some(terminal),
+                        });
+                    }
+                }
             } else if let Ok(editor) = view.downcast::<SftpEditorPanel>()
                 && let Some(target) = editor
                     .read(cx)
@@ -388,6 +421,14 @@ impl ActiveCenterPanel {
                     .focus_handle(cx)
                     .contains_focused(window, cx);
                 pages.push((focused, Self::Terminal(terminal)));
+            } else if let Ok(group) = view.clone().downcast::<SessionGroupPanel>() {
+                if let Some(terminal) = group.read(cx).focused_session() {
+                    let focused = group
+                        .read(cx)
+                        .focus_handle(cx)
+                        .contains_focused(window, cx);
+                    pages.push((focused, Self::Terminal(terminal)));
+                }
             } else if let Ok(editor) = view.clone().downcast::<SftpEditorPanel>() {
                 let focused = editor
                     .read(cx)
@@ -467,14 +508,19 @@ pub(crate) fn remote_copy_targets(
             continue;
         };
         let view = panel.view();
-        let target = if let Ok(terminal) = view.clone().downcast::<TerminalPanel>() {
-            terminal.read(cx).remote_copy_target(source, cx)
-        } else if let Ok(sftp) = view.downcast::<super::DockedSftpPanel>() {
-            sftp.read(cx).remote_copy_target(source, cx)
-        } else {
-            None
-        };
-        if let Some(target) = target {
+        if let Ok(terminal) = view.clone().downcast::<TerminalPanel>() {
+            if let Some(target) = terminal.read(cx).remote_copy_target(source, cx) {
+                targets.push(target);
+            }
+        } else if let Ok(group) = view.clone().downcast::<SessionGroupPanel>() {
+            for terminal in group.read(cx).member_sessions() {
+                if let Some(target) = terminal.read(cx).remote_copy_target(source, cx) {
+                    targets.push(target);
+                }
+            }
+        } else if let Ok(sftp) = view.downcast::<super::DockedSftpPanel>()
+            && let Some(target) = sftp.read(cx).remote_copy_target(source, cx)
+        {
             targets.push(target);
         }
     }
@@ -607,6 +653,16 @@ pub struct TerminalPanel {
     /// 它归标签页而不是归对话框：转发是会话的设施，对话框只是看它的一扇窗。
     /// 关掉窗口隧道照旧在跑，关掉标签页它们才停（[`ForwardService`] 的 `Drop`）。
     forwards: Option<ForwardService>,
+    /// 本会话此刻是否归属于一个 [`crate::ui::panels::SessionGroupPanel`]。
+    ///
+    /// 归入分组时要先把原独立标签从 Dock 摘除；若不加这枚标记，`on_removed`
+    /// 会误以为会话已经关闭而发 [`SessionEvent::Ended`]，把主机列表上的品红活跃点熄掉。
+    grouped: bool,
+    /// 所属会话组挂载的输入拦截器（高危广播指令二次确认用）；重连重建窗格时自动续挂。
+    pane_input_guard: Option<InputInterceptor>,
+    /// 仅测试用：让占位终端（`Detached`）按在线或离线参与会话组广播测试。
+    #[cfg(test)]
+    test_connected: Option<bool>,
 }
 
 impl TerminalPanel {
@@ -674,9 +730,20 @@ impl TerminalPanel {
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
+        Self::new_detached_named("detached", "detached", dock_area, window, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_detached_named(
+        id: impl Into<SharedString>,
+        name: impl Into<SharedString>,
+        dock_area: WeakEntity<DockArea>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
         let host = Host {
-            id: "detached".into(),
-            name: "detached".into(),
+            id: id.into(),
+            name: name.into(),
             kind: crate::host::HostKind::Ssh,
             user: "tester".into(),
             hostname: "localhost".into(),
@@ -826,6 +893,10 @@ impl TerminalPanel {
                 reconnect_epoch: 0,
                 alive: false,
                 forwards: None,
+                grouped: false,
+                pane_input_guard: None,
+                #[cfg(test)]
+                test_connected: None,
                 host,
             };
             this.adopt_pane(pane, window, cx);
@@ -852,6 +923,12 @@ impl TerminalPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(guard) = self.pane_input_guard.clone() {
+            pane.update(cx, |pane, _| pane.set_input_guard(Some(guard)));
+        }
+        if self.grouped {
+            pane.update(cx, |pane, cx| pane.set_rounded_bottom(Some(px(5.)), cx));
+        }
         cx.subscribe_in(&pane, window, Self::on_pane_event).detach();
         self.panes.push(pane);
         self.active = self.panes.len() - 1;
@@ -954,11 +1031,17 @@ impl TerminalPanel {
                 //
                 // 主机设了 sudo 提权的例外：那一趟可能要弹 sudo 密码框，一连上终端
                 // 就冒个框出来不像话。等用户真的展开这一栏再开（[`Self::set_sftp_open`]）。
-                if self.sftp_open || !self.sftp_panel.read(cx).launch().is_elevated() {
+                if self.sftp_open
+                    || self.sftp_panel.read(cx).is_open()
+                    || !self.sftp_panel.read(cx).launch().is_elevated()
+                {
                     self.open_sftp(session.handle.clone(), window, cx);
                 }
                 self.start_saved_forwards(session.clone(), window, cx);
                 self.attach_docker(session.handle.clone(), session.clone(), cx);
+                if self.grouped {
+                    cx.emit(TerminalGroupEvent::Updated);
+                }
                 cx.notify();
             }
             TerminalPaneEvent::DialFinished => {
@@ -973,13 +1056,24 @@ impl TerminalPanel {
                 if self.ssh.is_none() {
                     cx.emit(SessionEvent::DialFailed);
                 }
+                if self.grouped {
+                    cx.emit(TerminalGroupEvent::Updated);
+                }
             }
             TerminalPaneEvent::Changed => {
                 self.sync_active(window, cx);
                 // 这一条里也带着"对端退出了"（见 `TerminalPane::attach_emulator`），
                 // 会话点该灭的时刻就在这儿。
                 self.sync_liveness(cx);
+                if self.grouped {
+                    cx.emit(TerminalGroupEvent::Updated);
+                }
                 cx.notify();
+            }
+            TerminalPaneEvent::Input(input) => {
+                if self.grouped {
+                    cx.emit(TerminalGroupEvent::Input(input.clone()));
+                }
             }
             TerminalPaneEvent::CloseRequested => {
                 let id = pane.entity_id();
@@ -1145,7 +1239,11 @@ impl TerminalPanel {
         cx: &mut Context<Self>,
     ) {
         if self.panes.len() <= 1 {
-            self.close(window, cx);
+            if self.grouped {
+                cx.emit(TerminalGroupEvent::CloseRequested);
+            } else {
+                self.close(window, cx);
+            }
             return;
         }
         let Some(at) = self.panes.iter().position(|p| p.entity_id() == pane) else {
@@ -1311,6 +1409,9 @@ impl TerminalPanel {
                 MonitorEvent::Close => this.request_collapse(window, cx),
                 MonitorEvent::Reading(telemetry) => {
                     this.telemetry = Some(*telemetry);
+                    if this.grouped {
+                        cx.emit(TerminalGroupEvent::Updated);
+                    }
                     cx.notify();
                 }
             },
@@ -1392,13 +1493,23 @@ impl TerminalPanel {
             sftp_panel,
             window,
             |this: &mut Self, _, event: &SftpPanelEvent, window, cx| match event {
-                SftpPanelEvent::Close => this.set_sftp_open(false, window, cx),
+                SftpPanelEvent::Close => {
+                    if this.grouped {
+                        cx.emit(TerminalGroupEvent::CloseSftp);
+                    } else {
+                        this.set_sftp_open(false, window, cx);
+                    }
+                }
                 SftpPanelEvent::SendCommand(cmd) => this.send_line(cmd.as_str(), cx),
                 SftpPanelEvent::SetHeight(height) => {
-                    // 面板自己不知道多高，也不该知道：它只说"给我这一档"，
-                    // 剩下的是分隔条那一侧的事（超范围会被夹住）。
-                    let state = this.sftp_resizable_state.clone();
-                    state.update(cx, |state, cx| state.resize_panel(1, *height, window, cx));
+                    if this.grouped {
+                        cx.emit(TerminalGroupEvent::SetSftpHeight(*height));
+                    } else {
+                        // 面板自己不知道多高，也不该知道：它只说"给我这一档"，
+                        // 剩下的是分隔条那一侧的事（超范围会被夹住）。
+                        let state = this.sftp_resizable_state.clone();
+                        state.update(cx, |state, cx| state.resize_panel(1, *height, window, cx));
+                    }
                 }
                 SftpPanelEvent::Reconnect => {
                     if let Some(session) = this.ssh.clone() {
@@ -1515,6 +1626,9 @@ impl TerminalPanel {
             && let Some(session) = self.ssh.clone()
         {
             self.open_sftp(session.handle, window, cx);
+        }
+        if self.grouped {
+            cx.emit(TerminalGroupEvent::Updated);
         }
         cx.notify();
     }
@@ -1963,6 +2077,217 @@ impl TerminalPanel {
         }
     }
 
+    // ─── 会话组协作接口（仅供 SessionGroupPanel 使用）────────────────────────
+
+    /// 标记或解除「归属于会话组」状态。归入前设为 `true` 可防止从 Dock 摘除旧标签时
+    /// 误发 [`SessionEvent::Ended`]；拆回独立标签时设为 `false`。
+    pub(crate) fn set_grouped(&mut self, grouped: bool, cx: &mut Context<Self>) {
+        self.grouped = grouped;
+        let radius = grouped.then_some(px(5.));
+        for pane in &self.panes {
+            pane.update(cx, |pane, cx| pane.set_rounded_bottom(radius, cx));
+        }
+        let standalone_sftp_open = self.sftp_open;
+        self.sftp_panel.update(cx, |panel, cx| {
+            panel.set_show_host_badge(grouped, cx);
+            if !grouped {
+                panel.set_open_flag_only(standalone_sftp_open);
+            }
+        });
+        if !grouped {
+            self.set_pane_input_guard(None, cx);
+        }
+        cx.notify();
+    }
+
+    /// 显式结束一条正归属于会话组的会话（从组内关闭成员或关闭整组时调用）。
+    pub(crate) fn end_session(&mut self, cx: &mut Context<Self>) {
+        self.grouped = false;
+        self.set_pane_input_guard(None, cx);
+        self.alive = false;
+        cx.emit(SessionEvent::Ended);
+    }
+
+    pub(crate) fn is_ssh_session(&self) -> bool {
+        self.source.over_ssh()
+    }
+
+    pub(crate) fn primary_pane(&self) -> Option<Entity<TerminalPane>> {
+        self.active_pane().cloned()
+    }
+
+    pub(crate) fn is_connected(&self, cx: &App) -> bool {
+        #[cfg(test)]
+        if let Some(override_val) = self.test_connected {
+            return override_val;
+        }
+        self.connected(cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_connected_for_test(&mut self, connected: Option<bool>) {
+        self.test_connected = connected;
+    }
+
+    pub(crate) fn current_directory(&self, cx: &App) -> SharedString {
+        self.directory(cx)
+    }
+
+    pub(crate) fn current_telemetry(&self) -> Option<SessionTelemetry> {
+        self.telemetry
+    }
+
+    pub(crate) fn current_grid(&self, cx: &App) -> TerminalBounds {
+        self.grid(cx)
+    }
+
+    pub(crate) fn can_reconnect(&self) -> bool {
+        self.source.can_reconnect()
+    }
+
+    pub(crate) fn is_reconnecting(&self) -> bool {
+        self.reconnecting
+    }
+
+    pub(crate) fn has_file_panel(&self) -> bool {
+        self.source.has_file_panel()
+    }
+
+    pub(crate) fn is_sftp_open(&self) -> bool {
+        self.sftp_open
+    }
+
+    pub(crate) fn sftp_panel(&self) -> Entity<SftpPanel> {
+        self.sftp_panel.clone()
+    }
+
+    /// 会话组共享 SFTP 抽屉切换可见性或切换焦点成员时，只驱动该成员的 `SftpPanel`
+    /// 懒加载目录/提权通道，不改独立标签页自己的 `sftp_open` 开关；`focus = false`
+    /// 时不会从终端窗格抢走键盘焦点。
+    pub(crate) fn sync_sftp_in_group(
+        &mut self,
+        visible: bool,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sftp_panel.update(cx, |panel, cx| {
+            panel.set_open_with_focus(visible, focus, window, cx)
+        });
+        if visible
+            && !self.sftp_opening
+            && !self.sftp_panel.read(cx).has_channel()
+            && let Some(session) = self.ssh.clone()
+        {
+            self.open_sftp(session.handle, window, cx);
+        }
+    }
+
+    /// 拆出成员还原为独立标签页前同步独立态的 `sftp_open`（让当前正展示在共享抽屉里的
+    /// 成员拆出后仍保持抽屉展开，其余成员回归各自安静收起态）。
+    pub(crate) fn set_standalone_sftp_open(&mut self, open: bool) {
+        self.sftp_open = open;
+    }
+
+    pub(crate) fn sync_sftp_metrics(
+        &mut self,
+        height: gpui_kit::Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cwd = self.directory(cx);
+        self.sftp_panel.update(cx, |panel, cx| {
+            panel.set_height(height);
+            panel.set_terminal_cwd(cwd.as_str(), window, cx);
+        });
+    }
+
+    pub(crate) fn reconnect_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reconnect(window, cx);
+    }
+
+    pub(crate) fn clear_active(&mut self, cx: &mut Context<Self>) {
+        self.clear(cx);
+    }
+
+    pub(crate) fn focus_primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_active(window, cx);
+    }
+
+    pub(crate) fn contains_focused(&self, window: &Window, cx: &App) -> bool {
+        self.panes
+            .iter()
+            .any(|pane| pane.read(cx).contains_focused(window, cx))
+    }
+
+    /// 接收来自所属会话组的命令广播输入重放。
+    pub(crate) fn apply_broadcast_input(&mut self, input: &PaneInput, cx: &mut Context<Self>) {
+        if let Some(pane) = self.active_pane().cloned() {
+            pane.update(cx, |pane, cx| pane.apply_broadcast_input(input, cx));
+        }
+    }
+
+    /// 为独立 SSH 标签构建「加入会话组」菜单项（信息栏与标签页 `⋯` 菜单共用）。
+    fn build_session_group_menu(
+        panel: Entity<Self>,
+        dock_area: WeakEntity<DockArea>,
+        mut menu: PopupMenu,
+        cx: &App,
+    ) -> PopupMenu {
+        let groups = dock_area
+            .upgrade()
+            .map(|area| SessionGroupPanel::all_in(&area, cx))
+            .unwrap_or_default();
+
+        if !groups.is_empty() {
+            for group in groups {
+                let name = group.read(cx).name().clone();
+                let count = group.read(cx).member_count();
+                let label: SharedString =
+                    t!("session_group.join_existing", name => name, count => count).into();
+                let dock_weak = dock_area.clone();
+                let session = panel.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(label)
+                        .icon(Icon::new(AppIcon::Layers).text_color(palette::teal()))
+                        .on_click(move |_, window, cx| {
+                            if let Some(area) = dock_weak.upgrade() {
+                                SessionGroupPanel::absorb_standalone(
+                                    &group,
+                                    session.clone(),
+                                    &area,
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }),
+                );
+            }
+            menu = menu.separator();
+        }
+
+        let current_id = panel.entity_id();
+        menu.item(
+            PopupMenuItem::new(t!("session_group.create_with_current"))
+                .icon(Icon::new(IconName::Plus).text_color(palette::sky()))
+                .on_click(move |_, window, cx| {
+                    Workspace::open_new_session_group_dialog(vec![current_id], window, cx);
+                }),
+        )
+    }
+
+    /// 挂载或撤销窗格级输入拦截器，并同步应用到所有已有窗格。
+    pub(crate) fn set_pane_input_guard(
+        &mut self,
+        guard: Option<InputInterceptor>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pane_input_guard = guard.clone();
+        for pane in &self.panes {
+            pane.update(cx, |pane, _| pane.set_input_guard(guard.clone()));
+        }
+    }
+
     // ─── 渲染 ───────────────────────────────────────────────────────────────
 
     /// 终端那一块：一个窗格，或者两条/三条拖得动的分隔条切出来的几格。
@@ -2137,6 +2462,7 @@ fn sync_row_sizes(
 
 impl EventEmitter<PanelEvent> for TerminalPanel {}
 impl EventEmitter<SessionEvent> for TerminalPanel {}
+impl EventEmitter<TerminalGroupEvent> for TerminalPanel {}
 
 impl Focusable for TerminalPanel {
     /// 交出去的是**活动窗格**的句柄，不是面板自己的。
@@ -2172,6 +2498,10 @@ impl BasePanel for TerminalPanel {
     /// 它的，此刻它还活着、窗格里的 shell 也还没退，谁也读不出"已经没了"这件
     /// 事。所以由它自己说一句，主机列表照这句把那条会话从名册上划掉。
     fn on_removed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        // 归入会话组时会先把原独立标签从 Dock 摘除；此时会话本体仍活着，不发 Ended。
+        if self.grouped {
+            return;
+        }
         self.alive = false;
         cx.emit(SessionEvent::Ended);
     }
@@ -2218,10 +2548,30 @@ impl Panel for TerminalPanel {
             )
     }
 
+    fn title_suffix(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        Some(SessionGroupPanel::tab_bar_create_button(cx.entity_id(), cx))
+    }
+
     /// 面板自己贴着 chrome 排（信息栏在最上、状态栏在最下），
     /// 所以不要 Dock 再给一层内边距。
     fn inner_padding(&self, _: &App) -> bool {
         false
+    }
+
+    fn dropdown_menu(
+        &mut self,
+        menu: PopupMenu,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PopupMenu {
+        if !self.source.over_ssh() || self.grouped {
+            return menu;
+        }
+        Self::build_session_group_menu(cx.entity(), self.dock_area.clone(), menu.separator(), cx)
     }
 }
 
@@ -2276,6 +2626,13 @@ impl Render for TerminalPanel {
                     self.directory(cx),
                 )
                 .connected(connected)
+                .when(over_ssh && !self.grouped, |bar| {
+                    let panel = cx.entity();
+                    let dock_area = self.dock_area.clone();
+                    bar.group_menu(move |menu, _, cx| {
+                        Self::build_session_group_menu(panel.clone(), dock_area.clone(), menu, cx)
+                    })
+                })
                 .split(split)
                 .on_split(cx.listener(move |this, layout: &SplitLayout, window, cx| {
                     this.set_split(*layout, window, cx);

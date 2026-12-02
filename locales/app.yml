@@ -7405,3 +7405,228 @@ update.manual.auth_cancelled:
 update.manual.not_signed:
   en: This release is not signed, so it cannot be installed automatically; download it from the release page.
   zh-CN: 这个版本没有发布签名，无法自动安装，请到发布页下载。
+
+
+# ── SSH 会话组与命令广播（见 src/ui/panels/session_group/ 与 src/ui/dialogs/session_group.rs）──
+session_group.default_name:
+  en: "%{host} (%{total} hosts)"
+  zh-CN: "%{host} 等 %{total} 台"
+session_group.default_name_single:
+  en: "Session Group · %{host}"
+  zh-CN: "会话组 · %{host}"
+session_group.untitled:
+  en: Session Group
+  zh-CN: SSH 会话组
+session_group.new:
+  en: New Session Group
+  zh-CN: 新建会话组
+session_group.new_tooltip:
+  en: Group multiple SSH sessions into a split-pane view with optional command broadcast
+  zh-CN: 把多个 SSH 会话归为一组分屏查看，并支持命令广播
+session_group.join_group:
+  en: Session Group
+  zh-CN: 会话组
+session_group.join_group_tooltip:
+  en: Add this session to an existing session group or create a new one
+  zh-CN: 将当前会话加入已有会话组，或以此新建会话组
+session_group.join_existing:
+  en: "Join \"%{name}\" (%{count})"
+  zh-CN: "加入「%{name}」(%{count})"
+session_group.create_with_current:
+  en: Create new session group…
+  zh-CN: 新建会话组…
+session_group.open_folder_as_group:
+  en: "Open %{count} SSH hosts as Session Group"
+  zh-CN: "以会话组打开全部 SSH (%{count})"
+session_group.open_folder_short:
+  en: Group
+  zh-CN: 整组打开
+session_group.online_count:
+  en: "%{online}/%{total} online"
+  zh-CN: "%{online}/%{total} 在线"
+session_group.focus_label:
+  en: Focus
+  zh-CN: 焦点
+session_group.broadcast:
+  en: Broadcast
+  zh-CN: 命令广播
+session_group.broadcast_active:
+  en: Broadcasting
+  zh-CN: 命令广播中
+session_group.broadcast_tooltip:
+  en: "When checked, input typed in any active pane is broadcast to all online unmuted panes (%{shortcut})"
+  zh-CN: "勾选后，在任意未静音窗格输入的命令将同步广播到组内所有在线主机（%{shortcut}）"
+session_group.broadcast_scope_tooltip:
+  en: Choose which panes in this group receive broadcast commands
+  zh-CN: 精细勾选组内参与命令广播的主机
+session_group.broadcast_scope_title:
+  en: Broadcast Targets
+  zh-CN: 广播目标主机
+session_group.broadcast_select_all:
+  en: All online
+  zh-CN: 全选在线
+session_group.broadcast_receiving:
+  en: Receiving
+  zh-CN: 接收中
+session_group.broadcast_chip_on:
+  en: Broadcast
+  zh-CN: 广播
+session_group.broadcast_chip_on_tooltip:
+  en: Receiving broadcast input. Click to mute only this pane
+  zh-CN: 正在接收命令广播，点击可单独静音此窗格
+session_group.broadcast_chip_muted:
+  en: Muted
+  zh-CN: 已静音
+session_group.broadcast_chip_muted_tooltip:
+  en: Excluded from broadcast input. Click to re-enable
+  zh-CN: 已排除在命令广播之外，点击可恢复接收
+session_group.broadcast_chip_offline:
+  en: Offline · Skipped
+  zh-CN: 已断开·跳过
+session_group.broadcast_status:
+  en: "Broadcast %{active}/%{total}"
+  zh-CN: "广播至 %{active}/%{total} 台"
+session_group.layout_auto:
+  en: Auto grid layout
+  zh-CN: 自动网格布局
+session_group.layout_columns:
+  en: Side-by-side columns
+  zh-CN: 左右并排
+session_group.layout_rows:
+  en: Stacked rows
+  zh-CN: 上下叠放
+session_group.add_session:
+  en: Add
+  zh-CN: 添加
+session_group.add_session_tooltip:
+  en: Add an open SSH tab or connect a saved host into this group
+  zh-CN: 吸纳已有独立 SSH 标签，或新连一台主机加入当前分组
+session_group.add_popover_title:
+  en: Add Sessions to Group
+  zh-CN: 添加会话到当前分组
+session_group.add_open_section:
+  en: Open standalone SSH tabs (keeps connection)
+  zh-CN: 已打开的独立 SSH 标签（吸纳不断线）
+session_group.add_saved_section:
+  en: Saved SSH hosts (connect and join)
+  zh-CN: 已保存的 SSH 主机（拨号并加入）
+session_group.add_absorb_badge:
+  en: Absorb
+  zh-CN: 吸纳进组
+session_group.add_connect_badge:
+  en: Connect
+  zh-CN: 连接加入
+session_group.add_empty:
+  en: No more SSH sessions or saved hosts available
+  zh-CN: 暂无更多可添加的 SSH 会话或已保存主机
+session_group.pane_zoom:
+  en: Maximize this pane
+  zh-CN: 临时最大化此窗格
+session_group.pane_unzoom:
+  en: Restore split grid
+  zh-CN: 还原分屏网格
+session_group.pane_detach:
+  en: Detach to standalone tab (keeps connection)
+  zh-CN: 拆出为独立标签页（不断开连接）
+session_group.pane_close:
+  en: Close and disconnect this session
+  zh-CN: 关闭并断开此会话
+session_group.pane_reconnect:
+  en: Reconnect this host
+  zh-CN: 重连此主机
+session_group.zoom_banner:
+  en: "Maximized: %{host}"
+  zh-CN: "当前最大化查看 %{host}"
+session_group.zoom_broadcast_warn:
+  en: "Command broadcast is still active (%{active}/%{total})"
+  zh-CN: "注意：命令广播仍开启中（%{active}/%{total} 台）"
+session_group.zoom_pause_broadcast:
+  en: Pause Broadcast
+  zh-CN: 暂停广播
+session_group.zoom_restore:
+  en: Restore Grid
+  zh-CN: 还原网格
+session_group.danger_title:
+  en: "High-risk broadcast command · will run on %{count} hosts"
+  zh-CN: "检测到高危广播指令 · 即将同步执行到 %{count} 台主机"
+session_group.danger_cancel:
+  en: Cancel
+  zh-CN: 取消发送
+session_group.danger_only_focused:
+  en: Run on Focused Only
+  zh-CN: 仅当前窗格执行
+session_group.danger_confirm_all:
+  en: Broadcast to All
+  zh-CN: 确认广播到全部
+session_group.menu_rename:
+  en: Rename session group…
+  zh-CN: 重命名会话组…
+session_group.menu_reconnect_offline:
+  en: Reconnect disconnected hosts
+  zh-CN: 重连组内断开主机
+session_group.menu_clear_all:
+  en: Clear all terminals in group
+  zh-CN: 清空组内全部终端屏幕
+session_group.menu_ungroup:
+  en: Ungroup all (restore standalone tabs)
+  zh-CN: 解散会话组（拆回独立标签）
+session_group.menu_close_group:
+  en: Close group and disconnect all
+  zh-CN: 关闭会话组并断开全部
+session_group.close_tab:
+  en: Close session group
+  zh-CN: 关闭会话组
+session_group.rename_title:
+  en: Rename Session Group
+  zh-CN: 重命名会话组
+session_group.rename_placeholder:
+  en: Enter a name for this session group
+  zh-CN: 输入新的会话组名称
+session_group.dialog_title:
+  en: New SSH Session Group
+  zh-CN: 新建 SSH 会话组
+session_group.dialog_name_label:
+  en: Group name (optional)
+  zh-CN: 分组名称（可选）
+session_group.dialog_name_placeholder:
+  en: Leave blank to name automatically, e.g. Prod Web Cluster
+  zh-CN: 留空将自动命名，例如：生产 Web 集群
+session_group.dialog_select_hint:
+  en: "Selected %{count}"
+  zh-CN: "已选 %{count} 台"
+session_group.dialog_broadcast_default:
+  en: Enable command broadcast immediately after creating
+  zh-CN: 创建后默认开启命令广播
+session_group.dialog_confirm:
+  en: "Create Group (%{count})"
+  zh-CN: "创建会话组 (%{count})"
+session_group.dialog_need_one:
+  en: Select at least one SSH session or host
+  zh-CN: 请至少选择一台 SSH 会话或主机
+session_group.dialog_already_in_group:
+  en: Open tab
+  zh-CN: 活跃标签
+session_group.dialog_saved_host:
+  en: Saved host
+  zh-CN: 新建连接
+session_group.toast_broadcast_on:
+  en: "Command broadcast enabled (%{active}/%{total})"
+  zh-CN: "已开启命令广播（%{active}/%{total} 台）"
+session_group.toast_broadcast_off:
+  en: Command broadcast paused
+  zh-CN: 已关闭命令广播
+session_group.toast_ungrouped:
+  en: "Restored %{count} sessions to standalone tabs"
+  zh-CN: "已将 %{count} 个会话拆回独立标签页"
+session_group.toast_joined:
+  en: "Added %{host} to \"%{group}\""
+  zh-CN: "已将 %{host} 加入会话组「%{group}」"
+session_group.cancel:
+  en: Cancel
+  zh-CN: 取消
+session_group.confirm:
+  en: Confirm
+  zh-CN: 确定
+command_palette.new_session_group:
+  en: New SSH Session Group
+  zh-CN: 新建 SSH 会话组

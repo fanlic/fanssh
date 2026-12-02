@@ -249,6 +249,11 @@ impl SnippetVaultView {
         let Some(dock_area) = self.dock_area.upgrade() else {
             return;
         };
+        if let Some(group) = crate::ui::panels::SessionGroupPanel::active_in(&dock_area, window, cx)
+        {
+            group.update(cx, |group, cx| group.run_line(&command, window, cx));
+            return;
+        }
         let Some(session) = TerminalPanel::active_in(&dock_area, window, cx) else {
             window.push_notification(t!("snippet_vault.no_session"), cx);
             return;

@@ -37,10 +37,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, AppContext as _, Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollDelta,
-    ScrollEvent, SharedString, Styled as _, Subscription, Window, actions, canvas, div,
-    prelude::FluentBuilder as _, px,
+    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
+    ScrollDelta, ScrollEvent, SharedString, Styled as _, Subscription, Window, actions, canvas,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -179,6 +179,29 @@ pub enum PaneOrigin {
     Detached,
 }
 
+/// 窗格收到的用户原始输入，用于会话组命令广播时同步重放到组内其它窗格。
+///
+/// 区分按键、裸字节、粘贴与整行命令，让接收方按**各自的终端模式**编码
+/// （例如各自当前的 `BRACKETED_PASTE` / `APP_CURSOR` 状态），而不是拿发起方
+/// 的字节流硬灌给模式不同的对端。
+#[derive(Clone, Debug)]
+pub enum PaneInput {
+    /// 普通键盘按键（由各窗格的 `Emulator::key_down` 各自转码）。
+    KeyDown(Keystroke),
+    /// 已编码好的原始字节（Tab / Shift-Tab / 输入法上屏 UTF-8）。
+    Bytes(Arc<[u8]>),
+    /// 粘贴文本或拖入的远端路径（尊重各窗格自己的 bracketed paste 模式）。
+    Paste(SharedString),
+    /// 命令片段或历史里发送的整行命令（发送时追加 `\n`）。
+    Line(SharedString),
+}
+
+/// 窗格输入发送前的可选拦截器（会话组用于在高危命令回车前拦住执行）。
+///
+/// 返回 `true` 表示本次输入已被宿主暂扣（等待二次确认），窗格不写进自己的终端；
+/// 返回 `false` 表示放行。
+pub type InputInterceptor = Rc<dyn Fn(&PaneInput, &mut App) -> bool>;
+
 /// 窗格对标签页说的话。
 pub enum TerminalPaneEvent {
     /// SSH 通了，把这条连接交出去 —— SFTP、监控与端口转发都要在它上面
@@ -191,6 +214,10 @@ pub enum TerminalPaneEvent {
     DialFinished,
     /// 有东西变了（标题、目录、退出状态、焦点），上下两条 chrome 要重画。
     Changed,
+    /// 用户向这个窗格输入了内容（键盘、输入法、粘贴、Tab）。会话组在开启
+    /// 命令广播时靠它把输入镜像给组内其它窗格；广播重放本身走
+    /// [`TerminalPane::apply_broadcast_input`]，不触发此事件，绝不循环。
+    Input(PaneInput),
     /// 用户点了右键菜单里的"关闭"。关掉的是标签页还是这半边，窗格不管。
     CloseRequested,
     /// 有话要跟用户说，但只有面板那层拿得到弹通知的上下文。
@@ -259,6 +286,10 @@ pub struct TerminalPane {
     hover_link: Option<UrlMatch>,
     /// 上一次悬停的格子（缓冲坐标）。鼠标在同一个格子上不动时不重新解析。
     last_hover_cell: Option<GridPoint>,
+    /// 会话组挂载的输入拦截器（仅在加入会话组且需要防误触拦截时有值）。
+    input_guard: Option<InputInterceptor>,
+    /// 嵌入会话组圆角卡片时用于对齐卡片内底圆角（GPUI `overflow_hidden` 仅做矩形裁剪）。
+    rounded_bottom: Option<Pixels>,
     focus_handle: FocusHandle,
 }
 
@@ -288,6 +319,8 @@ impl TerminalPane {
                 scroll_handle: TerminalScrollHandle::default(),
                 hover_link: None,
                 last_hover_cell: None,
+                input_guard: None,
+                rounded_bottom: None,
                 focus_handle,
             };
             match origin {
@@ -1139,6 +1172,55 @@ impl TerminalPane {
         }
     }
 
+    /// 挂载或清除输入拦截器（会话组用于高危命令回车前确认）。
+    pub fn set_input_guard(&mut self, guard: Option<InputInterceptor>) {
+        self.input_guard = guard;
+    }
+
+    /// 设置底部内圆角（在会话组卡片内显示时贴合卡片外框圆角，避免底色直角渗出）。
+    pub fn set_rounded_bottom(&mut self, radius: Option<Pixels>, cx: &mut Context<Self>) {
+        if self.rounded_bottom != radius {
+            self.rounded_bottom = radius;
+            cx.notify();
+        }
+    }
+
+    /// 接收来自会话组广播的输入重放：直接写入底层终端，不触发
+    /// [`TerminalPaneEvent::Input`] 也不走 `input_guard`，避免广播回环。
+    pub fn apply_broadcast_input(&mut self, input: &PaneInput, cx: &mut Context<Self>) {
+        let Some(emulator) = self.emulator.clone() else {
+            return;
+        };
+        match input {
+            PaneInput::KeyDown(keystroke) => {
+                emulator.update(cx, |emulator, cx| {
+                    let _ = emulator.key_down(keystroke, cx);
+                });
+            }
+            PaneInput::Bytes(bytes) => {
+                let bytes = bytes.to_vec();
+                emulator.update(cx, |emulator, cx| emulator.input(bytes, cx));
+            }
+            PaneInput::Paste(text) => {
+                let text = text.clone();
+                emulator.update(cx, |emulator, cx| emulator.paste(&text, cx));
+            }
+            PaneInput::Line(cmd) => {
+                let bytes = format!("{cmd}\n").into_bytes();
+                emulator.update(cx, |emulator, cx| emulator.input(bytes, cx));
+            }
+        }
+        self.cursor_visible = true;
+        cx.notify();
+    }
+
+    fn intercepted(&self, input: &PaneInput, cx: &mut App) -> bool {
+        let Some(guard) = self.input_guard.clone() else {
+            return false;
+        };
+        guard(input, cx)
+    }
+
     /// 往这个窗格里打一行命令并回车。监控面板和 SFTP 栏都这么送命令。
     pub fn send_line(&mut self, cmd: &str, cx: &mut Context<Self>) {
         let Some(emulator) = self.emulator.clone() else {
@@ -1181,6 +1263,17 @@ impl TerminalPane {
             return;
         };
 
+        let input = PaneInput::KeyDown(event.keystroke.clone());
+        let is_enter = event.keystroke.key == "enter"
+            && !event.keystroke.modifiers.control
+            && !event.keystroke.modifiers.alt
+            && !event.keystroke.modifiers.platform;
+        if is_enter && self.intercepted(&input, cx) {
+            self.cursor_visible = true;
+            cx.stop_propagation();
+            return;
+        }
+
         let handled = emulator.update(cx, |emulator, cx| emulator.key_down(&event.keystroke, cx));
         // 终端吃掉的按键不能再往上冒：不然 `ctrl-b` 之类的既进了终端，
         // 又触发了窗口的快捷键。Tab / Shift-Tab 尤其需要拦住，否则会被 `Root` 的
@@ -1189,6 +1282,7 @@ impl TerminalPane {
             // 按键时光标立刻亮起来，重置闪烁周期 —— 用户看到的行为是
             // "打字时光标常亮，停下来之后才开始闪"。
             self.cursor_visible = true;
+            cx.emit(TerminalPaneEvent::Input(input));
             cx.stop_propagation();
         }
     }
@@ -1221,8 +1315,10 @@ impl TerminalPane {
             return;
         };
         let bytes = text.as_bytes().to_vec();
+        let broadcast = PaneInput::Bytes(Arc::from(bytes.as_slice()));
         emulator.update(cx, |emulator, cx| emulator.input(bytes, cx));
         self.cursor_visible = true;
+        cx.emit(TerminalPaneEvent::Input(broadcast));
         cx.notify();
     }
 
@@ -1353,6 +1449,7 @@ impl TerminalPane {
             return;
         };
         emulator.update(cx, |emulator, cx| emulator.input(bytes, cx));
+        cx.emit(TerminalPaneEvent::Input(PaneInput::Bytes(Arc::from(bytes))));
         cx.stop_propagation();
     }
 
@@ -1693,7 +1790,12 @@ impl TerminalPane {
         let Some(emulator) = self.emulator.clone() else {
             return;
         };
+        let input = PaneInput::Paste(SharedString::from(text.clone()));
+        if (text.contains('\n') || text.contains('\r')) && self.intercepted(&input, cx) {
+            return;
+        }
         emulator.update(cx, |emulator, cx| emulator.paste(&text, cx));
+        cx.emit(TerminalPaneEvent::Input(input));
     }
 
     fn on_paste_clipboard(
@@ -1725,10 +1827,12 @@ impl TerminalPane {
         let Some(emulator) = self.emulator.clone() else {
             return;
         };
+        let input = PaneInput::Paste(SharedString::from(text.clone()));
         cx.focus_self(window);
         self.cursor_visible = true;
         cx.emit(TerminalPaneEvent::Changed);
         emulator.update(cx, |emulator, cx| emulator.paste(&text, cx));
+        cx.emit(TerminalPaneEvent::Input(input));
     }
 
     // ─── 终端内搜索 ─────────────────────────────────────────────────────────
@@ -2255,6 +2359,7 @@ impl Render for TerminalPane {
             .relative()
             .size_full()
             .overflow_hidden()
+            .when_some(self.rounded_bottom, |this, radius| this.rounded_b(radius))
             // 铺的是配色方案的底色，不是主题底色 —— 网格只画程序自己设了
             // 底色的那些格子，剩下满屏的空白都是这一层透出来的。跟着
             // `terminal_scheme` 走（主机那份优先），取色必须和网格元素同一个

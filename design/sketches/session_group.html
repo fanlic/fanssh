@@ -1,0 +1,2936 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WinSSH Pro · SSH 会话组与命令广播 视觉设计稿</title>
+<style>
+  :root {
+    /* 严格对齐 gpui-kit shadcn neutral dark + src/ui/theme/palette.rs */
+    --page-bg: #080809;
+    --page-card: #111113;
+    --win-bg: #0e0e10;
+    --sidebar: #0e0e10;
+    --chrome: #0a0a0c;
+    --recessed: #0a0a0c;
+    --term-bg: #0b0b0d;
+    --surface: #151518;
+    --surface-hover: #1a1a1f;
+    --surface-selected: #1e2028;
+    --surface-elevated: #141418;
+    --tile-bg: rgba(255, 255, 255, 0.055);
+    --tile-live-bg: rgba(228, 43, 135, 0.12);
+    --border: #232328;
+    --border-strong: #31313a;
+    --border-subtle: #1b1b20;
+    --hairline: rgba(255, 255, 255, 0.065);
+    --fg: #f4f4f5;
+    --soft: #d4d4d8;
+    --idle: #8e8e96;
+    --faint: #62626b;
+
+    /* src/ui/theme/palette.rs 固定语义色 */
+    --blue: #0c64c0;
+    --blue-bright: #1a73e8;
+    --teal: #43c1a0;
+    --coral: #c27e65;
+    --sky: #4c8dc0;
+    --magenta: #e42b87;
+    --green: #29c231;
+    --amber: #d9a03c;
+    --red: #e05a5a;
+
+    --radius: 6px;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  body.light {
+    --page-bg: #eceef2;
+    --page-card: #ffffff;
+    --win-bg: #ffffff;
+    --sidebar: #f6f7f9;
+    --chrome: #f1f2f5;
+    --recessed: #f4f5f7;
+    --term-bg: #fcfcfd;
+    --surface: #f1f2f5;
+    --surface-hover: #e7e9ee;
+    --surface-selected: #e3e9f4;
+    --surface-elevated: #ffffff;
+    --tile-bg: rgba(0, 0, 0, 0.05);
+    --tile-live-bg: rgba(228, 43, 135, 0.09);
+    --border: #dfe2e8;
+    --border-strong: #c8cdd8;
+    --border-subtle: #eaedf2;
+    --hairline: rgba(0, 0, 0, 0.07);
+    --fg: #18181b;
+    --soft: #3f3f46;
+    --idle: #71717a;
+    --faint: #9ca3af;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--page-bg);
+    color: var(--soft);
+    font-family: var(--sans);
+    padding: 30px 26px 84px;
+    -webkit-font-smoothing: antialiased;
+    transition: background .16s ease, color .16s ease;
+  }
+  .page { max-width: 1480px; margin: 0 auto; }
+
+  .ic { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+  .ic-fill { fill: currentColor; stroke: none; flex: none; display: block; }
+
+  /* ── 页头与全局控制条 ── */
+  .top-row {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 20px; flex-wrap: wrap;
+  }
+  h1 {
+    font-size: 20px; font-weight: 600; color: var(--fg); letter-spacing: -.015em;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .ver-badge {
+    font-size: 11px; font-weight: 600; font-family: var(--mono);
+    padding: 2px 8px; border-radius: 99px;
+    color: var(--teal); background: rgba(67, 193, 160, 0.12); border: 1px solid rgba(67, 193, 160, 0.35);
+  }
+  .sub {
+    font-size: 13px; color: var(--idle); margin-top: 7px; line-height: 1.7; max-width: 820px;
+  }
+  .sub b { color: var(--soft); font-weight: 500; }
+  .sub code {
+    font-family: var(--mono); font-size: 11px; color: var(--sky);
+    background: var(--surface); border-radius: 4px; padding: 1px 5px;
+  }
+
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    background: var(--page-card); border: 1px solid var(--border);
+    border-radius: 9px; padding: 6px 10px; font-size: 12px;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 3px; }
+  .ctrl-label { color: var(--faint); font-size: 11px; margin-right: 4px; }
+  .ctrl-sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+  .cbtn {
+    height: 25px; padding: 0 9px; border-radius: 5px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--idle); font-size: 11.5px; font-family: var(--sans);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: all .1s ease; white-space: nowrap;
+  }
+  .cbtn:hover { background: var(--surface-hover); color: var(--fg); }
+  .cbtn.on { background: var(--surface-selected); border-color: var(--blue); color: var(--fg); }
+  .cbtn.amber.on {
+    border-color: rgba(217, 160, 60, 0.65); color: var(--amber);
+    background: rgba(217, 160, 60, 0.13); font-weight: 500;
+  }
+
+  /* ── 核心理念速览卡片 ── */
+  .summary-card {
+    margin: 18px 0 26px; padding: 13px 15px;
+    background: var(--page-card); border: 1px solid var(--border); border-radius: 10px;
+  }
+  .summary-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+  }
+  .diff-box {
+    background: var(--surface); border: 1px solid var(--border-subtle);
+    border-radius: 7px; padding: 9px 11px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .diff-box .k { font-size: 11px; color: var(--idle); display: flex; align-items: center; gap: 5px; font-weight: 500; }
+  .diff-box .v { font-size: 12px; color: var(--fg); line-height: 1.5; }
+  .diff-box .v em { font-style: normal; color: var(--teal); font-weight: 600; }
+  .diff-box .v em.amb { color: var(--amber); }
+
+  /* ── 分节标题 ── */
+  .section-head {
+    margin: 34px 0 14px; display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 9px;
+  }
+  .section-head h2 {
+    font-size: 15.5px; font-weight: 600; color: var(--fg);
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .section-head .hint { font-size: 12px; color: var(--idle); }
+
+  .pill-tag {
+    font-size: 10.5px; font-weight: 500; border-radius: 4px; padding: 1px 6px;
+    border: 1px solid; display: inline-flex; align-items: center; gap: 3px;
+  }
+  .pill-tag.rec { color: var(--teal); border-color: rgba(67,193,160,.4); background: rgba(67,193,160,.1); }
+  .pill-tag.alt { color: var(--sky); border-color: rgba(76,141,192,.4); background: rgba(76,141,192,.1); }
+  .pill-tag.warn { color: var(--amber); border-color: rgba(217,160,60,.45); background: rgba(217,160,60,.11); }
+  .pill-tag.muted { color: var(--idle); border-color: var(--border); background: var(--surface); }
+
+  /* ── 交互试验提示条 ── */
+  .sandbox-strip {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    margin-bottom: 12px; padding: 8px 12px;
+    background: var(--page-card); border: 1px solid var(--border); border-radius: 8px;
+    font-size: 12px;
+  }
+  .sandbox-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--idle); }
+  .sandbox-left b { color: var(--fg); font-weight: 500; }
+  .quick-cmds { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .qcmd {
+    height: 24px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--soft); font-family: var(--mono); font-size: 11px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    transition: all .1s ease;
+  }
+  .qcmd:hover { border-color: var(--sky); color: var(--fg); background: var(--surface-hover); }
+  .qcmd.danger { border-color: rgba(224,90,90,.35); color: var(--coral); }
+  .qcmd.danger:hover { border-color: var(--red); background: rgba(224,90,90,.1); }
+
+  /* ════════════════════════════════════════════════════════════════════
+     一、全景交互原型（1:1 复刻 WinSSH Pro 窗口壳）
+     ════════════════════════════════════════════════════════════════════ */
+  .app-window {
+    display: flex; flex-direction: column;
+    height: 760px;
+    background: var(--win-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+    position: relative;
+  }
+  body.light .app-window { box-shadow: 0 18px 46px rgba(0, 0, 0, 0.09); }
+
+  /* 1. 标题栏 (34px) */
+  .titlebar {
+    height: 34px; flex: none;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; user-select: none;
+  }
+  .traffic { display: flex; align-items: center; gap: 7px; width: 120px; }
+  .traffic span { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .traffic .r { background: #ff5f57; }
+  .traffic .y { background: #febc2e; }
+  .traffic .g { background: #28c840; }
+
+  .cmd-center {
+    width: 260px; height: 24px; border-radius: 6px;
+    background: var(--term-bg); border: 1px solid var(--border);
+    padding: 0 8px; display: flex; align-items: center; justify-content: space-between;
+    color: var(--idle); font-size: 11.5px; cursor: default;
+  }
+  .cmd-center .l { display: flex; align-items: center; gap: 6px; }
+  .kbd {
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+    border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; line-height: 15px;
+    background: var(--surface);
+  }
+
+  .title-right {
+    display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 120px;
+  }
+  .shell-btn {
+    height: 23px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--soft); font-size: 11px; display: inline-flex; align-items: center; gap: 5px;
+    cursor: pointer;
+  }
+  .shell-btn:hover { background: var(--surface-hover); color: var(--fg); }
+
+  /* 2. 主体行：左活动栏 + 左侧边栏 + 中心 Dock + 右活动栏 */
+  .app-body {
+    flex: 1; min-height: 0; display: flex; align-items: stretch;
+  }
+
+  /* 活动栏 (48px, 左右对称) */
+  .abar {
+    width: 48px; flex: none;
+    background: var(--sidebar);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 8px 0; gap: 6px; position: relative;
+  }
+  .abar.left { border-right: 1px solid var(--border); }
+  .abar.right { border-left: 1px solid var(--border); }
+  .abar .spacer { flex: 1; }
+  .abar-sep { width: 26px; height: 1px; background: var(--border); margin: 2px 0; }
+
+  .rail-slot {
+    width: 100%; display: flex; align-items: center; justify-content: center; position: relative;
+  }
+  .rail-slot .ind {
+    position: absolute; width: 3px; height: 22px; background: var(--blue); display: none;
+  }
+  .abar.left .rail-slot .ind { left: 0; border-radius: 0 2px 2px 0; }
+  .abar.right .rail-slot .ind { right: 0; border-radius: 2px 0 0 2px; }
+  .rail-slot.on .ind { display: block; }
+
+  .apill {
+    width: 34px; height: 34px; border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--idle); cursor: pointer; transition: all .1s ease;
+  }
+  .apill:hover { background: var(--surface-hover); color: var(--fg); }
+  .rail-slot.on .apill { background: var(--surface-selected); color: var(--teal); }
+
+  /* 左侧边栏：HostExplorerView (260px) */
+  .host-sidebar {
+    width: 260px; flex: none;
+    background: var(--sidebar); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0;
+    transition: width .16s ease;
+  }
+  .host-sidebar.collapsed { width: 0; border-right: none; overflow: hidden; }
+
+  .hs-head {
+    height: 36px; flex: none; padding: 0 8px 0 10px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .hs-title { font-size: 13px; font-weight: 600; color: var(--fg); display: flex; align-items: center; gap: 7px; }
+  .hs-actions { display: flex; align-items: center; gap: 2px; }
+  .icon-btn {
+    width: 24px; height: 24px; border-radius: 5px; border: 1px solid transparent;
+    background: transparent; color: var(--idle);
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: all .1s ease;
+  }
+  .icon-btn:hover { background: var(--surface-hover); color: var(--fg); }
+  .icon-btn.active {
+    background: rgba(76, 141, 192, 0.16); color: var(--sky);
+    border-color: rgba(76, 141, 192, 0.42);
+  }
+
+  .hs-search-wrap {
+    padding: 0 8px 8px; border-bottom: 1px solid var(--border);
+  }
+  .hs-search {
+    height: 27px; border-radius: 6px; padding: 0 8px;
+    background: var(--surface); border: 1px solid var(--border-subtle);
+    display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 11.5px;
+  }
+
+  .hs-list {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 6px 6px 10px;
+  }
+  .hs-group {
+    height: 28px; padding: 0 6px; border-radius: 5px;
+    display: flex; align-items: center; gap: 5px;
+    font-size: 11.5px; font-weight: 500; color: var(--soft);
+    cursor: pointer; margin-top: 4px; position: relative;
+  }
+  .hs-group:first-child { margin-top: 0; }
+  .hs-group:hover { background: var(--surface-hover); color: var(--fg); }
+  .hs-group .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hs-group .gdot { width: 5px; height: 5px; border-radius: 50%; background: var(--magenta); }
+  .hs-group .gcnt { font-family: var(--mono); font-size: 10.5px; color: var(--idle); }
+  .hs-group .gopen {
+    display: none; height: 20px; padding: 0 6px; border-radius: 4px;
+    border: 1px solid rgba(67,193,160,.4); background: rgba(67,193,160,.12);
+    color: var(--teal); font-size: 10px; font-weight: 500; align-items: center; gap: 3px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .hs-group:hover .gcnt { display: none; }
+  .hs-group:hover .gopen { display: inline-flex; }
+  .hs-group .gopen:hover { background: rgba(67,193,160,.22); }
+
+  /* HostCard v2 精确还原 (46px) */
+  .hcard {
+    height: 46px; padding: 0 8px 0 10px; border-radius: 6px;
+    display: flex; align-items: center; gap: 10px;
+    cursor: pointer; position: relative; margin-bottom: 1px;
+    transition: background .08s ease;
+  }
+  .hcard:hover { background: var(--surface-hover); }
+  .hcard.sel { background: var(--surface-selected); }
+  .hcard.sel::before {
+    content: ""; position: absolute; left: 0; top: 10px; bottom: 10px;
+    width: 2px; border-radius: 2px; background: var(--blue);
+  }
+  .htile {
+    width: 26px; height: 26px; border-radius: 6px; flex: none;
+    background: var(--tile-bg); color: var(--idle);
+    display: flex; align-items: center; justify-content: center; position: relative;
+  }
+  .hcard.live .htile { background: var(--tile-live-bg); color: var(--fg); }
+  .hcard.live .htile::after {
+    content: ""; position: absolute; right: -2px; bottom: -2px;
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--magenta); border: 1.5px solid var(--sidebar);
+  }
+  .hcard.live:hover .htile::after { border-color: var(--surface-hover); }
+  .hcard.live.sel .htile::after { border-color: var(--surface-selected); }
+
+  .hmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .hrow1 { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .hname { font-size: 12.5px; font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hplat { font-size: 10px; color: var(--faint); flex: none; }
+  .hgrp-tag {
+    font-size: 9.5px; color: var(--teal); background: rgba(67,193,160,.11);
+    border: 1px solid rgba(67,193,160,.3); border-radius: 4px; padding: 0 4px; line-height: 15px;
+    flex: none;
+  }
+  .haddr { font-family: var(--mono); font-size: 10.5px; color: var(--idle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .hs-foot {
+    height: 30px; flex: none; padding: 0 10px;
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--idle);
+  }
+  .hs-foot .live-cnt { display: inline-flex; align-items: center; gap: 5px; color: var(--soft); }
+  .hs-foot .live-cnt .d { width: 6px; height: 6px; border-radius: 50%; background: var(--magenta); }
+
+  /* 3. 中心 Dock 工作区 */
+  .dock-center {
+    flex: 1; min-width: 0; display: flex; flex-direction: column;
+    background: var(--term-bg); position: relative;
+  }
+
+  /* Dock TabBar (36px) */
+  .tabbar {
+    height: 36px; flex: none;
+    background: var(--chrome); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 6px; gap: 6px;
+  }
+  .tab-strip {
+    display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0;
+  }
+  .tab-strip::-webkit-scrollbar { display: none; }
+
+  .dtab {
+    height: 27px; padding: 0 8px 0 9px; border-radius: 6px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--idle); font-size: 12px; font-family: var(--sans);
+    display: inline-flex; align-items: center; gap: 6px;
+    cursor: pointer; white-space: nowrap; flex: none; transition: all .1s ease;
+    position: relative;
+  }
+  .dtab:hover { background: var(--surface-hover); color: var(--fg); }
+  .dtab.active {
+    background: var(--surface-selected); border-color: var(--border-strong);
+    color: var(--fg); font-weight: 500;
+  }
+  .dtab.is-group .g-ico { color: var(--teal); }
+  .dtab.is-group.broadcasting {
+    border-color: rgba(217, 160, 60, 0.45);
+  }
+  .dtab.is-group.active.broadcasting {
+    background: linear-gradient(180deg, rgba(217, 160, 60, 0.13), var(--surface-selected));
+    border-color: rgba(217, 160, 60, 0.55);
+  }
+  .dtab .tdot { width: 6px; height: 6px; border-radius: 50%; background: var(--magenta); flex: none; }
+  .dtab .tcnt {
+    font-family: var(--mono); font-size: 10px; color: var(--idle);
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 4px; padding: 0 4px; line-height: 15px;
+  }
+  .dtab.active .tcnt { color: var(--soft); border-color: var(--border-strong); }
+  .dtab .tbcast {
+    display: inline-flex; align-items: center; gap: 2px;
+    font-size: 9.5px; font-weight: 600; color: var(--amber);
+    background: rgba(217, 160, 60, 0.16); border-radius: 4px; padding: 0 4px; line-height: 15px;
+  }
+  .dtab .tclose {
+    width: 16px; height: 16px; border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--faint); margin-left: 1px;
+  }
+  .dtab .tclose:hover { background: var(--surface-hover); color: var(--fg); }
+
+  .tabbar-right { display: flex; align-items: center; gap: 4px; flex: none; padding-left: 6px; border-left: 1px solid var(--border); }
+  .new-grp-btn {
+    height: 24px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--soft); font-size: 11px; font-weight: 500; font-family: var(--sans);
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+    transition: all .1s ease; white-space: nowrap;
+  }
+  .new-grp-btn:hover { border-color: var(--teal); color: var(--teal); background: rgba(67,193,160,.08); }
+
+  /* ── 会话组顶栏（SessionGroupBar, 30px，与 SessionInfoBar 26px 同源风格）── */
+  .group-bar {
+    height: 32px; flex: none; padding: 0 8px 0 10px;
+    background: var(--recessed); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11.5px; position: relative;
+    transition: background .14s ease, border-color .14s ease;
+  }
+  .group-bar.broadcasting {
+    background: linear-gradient(90deg, rgba(217, 160, 60, 0.08), var(--recessed) 48%, rgba(217, 160, 60, 0.06));
+    border-bottom-color: rgba(217, 160, 60, 0.42);
+  }
+  .gb-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+  .gb-name-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--fg); font-weight: 600; font-size: 12px; white-space: nowrap;
+  }
+  .gb-name-pill .g-ico { color: var(--teal); }
+  .gb-online {
+    font-family: var(--mono); font-size: 10.5px; color: var(--green);
+    background: rgba(41, 194, 49, 0.1); border: 1px solid rgba(41, 194, 49, 0.28);
+    padding: 0 6px; border-radius: 99px; line-height: 17px; white-space: nowrap;
+  }
+  .gb-online.partial {
+    color: var(--amber); background: rgba(217, 160, 60, 0.1); border-color: rgba(217, 160, 60, 0.34);
+  }
+  .gb-sep { color: var(--border-strong); user-select: none; }
+  .gb-focus {
+    display: flex; align-items: center; gap: 5px; min-width: 0;
+    font-family: var(--mono); font-size: 11px; color: var(--idle);
+  }
+  .gb-focus .fn { color: var(--soft); font-weight: 500; white-space: nowrap; }
+  .gb-focus .fcwd { color: var(--sky); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 命令广播核心控件（Checkbox + 状态胶囊 + 目标下拉） */
+  .gb-right { display: flex; align-items: center; gap: 5px; flex: none; }
+
+  .bcast-control {
+    display: inline-flex; align-items: stretch; height: 23px; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--surface);
+    overflow: hidden; transition: all .12s ease;
+  }
+  .bcast-control:hover { border-color: var(--idle); }
+  .bcast-control.on {
+    border-color: rgba(217, 160, 60, 0.72);
+    background: rgba(217, 160, 60, 0.14);
+    box-shadow: 0 0 0 1px rgba(217, 160, 60, 0.12);
+  }
+  .bcast-main {
+    border: none; background: transparent; padding: 0 8px;
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--soft); font-size: 11.5px; font-weight: 500; font-family: var(--sans);
+    cursor: pointer; white-space: nowrap;
+  }
+  .bcast-control.on .bcast-main { color: var(--amber); }
+
+  .chk-box {
+    width: 13px; height: 13px; border-radius: 3.5px;
+    border: 1.4px solid var(--idle); background: transparent;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: all .1s ease; flex: none;
+  }
+  .bcast-control.on .chk-box {
+    border-color: var(--amber); background: var(--amber); color: #12100b;
+  }
+  .bcast-pulse {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--amber);
+    display: none; animation: bcast-ping 1.6s ease-in-out infinite;
+  }
+  .bcast-control.on .bcast-pulse { display: inline-block; }
+  @keyframes bcast-ping {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(217, 160, 60, 0.55); }
+    50% { opacity: .75; box-shadow: 0 0 0 4px rgba(217, 160, 60, 0); }
+  }
+
+  .bcast-scope-btn {
+    border: none; border-left: 1px solid var(--border); background: transparent;
+    padding: 0 6px; color: var(--idle); font-family: var(--mono); font-size: 10.5px;
+    display: inline-flex; align-items: center; gap: 3px; cursor: pointer;
+  }
+  .bcast-control.on .bcast-scope-btn {
+    border-left-color: rgba(217, 160, 60, 0.32); color: var(--amber);
+  }
+  .bcast-scope-btn:hover { background: rgba(255, 255, 255, 0.06); }
+
+  /* 分屏布局按钮组（沿用 SessionInfoBar render_split_group） */
+  .split-group { display: inline-flex; align-items: center; gap: 1px; }
+  .bar-btn {
+    height: 22px; padding: 0 7px; border-radius: 5px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--idle); font-size: 11px; font-family: var(--sans);
+    display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+    transition: all .1s ease; white-space: nowrap;
+  }
+  .bar-btn:hover { background: var(--surface-hover); color: var(--fg); }
+  .bar-btn.sftp-on {
+    background: rgba(67, 193, 160, 0.15); color: var(--teal);
+    border-color: rgba(67, 193, 160, 0.42);
+  }
+  .bar-btn.add-btn {
+    border-color: var(--border); background: var(--surface); color: var(--soft);
+  }
+  .bar-btn.add-btn:hover { border-color: var(--teal); color: var(--teal); }
+  .bar-div { width: 1px; height: 14px; background: var(--border); margin: 0 2px; }
+
+  /* ── 独立单会话的 SessionInfoBar (26px，对照切换单标签时还原真实体验) ── */
+  .single-info-bar {
+    height: 26px; flex: none; padding: 0 8px;
+    background: var(--recessed); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11px;
+  }
+
+  /* ── 单窗格最大化提示横幅 ── */
+  .zoom-banner {
+    flex: none; padding: 5px 10px;
+    background: rgba(76, 141, 192, 0.1); border-bottom: 1px solid rgba(76, 141, 192, 0.3);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11.5px; color: var(--soft);
+  }
+  .zoom-banner.warn {
+    background: rgba(217, 160, 60, 0.11); border-bottom-color: rgba(217, 160, 60, 0.38);
+  }
+  .zoom-banner .zl { display: flex; align-items: center; gap: 7px; }
+  .zoom-banner .zr { display: flex; align-items: center; gap: 6px; }
+  .mini-btn {
+    height: 21px; padding: 0 8px; border-radius: 4px;
+    border: 1px solid var(--border-strong); background: var(--surface);
+    color: var(--fg); font-size: 11px; font-family: var(--sans);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .mini-btn:hover { background: var(--surface-hover); }
+  .mini-btn.amb {
+    border-color: rgba(217, 160, 60, 0.55); background: rgba(217, 160, 60, 0.14); color: var(--amber);
+  }
+
+  /* ── 终端多窗格网格区 ── */
+  .pane-stage {
+    flex: 1; min-height: 0; position: relative;
+    display: grid; gap: 3px; padding: 3px;
+    background: var(--chrome);
+  }
+  .pane-stage.layout-single { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+  .pane-stage.layout-cols { grid-template-columns: repeat(var(--pane-cols, 2), minmax(0, 1fr)); grid-template-rows: 1fr; }
+  .pane-stage.layout-rows { grid-template-columns: 1fr; grid-template-rows: repeat(var(--pane-rows, 2), minmax(0, 1fr)); }
+  .pane-stage.layout-three {
+    grid-template-columns: 1.05fr 1fr;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .pane-stage.layout-three .pane-cell:first-child { grid-row: 1 / 3; }
+  .pane-stage.layout-quad {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .pane-stage.layout-six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 单个终端窗格 (严格 1px 边框，聚焦/广播态不动字号不跳行) */
+  .pane-cell {
+    min-width: 0; min-height: 0;
+    background: var(--term-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    display: flex; flex-direction: column; overflow: hidden;
+    position: relative;
+    transition: border-color .12s ease, box-shadow .12s ease;
+  }
+  /* 非广播：仅当前聚焦窗格亮描边（复刻 terminal/mod.rs:2052） */
+  .pane-cell.focused {
+    border-color: rgba(244, 244, 245, 0.42);
+  }
+  body.light .pane-cell.focused {
+    border-color: rgba(12, 100, 192, 0.55);
+  }
+
+  /* 广播开启：参与广播的窗格全部亮琥珀边，当前敲击窗格最亮 */
+  .pane-cell.bcast-target {
+    border-color: rgba(217, 160, 60, 0.46);
+  }
+  .pane-cell.bcast-target.focused {
+    border-color: var(--amber);
+    box-shadow: inset 0 1px 0 0 rgba(217, 160, 60, 0.65);
+  }
+  .pane-cell.bcast-muted {
+    border-color: var(--border);
+  }
+  .pane-cell.offline {
+    border-color: rgba(194, 126, 101, 0.35);
+  }
+
+  /* 窗格 24px 紧凑身份顶条 */
+  .pane-head {
+    height: 24px; flex: none; padding: 0 5px 0 8px;
+    background: var(--recessed); border-bottom: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    user-select: none; cursor: pointer;
+    transition: background .1s ease;
+  }
+  .pane-cell.focused .pane-head {
+    background: rgba(255, 255, 255, 0.04);
+  }
+  body.light .pane-cell.focused .pane-head {
+    background: rgba(12, 100, 192, 0.06);
+  }
+  .pane-cell.bcast-target .pane-head {
+    background: rgba(217, 160, 60, 0.065);
+    border-bottom-color: rgba(217, 160, 60, 0.22);
+  }
+  .pane-cell.bcast-target.focused .pane-head {
+    background: rgba(217, 160, 60, 0.13);
+    border-bottom-color: rgba(217, 160, 60, 0.34);
+  }
+
+  .ph-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+  .ph-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
+  .pane-cell.offline .ph-dot { background: var(--coral); }
+  .ph-name {
+    font-size: 11px; font-weight: 600; color: var(--fg);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pane-cell.offline .ph-name { color: var(--idle); }
+  .ph-addr {
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .ph-right { display: flex; align-items: center; gap: 2px; flex: none; }
+  .ph-bcast-chip {
+    height: 17px; padding: 0 5px; border-radius: 4px;
+    border: 1px solid rgba(217, 160, 60, 0.42);
+    background: rgba(217, 160, 60, 0.14); color: var(--amber);
+    font-size: 9.5px; font-weight: 500; font-family: var(--sans);
+    display: inline-flex; align-items: center; gap: 3px; cursor: pointer;
+    margin-right: 2px; transition: all .1s ease;
+  }
+  .ph-bcast-chip:hover { background: rgba(217, 160, 60, 0.24); }
+  .ph-bcast-chip.muted {
+    border-color: var(--border); background: var(--surface); color: var(--idle);
+  }
+  .ph-bcast-chip.muted:hover { border-color: var(--amber); color: var(--fg); }
+  .ph-bcast-chip.skip {
+    border-color: rgba(194, 126, 101, 0.35); background: rgba(194, 126, 101, 0.1); color: var(--coral);
+    cursor: default;
+  }
+
+  .ph-btn {
+    width: 18px; height: 18px; border-radius: 4px; border: none; background: transparent;
+    color: var(--faint); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; opacity: 0.72; transition: all .08s ease;
+  }
+  .pane-cell:hover .ph-btn, .pane-cell.focused .ph-btn { opacity: 1; }
+  .ph-btn:hover { background: var(--surface-hover); color: var(--fg); }
+  .ph-btn.close:hover { background: rgba(224, 90, 90, 0.16); color: var(--red); }
+
+  /* 终端输出区（可点击直接输入） */
+  .pane-term {
+    flex: 1; min-height: 0; padding: 8px 10px;
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.56;
+    color: #c8ccd4; overflow-y: auto; cursor: text; position: relative;
+    outline: none;
+  }
+  body.light .pane-term { color: #27272a; }
+  .pane-term::-webkit-scrollbar { width: 5px; }
+  .pane-term::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .t-line { white-space: pre-wrap; word-break: break-all; }
+  .t-prompt { color: var(--teal); }
+  .t-host { color: var(--sky); }
+  .t-path { color: #7aa2f7; }
+  body.light .t-path { color: #1d5fc4; }
+  .t-cmd { color: var(--fg); }
+  .t-dim { color: var(--faint); }
+  .t-ok { color: var(--green); }
+  .t-warn { color: var(--amber); }
+  .t-err { color: var(--coral); }
+  .t-bcast-echo { color: var(--amber); }
+
+  .t-cursor {
+    display: inline-block; width: 6.5px; height: 13px; vertical-align: -2px; margin-left: 1px;
+    background: var(--teal);
+  }
+  .pane-cell.focused .t-cursor { animation: blink 1.05s steps(1) infinite; }
+  .pane-cell:not(.focused) .t-cursor {
+    background: transparent; border: 1px solid var(--faint); width: 6.5px; height: 12px;
+  }
+  .pane-cell.bcast-target .t-cursor {
+    background: var(--amber); border: none; animation: blink 1.05s steps(1) infinite;
+  }
+  .pane-cell.bcast-target:not(.focused) .t-cursor {
+    opacity: 0.72;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* 窗格断线悬浮提示条 */
+  .offline-bar {
+    position: absolute; left: 8px; right: 8px; bottom: 8px;
+    padding: 6px 9px; border-radius: 6px;
+    background: var(--surface-elevated); border: 1px solid rgba(194, 126, 101, 0.45);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-family: var(--sans); font-size: 11px; color: var(--soft);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  .offline-bar .ol { display: flex; align-items: center; gap: 6px; color: var(--coral); }
+  .reconn-btn {
+    height: 20px; padding: 0 8px; border-radius: 4px;
+    border: 1px solid rgba(67,193,160,.45); background: rgba(67,193,160,.14);
+    color: var(--teal); font-size: 10.5px; font-weight: 500; cursor: pointer;
+  }
+  .reconn-btn:hover { background: rgba(67,193,160,.24); }
+
+  /* 可选底部 SFTP 跟随抽屉（验证 SFTP 随当前焦点窗格切换） */
+  .sftp-drawer {
+    height: 132px; flex: none;
+    background: var(--win-bg); border-top: 1px solid var(--border-strong);
+    display: flex; flex-direction: column;
+  }
+  .sftp-head {
+    height: 26px; padding: 0 10px; background: var(--recessed); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; font-size: 11px;
+  }
+  .sftp-head .l { display: flex; align-items: center; gap: 6px; color: var(--teal); font-weight: 500; }
+  .sftp-head .path { font-family: var(--mono); color: var(--soft); }
+  .sftp-rows { flex: 1; padding: 6px 10px; font-family: var(--mono); font-size: 11px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 14px; overflow-y: auto; }
+  .sftp-item { display: flex; align-items: center; gap: 6px; color: var(--soft); padding: 2px 5px; border-radius: 4px; }
+  .sftp-item:hover { background: var(--surface-hover); }
+
+  /* ── 底部会话状态栏 (SessionStatusBar, 26px 严格复刻 session_status.rs) ── */
+  .status-bar {
+    height: 26px; flex: none; padding: 0 10px;
+    background: var(--recessed); border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 14px;
+    font-family: var(--mono); font-size: 11px; color: var(--idle);
+    white-space: nowrap; overflow: hidden;
+  }
+  .sb-host { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); font-weight: 600; }
+  .sb-host .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .sb-host.off .dot { background: var(--idle); }
+  .sb-focus-tag {
+    font-family: var(--sans); font-size: 9.5px; font-weight: 500;
+    color: var(--sky); background: rgba(76,141,192,.14); border-radius: 3px; padding: 0 4px; line-height: 15px;
+  }
+  .sb-div { width: 1px; height: 12px; background: var(--border); }
+  .sb-cell { display: inline-flex; align-items: center; gap: 4px; }
+  .sb-cell .k { color: var(--faint); font-size: 10px; }
+  .sb-cell .v { color: var(--soft); }
+  .sb-cell .v.ok { color: var(--green); }
+  .sb-cell .v.warn { color: var(--amber); }
+  .sb-cell .v.bad { color: var(--coral); }
+  .sb-spacer { flex: 1; }
+  .sb-bcast {
+    font-family: var(--sans); font-size: 10.5px; font-weight: 500;
+    color: var(--amber); display: inline-flex; align-items: center; gap: 5px;
+  }
+
+  /* ── 浮层 Popovers（新建会话组 / 添加会话 / 广播范围 / 更多菜单）── */
+  .popover {
+    position: absolute; z-index: 40;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55);
+    width: 312px;
+    display: none; flex-direction: column; overflow: hidden;
+  }
+  body.light .popover { box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14); }
+  .popover.open { display: flex; }
+
+  .pop-head {
+    padding: 9px 11px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 600; color: var(--fg);
+  }
+  .pop-body { padding: 8px 10px; max-height: 310px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .pop-input {
+    width: 100%; height: 28px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--term-bg);
+    color: var(--fg); font-family: var(--sans); font-size: 12px; outline: none;
+  }
+  .pop-input:focus { border-color: var(--blue-bright); }
+  .pop-sec-lbl {
+    font-size: 10.5px; color: var(--faint); font-weight: 500;
+    display: flex; align-items: center; justify-content: space-between; margin-top: 2px;
+  }
+  .pop-item {
+    display: flex; align-items: center; gap: 8px; padding: 6px 7px; border-radius: 6px;
+    border: 1px solid transparent; cursor: pointer; font-size: 12px;
+    transition: all .08s ease;
+  }
+  .pop-item:hover { background: var(--surface-hover); }
+  .pop-item.sel { background: var(--surface-selected); border-color: rgba(12,100,192,.45); }
+  .pop-item.dis { opacity: .45; cursor: not-allowed; }
+  .pop-item .pchk {
+    width: 14px; height: 14px; border-radius: 4px; border: 1.4px solid var(--idle);
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+  }
+  .pop-item.sel .pchk { background: var(--blue-bright); border-color: var(--blue-bright); color: #fff; }
+  .pop-item.amb.sel .pchk { background: var(--amber); border-color: var(--amber); color: #12100b; }
+  .pop-item .pm { flex: 1; min-width: 0; }
+  .pop-item .pn { color: var(--fg); font-weight: 500; font-size: 12px; display: flex; align-items: center; gap: 5px; }
+  .pop-item .pa { font-family: var(--mono); font-size: 10.5px; color: var(--idle); }
+  .pop-item .ptag {
+    font-size: 10px; color: var(--teal); background: rgba(67,193,160,.12);
+    border-radius: 4px; padding: 1px 5px; flex: none;
+  }
+  .pop-item .ptag.muted { color: var(--idle); background: var(--surface); }
+
+  .pop-foot {
+    padding: 8px 10px; border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--recessed);
+  }
+  .btn-primary {
+    height: 26px; padding: 0 11px; border-radius: 6px; border: none;
+    background: var(--blue); color: #fff; font-size: 11.5px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn-primary:hover { background: var(--blue-bright); }
+  .btn-primary:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-ghost {
+    height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border);
+    background: transparent; color: var(--soft); font-size: 11.5px; cursor: pointer;
+  }
+  .btn-ghost:hover { background: var(--surface-hover); color: var(--fg); }
+
+  .pop-menu { width: 206px; padding: 4px; }
+  .pm-item {
+    height: 28px; padding: 0 8px; border-radius: 5px;
+    display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--soft);
+    cursor: pointer;
+  }
+  .pm-item:hover { background: var(--surface-hover); color: var(--fg); }
+  .pm-item.danger { color: var(--red); }
+  .pm-item.danger:hover { background: rgba(224,90,90,.12); }
+  .pm-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+
+  /* 高危广播命令提示 Toast（沙箱内轻提示） */
+  .danger-toast {
+    position: absolute; left: 50%; top: 76px; transform: translateX(-50%);
+    z-index: 45; min-width: 390px; max-width: 520px;
+    background: var(--surface-elevated); border: 1px solid rgba(224, 90, 90, 0.55);
+    border-radius: 9px; padding: 10px 12px;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+    display: none; flex-direction: column; gap: 8px;
+  }
+  .danger-toast.open { display: flex; }
+  .dt-head { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--red); }
+  .dt-body { font-size: 11.5px; color: var(--soft); line-height: 1.55; }
+  .dt-body code { font-family: var(--mono); color: var(--amber); background: rgba(217,160,60,.12); padding: 1px 5px; border-radius: 4px; }
+  .dt-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+
+  /* ════════════════════════════════════════════════════════════════════
+     二、关键形态与边界场景精拆画板
+     ════════════════════════════════════════════════════════════════════ */
+  .boards {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+    gap: 20px; align-items: start;
+  }
+  @media (max-width: 520px) { .boards { grid-template-columns: 1fr; } }
+
+  .board {
+    background: var(--page-card); border: 1px solid var(--border);
+    border-radius: 11px; padding: 16px; display: flex; flex-direction: column; gap: 13px;
+  }
+  .board-head { display: flex; flex-direction: column; gap: 4px; }
+  .board-title { font-size: 14px; font-weight: 600; color: var(--fg); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .board-sub { font-size: 12px; color: var(--idle); line-height: 1.55; }
+
+  /* 画板 A：三大编组入口 */
+  .entry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 960px) { .entry-grid { grid-template-columns: 1fr; } }
+  .entry-card {
+    background: var(--win-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .entry-tag { font-size: 11px; font-weight: 600; color: var(--fg); display: flex; align-items: center; gap: 5px; }
+  .entry-num {
+    width: 16px; height: 16px; border-radius: 50%; background: rgba(67,193,160,.16);
+    color: var(--teal); font-family: var(--mono); font-size: 10px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .mock-menu {
+    background: var(--surface-elevated); border: 1px solid var(--border-strong);
+    border-radius: 7px; padding: 4px; font-size: 11px;
+    box-shadow: 0 8px 22px rgba(0,0,0,.32);
+  }
+  .mm-row {
+    height: 24px; padding: 0 7px; border-radius: 4px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--soft);
+  }
+  .mm-row.hi { background: var(--surface-selected); color: var(--fg); font-weight: 500; }
+  .mm-row .l { display: flex; align-items: center; gap: 6px; }
+  .mm-sep { height: 1px; background: var(--border); margin: 3px 2px; }
+
+  .drag-demo {
+    background: var(--chrome); border: 1px solid var(--border); border-radius: 7px;
+    padding: 8px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .drag-tabs { display: flex; align-items: center; gap: 5px; position: relative; }
+  .drag-tab {
+    height: 25px; padding: 0 8px; border-radius: 5px; font-size: 11px;
+    display: inline-flex; align-items: center; gap: 5px;
+    background: var(--surface); border: 1px solid var(--border); color: var(--soft);
+  }
+  .drag-tab.target {
+    border: 1.5px dashed var(--teal); background: rgba(67,193,160,.12); color: var(--fg);
+  }
+  .drag-ghost {
+    align-self: flex-end; height: 24px; padding: 0 8px; border-radius: 5px;
+    background: var(--surface-elevated); border: 1px solid var(--blue-bright);
+    color: var(--fg); font-size: 10.5px; display: inline-flex; align-items: center; gap: 5px;
+    box-shadow: 0 6px 16px rgba(0,0,0,.45); transform: rotate(-1.5deg);
+  }
+
+  /* 画板 B：三态微缩对比 */
+  .state-compare { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 960px) { .state-compare { grid-template-columns: 1fr; } }
+  .mini-frame {
+    background: var(--chrome); border: 1px solid var(--border); border-radius: 8px;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .mf-bar {
+    height: 24px; padding: 0 7px; background: var(--recessed); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; font-size: 10px;
+  }
+  .mf-bar.amb { background: rgba(217,160,60,.12); border-bottom-color: rgba(217,160,60,.4); color: var(--amber); }
+  .mf-grid {
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    gap: 3px; padding: 3px; height: 146px;
+  }
+  .mf-pane {
+    background: var(--term-bg); border: 1px solid var(--border); border-radius: 3px;
+    display: flex; flex-direction: column; overflow: hidden; font-family: var(--mono); font-size: 9px;
+  }
+  .mf-pane.foc { border-color: rgba(244,244,245,.45); }
+  body.light .mf-pane.foc { border-color: var(--blue-bright); }
+  .mf-pane.amb { border-color: rgba(217,160,60,.52); }
+  .mf-pane.amb.foc { border-color: var(--amber); }
+  .mf-pane.off { border-color: rgba(194,126,101,.4); opacity: .78; }
+  .mf-ph {
+    height: 16px; padding: 0 5px; background: var(--recessed); border-bottom: 1px solid var(--hairline);
+    display: flex; align-items: center; justify-content: space-between; font-family: var(--sans); font-size: 9px;
+  }
+  .mf-pane.amb .mf-ph { background: rgba(217,160,60,.1); color: var(--fg); }
+  .mf-body { padding: 4px 5px; color: var(--idle); line-height: 1.45; }
+  .mf-cap {
+    padding: 7px 8px; border-top: 1px solid var(--border); background: var(--surface);
+    font-size: 11px; color: var(--idle); line-height: 1.45;
+  }
+  .mf-cap b { color: var(--fg); font-weight: 500; }
+
+  /* 画板 C：窗格头 5 态字典 + 最大化还原条 */
+  .strip-list { display: flex; flex-direction: column; gap: 7px; }
+  .strip-row { display: flex; align-items: center; gap: 10px; }
+  .strip-lbl { width: 72px; flex: none; font-size: 11px; color: var(--idle); text-align: right; }
+  .strip-demo {
+    flex: 1; border-radius: 5px; overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .strip-demo.foc { border-color: rgba(244,244,245,.45); }
+  body.light .strip-demo.foc { border-color: var(--blue-bright); }
+  .strip-demo.amb { border-color: rgba(217,160,60,.55); }
+  .strip-demo.amb-foc { border-color: var(--amber); }
+  .strip-demo.off { border-color: rgba(194,126,101,.45); }
+
+  /* 画板 D：广播输入模式对比 */
+  .mode-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 720px) { .mode-compare { grid-template-columns: 1fr; } }
+  .mc-card {
+    background: var(--win-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 11px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .mc-card.rec { border-color: rgba(67,193,160,.45); }
+  .mc-card h4 { font-size: 12.5px; font-weight: 600; color: var(--fg); display: flex; align-items: center; gap: 6px; }
+  .mc-card p { font-size: 11.5px; color: var(--idle); line-height: 1.55; }
+  .mc-card ul { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--soft); }
+  .mc-card li { display: flex; align-items: flex-start; gap: 6px; }
+  .mc-card li .mk { color: var(--teal); font-weight: 700; }
+  .mc-card li .mk.w { color: var(--amber); }
+
+  .cmdbar-mock {
+    margin-top: 4px; border-radius: 6px; border: 1px solid rgba(217,160,60,.42);
+    background: var(--recessed); padding: 6px 8px; display: flex; align-items: center; gap: 6px;
+    font-family: var(--mono); font-size: 11px; color: var(--soft);
+  }
+  .cmdbar-mock .tag { color: var(--amber); font-family: var(--sans); font-size: 10px; font-weight: 600; }
+
+  /* ════════════════════════════════════════════════════════════════════
+     三、工程落点与待拍板决策
+     ════════════════════════════════════════════════════════════════════ */
+  .spec-grid {
+    display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start;
+  }
+  @media (max-width: 980px) { .spec-grid { grid-template-columns: 1fr; } }
+
+  .spec-card {
+    background: var(--page-card); border: 1px solid var(--border);
+    border-radius: 11px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .spec-card h3 { font-size: 14px; font-weight: 600; color: var(--fg); display: flex; align-items: center; gap: 7px; }
+
+  .spec-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .spec-table th {
+    text-align: left; color: var(--faint); font-weight: 500; font-size: 11px;
+    padding: 6px 8px; border-bottom: 1px solid var(--border);
+  }
+  .spec-table td {
+    padding: 7px 8px; border-bottom: 1px solid var(--border-subtle);
+    color: var(--soft); vertical-align: top; line-height: 1.5;
+  }
+  .spec-table td code {
+    font-family: var(--mono); font-size: 11px; color: var(--sky);
+    background: var(--surface); padding: 1px 5px; border-radius: 4px;
+  }
+
+  .decision-list { display: flex; flex-direction: column; gap: 9px; }
+  .dec-item {
+    background: var(--surface); border: 1px solid var(--border-subtle);
+    border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px;
+  }
+  .dec-no {
+    width: 20px; height: 20px; border-radius: 50%; flex: none;
+    background: rgba(12, 100, 192, 0.22); color: var(--sky);
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; margin-top: 1px;
+  }
+  .dec-body { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .dec-q { font-size: 12.5px; font-weight: 600; color: var(--fg); }
+  .dec-opt { font-size: 11.5px; color: var(--idle); line-height: 1.55; }
+  .dec-opt b { color: var(--teal); font-weight: 500; }
+
+  .legend { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--idle); }
+  .legend li { display: flex; align-items: flex-start; gap: 7px; line-height: 1.55; }
+  .legend b { color: var(--soft); font-weight: 500; }
+  .legend .mark {
+    width: 16px; height: 16px; border-radius: 4px; flex: none; margin-top: 1px;
+    background: rgba(76,141,192,.14); color: var(--sky); font-family: var(--mono); font-size: 10px;
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 600;
+  }
+  .legend .mark.teal { background: rgba(67,193,160,.14); color: var(--teal); }
+  .legend .mark.amb { background: rgba(217,160,60,.16); color: var(--amber); }
+</style>
+</head>
+<body>
+
+<!-- Lucide SVG 图标精灵表 -->
+<svg style="display:none" aria-hidden="true">
+  <defs>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></symbol>
+    <symbol id="i-net" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol>
+    <symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+    <symbol id="i-chev-l" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="19" r="1.3"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></symbol>
+    <symbol id="i-rows" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></symbol>
+    <symbol id="i-square" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+    <symbol id="i-radio" viewBox="0 0 24 24"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></symbol>
+    <symbol id="i-radio-off" viewBox="0 0 24 24"><line x1="2" y1="2" x2="22" y2="22"/><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M19.1 4.9a10 10 0 0 1 1.8 11.4"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="i-max" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></symbol>
+    <symbol id="i-min" viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></symbol>
+    <symbol id="i-detach" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></symbol>
+    <symbol id="i-folder-sync" viewBox="0 0 24 24"><path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v1"/><path d="M12 10v4h4"/><path d="m12 14 1.5-1.5c.9-.9 2.2-1.5 3.5-1.5s2.6.6 3.5 1.5c.4.4.8 1 1 1.5"/><path d="M22 22v-4h-4"/><path d="m22 18-1.5 1.5c-.9.9-2.2 1.5-3.5 1.5s-2.6-.6-3.5-1.5c-.4-.4-.8-1-1-1.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+    <symbol id="i-ungroup" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M14 4h6v6"/><path d="M20 4l-6 6"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+
+  <!-- ═══════════════════ 页头与全局试验台控制 ═══════════════════ -->
+  <div class="top-row">
+    <div>
+      <h1>
+        SSH 会话组与命令广播 · 视觉设计稿
+        <span class="ver-badge">v1 方案评审</span>
+      </h1>
+      <p class="sub">
+        将多台不同主机的 SSH 会话归入同一个中心区标签页，以<b>类似现有单会话分屏</b>的网格形态呈现；
+        组内提供一键<b>命令广播</b>开关（<code>⌘⇧B</code>），勾选后在<b>任意窗格输入命令</b>都会实时同步派发给组内所有在线且未静音的主机。
+        复用 <code>gpui-kit</code> 现有 <code>Dock</code> / <code>ResizablePanelGroup</code> / <code>TerminalPane</code> 体系，零侵入 <code>refs/</code>。
+      </p>
+    </div>
+
+    <div class="controls">
+      <div class="ctrl-group">
+        <span class="ctrl-label">广播</span>
+        <button class="cbtn amber on" id="ctrl-bcast">
+          <svg class="ic" width="12" height="12"><use href="#i-radio"/></svg>
+          <span id="ctrl-bcast-txt">已开启</span>
+        </button>
+      </div>
+      <div class="ctrl-sep"></div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">预设规模</span>
+        <button class="cbtn" data-preset="2">2 台</button>
+        <button class="cbtn" data-preset="3">3 台</button>
+        <button class="cbtn on" data-preset="4">4 台 (2×2)</button>
+        <button class="cbtn" data-preset="6">6 台 (3×2)</button>
+      </div>
+      <div class="ctrl-sep"></div>
+      <div class="ctrl-group">
+        <button class="cbtn" id="ctrl-offline">模拟断线 1 台</button>
+        <button class="cbtn" id="ctrl-sidebar">收起主机栏</button>
+        <button class="cbtn" id="ctrl-theme">浅色模式</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 核心理念四卡片 -->
+  <div class="summary-card">
+    <div class="summary-grid">
+      <div class="diff-box">
+        <div class="k"><svg class="ic" width="12" height="12" style="color:var(--teal)"><use href="#i-layers"/></svg>形态定位：单标签多主机分屏</div>
+        <div class="v">会话组本身是一个 <em>Dock 标签页</em>，与普通单机标签并存；组内用现有可拖拽分隔条排布各主机，<b>吸纳/拆出会话均不断开 SSH 连接</b>。</div>
+      </div>
+      <div class="diff-box">
+        <div class="k"><svg class="ic" width="12" height="12" style="color:var(--sky)"><use href="#i-grid"/></svg>窗格减噪：24px 轻身份头 + 焦点联动底栏</div>
+        <div class="v">每格仅保留 <em>24px 紧凑顶条</em>（在线点·主机名·地址·广播/放大/拆出/关闭），底部 26px <code>SessionStatusBar</code> 与右侧监控/Docker/SFTP <b>自动跟随当前焦点窗格</b>。</div>
+      </div>
+      <div class="diff-box">
+        <div class="k"><svg class="ic" width="12" height="12" style="color:var(--amber)"><use href="#i-radio"/></svg>命令广播：琥珀态一眼辨识 + 单格静音</div>
+        <div class="v">勾选后标签、顶栏与所有接收窗格切换为克制的 <em class="amb">琥珀提醒态</em>，在任意窗格敲键即同步；支持<b>单台临时静音</b>、<b>断线自动跳过</b>与 <code>⌘⇧B</code> 秒停。</div>
+      </div>
+      <div class="diff-box">
+        <div class="k"><svg class="ic" width="12" height="12" style="color:var(--magenta)"><use href="#i-server"/></svg>三条编组入口：零学习成本</div>
+        <div class="v">① 标签栏 <code>+ 会话组</code> 勾选已有会话或新连主机；② 标签右键 <em>加入会话组</em> / 拖拽合并；③ 左侧主机分组悬停 <b>一键整组打开</b>。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ 一、全景交互原型 ═══════════════════ -->
+  <div class="section-head">
+    <h2>一、全景交互原型：WinSSH Pro 窗口壳 × SSH 会话组 <span class="pill-tag rec">真实可打字 · 全部可点击</span></h2>
+    <span class="hint">点击任意终端窗格可直接敲键盘测试实时广播（按 Enter 执行），或点下方快捷指令一键试跑</span>
+  </div>
+
+  <!-- 试验快捷指令条 -->
+  <div class="sandbox-strip">
+    <div class="sandbox-left">
+      <svg class="ic" width="14" height="14" style="color:var(--teal)"><use href="#i-term"/></svg>
+      <span><b>互动提示：</b>点选任意窗格直接键盘输入并回车，或试跑快捷命令（当前广播目标：<b id="sandbox-target-summary" style="color:var(--amber)">4/4 台</b>）</span>
+    </div>
+    <div class="quick-cmds">
+      <button class="qcmd" data-cmd="uptime">uptime</button>
+      <button class="qcmd" data-cmd="nginx -t">nginx -t</button>
+      <button class="qcmd" data-cmd="df -h /">df -h /</button>
+      <button class="qcmd" data-cmd="systemctl reload nginx">systemctl reload nginx</button>
+      <button class="qcmd danger" data-cmd="rm -rf /tmp/cache/*" title="测试高危广播防误触提示">rm -rf /tmp/cache/*</button>
+      <button class="qcmd" data-cmd="__clear">clear</button>
+    </div>
+  </div>
+
+  <!-- 真实比例应用窗口壳 -->
+  <div class="app-window" id="app-window">
+
+    <!-- 1. 标题栏 -->
+    <div class="titlebar">
+      <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+      <div class="cmd-center">
+        <span class="l"><svg class="ic" width="12" height="12"><use href="#i-search"/></svg><span>搜索主机、命令或会话…</span></span>
+        <span class="kbd">⌘K</span>
+      </div>
+      <div class="title-right">
+        <span class="shell-btn"><svg class="ic" width="12" height="12"><use href="#i-term"/></svg><span>本地终端</span><svg class="ic" width="10" height="10"><use href="#i-chev-d"/></svg></span>
+      </div>
+    </div>
+
+    <!-- 2. 主体 -->
+    <div class="app-body">
+
+      <!-- 左活动栏 (48px) -->
+      <div class="abar left">
+        <div class="rail-slot on" title="主机"><span class="ind"></span><span class="apill" id="btn-toggle-sidebar"><svg class="ic" width="17" height="17"><use href="#i-server"/></svg></span></div>
+        <div class="rail-slot" title="命令片段"><span class="ind"></span><span class="apill"><svg class="ic" width="17" height="17"><use href="#i-code"/></svg></span></div>
+        <div class="rail-slot" title="Clash 订阅"><span class="ind"></span><span class="apill"><svg class="ic" width="17" height="17"><use href="#i-route"/></svg></span></div>
+        <div class="spacer"></div>
+        <div class="abar-sep"></div>
+        <div class="rail-slot" title="设置"><span class="apill"><svg class="ic" width="17" height="17"><use href="#i-settings"/></svg></span></div>
+      </div>
+
+      <!-- 左侧主机列表 (HostExplorerView v2) -->
+      <aside class="host-sidebar" id="host-sidebar">
+        <div class="hs-head">
+          <div class="hs-title">
+            <svg class="ic" width="15" height="15" style="color:var(--teal)"><use href="#i-server"/></svg>
+            <span>主机</span>
+          </div>
+          <div class="hs-actions">
+            <button class="icon-btn" title="新建主机"><svg class="ic" width="13" height="13"><use href="#i-plus"/></svg></button>
+            <button class="icon-btn" id="btn-collapse-sidebar" title="收起侧边栏"><svg class="ic" width="14" height="14"><use href="#i-chev-l"/></svg></button>
+          </div>
+        </div>
+        <div class="hs-search-wrap">
+          <div class="hs-search">
+            <svg class="ic" width="12" height="12"><use href="#i-search"/></svg>
+            <span>搜索主机名或地址…</span>
+          </div>
+        </div>
+        <div class="hs-list" id="host-list"></div>
+        <div class="hs-foot">
+          <span class="live-cnt"><span class="d"></span><span id="sidebar-live-cnt">7 已连接</span></span>
+          <span>10 台主机</span>
+        </div>
+      </aside>
+
+      <!-- 中心 Dock -->
+      <main class="dock-center" id="dock-center">
+        <!-- TabBar -->
+        <div class="tabbar">
+          <div class="tab-strip" id="tab-strip"></div>
+          <div class="tabbar-right">
+            <button class="new-grp-btn" id="btn-open-create-group" title="把多个已有会话或主机编成一个会话组">
+              <svg class="ic" width="12" height="12"><use href="#i-layers"/></svg>
+              <span>新建会话组</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 顶栏：组视图显示 SessionGroupBar，单机标签显示原生 SessionInfoBar -->
+        <div id="top-session-bar"></div>
+
+        <!-- 单窗格最大化时的还原提示条 -->
+        <div id="zoom-banner-slot"></div>
+
+        <!-- 终端分屏网格区 -->
+        <div class="pane-stage layout-quad" id="pane-stage"></div>
+
+        <!-- 可选 SFTP 底部抽屉（验证随焦点切换） -->
+        <div id="sftp-drawer-slot"></div>
+
+        <!-- 底部 SessionStatusBar -->
+        <div class="status-bar" id="status-bar"></div>
+
+        <!-- ── 浮层 1：广播目标细选弹层 ── -->
+        <div class="popover" id="pop-bcast-scope" style="top:70px;right:164px;width:276px">
+          <div class="pop-head">
+            <span style="display:flex;align-items:center;gap:6px">
+              <svg class="ic" width="13" height="13" style="color:var(--amber)"><use href="#i-radio"/></svg>
+              <span>广播目标主机</span>
+            </span>
+            <button class="mini-btn" id="btn-bcast-all">全选在线</button>
+          </div>
+          <div class="pop-body" id="pop-bcast-list"></div>
+          <div class="pop-foot">
+            <span style="font-size:11px;color:var(--idle)">快捷键 <span class="kbd">⌘⇧B</span> 秒停广播</span>
+            <button class="btn-ghost" id="btn-close-scope">完成</button>
+          </div>
+        </div>
+
+        <!-- ── 浮层 2：向当前组添加会话 ── -->
+        <div class="popover" id="pop-add-session" style="top:70px;right:44px">
+          <div class="pop-head">
+            <span>添加会话到「<span id="pop-add-grp-name"></span>」</span>
+            <button class="icon-btn" id="btn-close-add"><svg class="ic" width="13" height="13"><use href="#i-x"/></svg></button>
+          </div>
+          <div class="pop-body" id="pop-add-list"></div>
+          <div class="pop-foot">
+            <span style="font-size:11px;color:var(--idle)">吸收标签不断开连接</span>
+            <button class="btn-ghost" id="btn-close-add-2">关闭</button>
+          </div>
+        </div>
+
+        <!-- ── 浮层 3：新建会话组 ── -->
+        <div class="popover" id="pop-create-group" style="top:40px;right:10px;width:336px">
+          <div class="pop-head">
+            <span style="display:flex;align-items:center;gap:6px">
+              <svg class="ic" width="13" height="13" style="color:var(--teal)"><use href="#i-layers"/></svg>
+              <span>新建 SSH 会话组</span>
+            </span>
+            <button class="icon-btn" id="btn-close-create"><svg class="ic" width="13" height="13"><use href="#i-x"/></svg></button>
+          </div>
+          <div class="pop-body">
+            <input class="pop-input" id="create-grp-name" placeholder="分组名称（留空自动命名，如：K8s 节点组）" value="灰度发布集群">
+            <div class="pop-sec-lbl"><span>选择要归入的会话（至少 2 台）</span><span id="create-sel-cnt">已选 2 台</span></div>
+            <div id="create-grp-list" style="display:flex;flex-direction:column;gap:4px"></div>
+            <label style="display:flex;align-items:center;gap:7px;padding:6px 4px 2px;font-size:11.5px;color:var(--soft);cursor:pointer">
+              <input type="checkbox" id="create-auto-bcast" style="accent-color:var(--amber)">
+              <span>创建后默认开启<b>命令广播</b></span>
+            </label>
+          </div>
+          <div class="pop-foot">
+            <button class="btn-ghost" id="btn-cancel-create">取消</button>
+            <button class="btn-primary" id="btn-confirm-create">创建会话组</button>
+          </div>
+        </div>
+
+        <!-- ── 浮层 4：会话组更多菜单 ── -->
+        <div class="popover pop-menu" id="pop-group-menu" style="top:70px;right:8px">
+          <div class="pm-item" id="pm-rename"><svg class="ic" width="13" height="13" style="color:var(--sky)"><use href="#i-pencil"/></svg><span>重命名会话组…</span></div>
+          <div class="pm-item" id="pm-reconn-all"><svg class="ic" width="13" height="13" style="color:var(--teal)"><use href="#i-refresh"/></svg><span>重连组内断开主机</span></div>
+          <div class="pm-item" id="pm-clear-all"><svg class="ic" width="13" height="13"><use href="#i-trash"/></svg><span>清空组内全部终端屏幕</span></div>
+          <div class="pm-sep"></div>
+          <div class="pm-item" id="pm-ungroup"><svg class="ic" width="13" height="13" style="color:var(--amber)"><use href="#i-ungroup"/></svg><span>解散会话组（拆回独立标签）</span></div>
+          <div class="pm-item danger" id="pm-close-grp"><svg class="ic" width="13" height="13"><use href="#i-x"/></svg><span>关闭会话组并断开全部</span></div>
+        </div>
+
+        <!-- ── 高危广播命令轻确认浮层（演示防误触能力）── -->
+        <div class="danger-toast" id="danger-toast">
+          <div class="dt-head">
+            <svg class="ic" width="14" height="14"><use href="#i-alert"/></svg>
+            <span>检测到高危广播指令 · 即将同步到 <span id="dt-cnt">4</span> 台主机</span>
+          </div>
+          <div class="dt-body">
+            命令 <code id="dt-cmd">rm -rf /tmp/cache/*</code> 将立即发送到组内所有参与广播的会话，请确认无误后执行：
+          </div>
+          <div class="dt-foot">
+            <button class="btn-ghost" id="dt-cancel">取消发送</button>
+            <button class="mini-btn" id="dt-only-one">仅在当前窗格执行</button>
+            <button class="btn-primary" id="dt-confirm" style="background:var(--red)">确认广播到全部</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- 右活动栏 (48px，镜像左栏) -->
+      <div class="abar right">
+        <div class="rail-slot" title="资源监控（跟随当前焦点窗格）"><span class="ind"></span><span class="apill"><svg class="ic" width="17" height="17"><use href="#i-activity"/></svg></span></div>
+        <div class="rail-slot" title="Docker（跟随当前焦点窗格）"><span class="ind"></span><span class="apill"><svg class="ic" width="17" height="17"><use href="#i-box"/></svg></span></div>
+        <div class="rail-slot" title="端口转发（跟随当前焦点窗格）"><span class="ind"></span><span class="apill"><svg class="ic" width="17" height="17"><use href="#i-net"/></svg></span></div>
+        <div class="rail-slot" title="命令历史（跟随当前焦点窗格）"><span class="ind"></span><span class="apill"><svg class="ic" width="17" height="17"><use href="#i-hist"/></svg></span></div>
+        <div class="rail-slot" title="AI 智能助手"><span class="ind"></span><span class="apill"><svg class="ic" width="17" height="17"><use href="#i-sparkles"/></svg></span></div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ═══════════════════ 二、关键形态与边界场景精拆画板 ═══════════════════ -->
+  <div class="section-head">
+    <h2>二、关键交互形态与边界场景精拆画板</h2>
+    <span class="hint">聚焦评审：创建编组入口 · 广播三态防误触 · 24px 窗格头状态字典 · 广播输入方式对比</span>
+  </div>
+
+  <div class="boards">
+
+    <!-- 画板 A：三种创建 / 归组入口 -->
+    <div class="board">
+      <div class="board-head">
+        <div class="board-title">画板 A · 如何把多个会话归为一组（三条互补入口） <span class="pill-tag rec">零迁移成本</span></div>
+        <div class="board-sub">既照顾「已经零散开了好几个终端，临时想凑一组」的场景，也照顾「主机列表本来就有集群分组，想一键整组打开」的高频运维习惯。</div>
+      </div>
+
+      <div class="entry-grid">
+        <!-- 入口 1 -->
+        <div class="entry-card">
+          <div class="entry-tag"><span class="entry-num">1</span>标签页右键 / 顶栏按钮</div>
+          <div class="mock-menu">
+            <div class="mm-row"><span class="l"><svg class="ic" width="11" height="11"><use href="#i-copy"/></svg>复制会话</span></div>
+            <div class="mm-row hi"><span class="l"><svg class="ic" width="11" height="11" style="color:var(--teal)"><use href="#i-layers"/></svg>加入会话组</span><svg class="ic" width="10" height="10"><use href="#i-chev-r"/></svg></div>
+            <div class="mm-sep"></div>
+            <div class="mm-row" style="padding-left:16px;color:var(--fg)"><span class="l"><span style="width:5px;height:5px;border-radius:50%;background:var(--teal)"></span>生产 Web 集群 (4)</span></div>
+            <div class="mm-row" style="padding-left:16px"><span class="l"><span style="width:5px;height:5px;border-radius:50%;background:var(--sky)"></span>主从数据库 (2)</span></div>
+            <div class="mm-row" style="padding-left:16px;color:var(--teal)"><span class="l"><svg class="ic" width="10" height="10"><use href="#i-plus"/></svg>新建会话组…</span></div>
+          </div>
+          <div style="font-size:11px;color:var(--idle);line-height:1.45">把已有独立标签<b>原地吸纳</b>进组，SSH 通道与终端历史完好无损。</div>
+        </div>
+
+        <!-- 入口 2 -->
+        <div class="entry-card">
+          <div class="entry-tag"><span class="entry-num">2</span>左侧主机分组一键整组开</div>
+          <div class="mock-menu" style="padding:6px">
+            <div style="display:flex;align-items:center;gap:5px;padding:3px 5px;border-radius:5px;background:var(--surface-hover);font-size:11px;color:var(--fg)">
+              <svg class="ic" width="11" height="11"><use href="#i-chev-d"/></svg>
+              <span style="flex:1;font-weight:500">生产 Web 集群</span>
+              <span style="font-size:9.5px;color:var(--teal);background:rgba(67,193,160,.14);border:1px solid rgba(67,193,160,.38);padding:0 5px;border-radius:4px">⊞ 整组打开</span>
+            </div>
+            <div class="mm-sep" style="margin:6px 0"></div>
+            <div class="mm-row hi"><span class="l"><svg class="ic" width="11" height="11" style="color:var(--teal)"><use href="#i-layers"/></svg>以会话组打开全部 SSH (4)</span></div>
+            <div class="mm-row"><span class="l"><svg class="ic" width="11" height="11"><use href="#i-plus"/></svg>在此分组新建主机</span></div>
+          </div>
+          <div style="font-size:11px;color:var(--idle);line-height:1.45">自动过滤组内 SSH 主机并按分组名建组，已有活跃会话直接复用。</div>
+        </div>
+
+        <!-- 入口 3 -->
+        <div class="entry-card">
+          <div class="entry-tag"><span class="entry-num">3</span>标签拖拽合并（二期可选）</div>
+          <div class="drag-demo">
+            <div class="drag-tabs">
+              <span class="drag-tab target"><svg class="ic" width="11" height="11" style="color:var(--teal)"><use href="#i-layers"/></svg>web-prod-01</span>
+              <span class="drag-tab" style="opacity:.45">bastion-gw</span>
+            </div>
+            <div class="drag-ghost"><span style="width:5px;height:5px;border-radius:50%;background:var(--magenta)"></span>redis-cache-01 <span style="color:var(--teal);font-size:9.5px">+ 合并进组</span></div>
+            <div style="font-size:10px;color:var(--teal);text-align:center;background:rgba(67,193,160,.08);border-radius:4px;padding:3px">松手合并为会话组</div>
+          </div>
+          <div style="font-size:11px;color:var(--idle);line-height:1.45">拖着标签压到另一 SSH 标签/组标签中心即合并；拖到左右边缘仍走 Dock 原生分栏。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 画板 B：广播三态视觉对比 -->
+    <div class="board">
+      <div class="board-head">
+        <div class="board-title">画板 B · 命令广播三态视觉层级对比 <span class="pill-tag warn">琥珀语义 · 防误触</span></div>
+        <div class="board-sub">复用 <code>palette::amber()</code>（#d9a03c，项目中已承担「停下来看一眼 / 注意」语义），广播关闭时零视觉负担，开启后余光扫一眼即知哪些机器会同步收到敲键。</div>
+      </div>
+
+      <div class="state-compare">
+        <!-- 状态 1：关 -->
+        <div class="mini-frame">
+          <div class="mf-bar">
+            <span style="color:var(--fg);font-weight:600">Web 集群 · 4</span>
+            <span style="color:var(--idle);border:1px solid var(--border);border-radius:4px;padding:0 5px">[ ] 广播</span>
+          </div>
+          <div class="mf-grid">
+            <div class="mf-pane foc"><div class="mf-ph"><span style="color:var(--fg)">● web-01</span><span style="color:var(--sky)">焦点</span></div><div class="mf-body">$ top<span style="color:var(--teal)">▊</span></div></div>
+            <div class="mf-pane"><div class="mf-ph"><span>● web-02</span></div><div class="mf-body">$ tail -f …</div></div>
+            <div class="mf-pane"><div class="mf-ph"><span>● web-03</span></div><div class="mf-body">$ free -h</div></div>
+            <div class="mf-pane"><div class="mf-ph"><span>● web-04</span></div><div class="mf-body">$ ss -tln</div></div>
+          </div>
+          <div class="mf-cap"><b>广播关闭</b>：与现有单会话分屏视觉一致，仅焦点窗格亮描边，互不干扰。</div>
+        </div>
+
+        <!-- 状态 2：全员广播 -->
+        <div class="mini-frame">
+          <div class="mf-bar amb">
+            <span style="font-weight:600">Web 集群 · 4</span>
+            <span style="font-weight:600">✓ 广播中 4/4</span>
+          </div>
+          <div class="mf-grid">
+            <div class="mf-pane amb foc"><div class="mf-ph"><span>● web-01</span><span style="color:var(--amber)">📡</span></div><div class="mf-body" style="color:var(--amber)">$ nginx -t▊</div></div>
+            <div class="mf-pane amb"><div class="mf-ph"><span>● web-02</span><span style="color:var(--amber)">📡</span></div><div class="mf-body" style="color:var(--amber)">$ nginx -t▊</div></div>
+            <div class="mf-pane amb"><div class="mf-ph"><span>● web-03</span><span style="color:var(--amber)">📡</span></div><div class="mf-body" style="color:var(--amber)">$ nginx -t▊</div></div>
+            <div class="mf-pane amb"><div class="mf-ph"><span>● web-04</span><span style="color:var(--amber)">📡</span></div><div class="mf-body" style="color:var(--amber)">$ nginx -t▊</div></div>
+          </div>
+          <div class="mf-cap"><b>全员广播</b>：顶栏与四格齐亮琥珀框＋同步光标，输入同步流向全部机器。</div>
+        </div>
+
+        <!-- 状态 3：静音 + 断线混合 -->
+        <div class="mini-frame">
+          <div class="mf-bar amb">
+            <span style="font-weight:600">Web 集群 · 4</span>
+            <span style="font-weight:600">✓ 广播中 2/4</span>
+          </div>
+          <div class="mf-grid">
+            <div class="mf-pane amb foc"><div class="mf-ph"><span>● web-01</span><span style="color:var(--amber)">📡</span></div><div class="mf-body" style="color:var(--amber)">$ uptime▊</div></div>
+            <div class="mf-pane amb"><div class="mf-ph"><span>● web-02</span><span style="color:var(--amber)">📡</span></div><div class="mf-body" style="color:var(--amber)">$ uptime▊</div></div>
+            <div class="mf-pane"><div class="mf-ph"><span>● web-03</span><span style="color:var(--idle)">静音</span></div><div class="mf-body">$ vim conf</div></div>
+            <div class="mf-pane off"><div class="mf-ph"><span style="color:var(--coral)">● web-04</span><span style="color:var(--coral)">跳过</span></div><div class="mf-body" style="color:var(--coral)">连接已断开</div></div>
+          </div>
+          <div class="mf-cap"><b>混合排除态</b>：灰显静音格与断线格一眼区分，绝不误伤正在编文件的节点。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 画板 C：窗格 24px 紧凑顶条字典 & 最大化状态 -->
+    <div class="board">
+      <div class="board-head">
+        <div class="board-title">画板 C · 24px 窗格顶条状态字典 &amp; 单窗格最大化 <span class="pill-tag alt">仅占 1 行终端高度</span></div>
+        <div class="board-sub">不同主机的分屏必须让人一眼认出「这格是哪台机」，同时尽量不吃掉终端行数：24px 紧凑单行集齐身份、广播控制、临时放大、拆出与关闭。</div>
+      </div>
+
+      <div class="strip-list">
+        <div class="strip-row">
+          <span class="strip-lbl">常态未聚焦</span>
+          <div class="strip-demo">
+            <div class="pane-head" style="cursor:default">
+              <div class="ph-left"><span class="ph-dot"></span><span class="ph-name">web-prod-02</span><span class="ph-addr">root@10.0.1.12</span></div>
+              <div class="ph-right">
+                <span class="ph-btn"><svg class="ic" width="11" height="11"><use href="#i-max"/></svg></span>
+                <span class="ph-btn"><svg class="ic" width="11" height="11"><use href="#i-detach"/></svg></span>
+                <span class="ph-btn"><svg class="ic" width="11" height="11"><use href="#i-x"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-row">
+          <span class="strip-lbl">聚焦态</span>
+          <div class="strip-demo foc">
+            <div class="pane-head" style="background:rgba(255,255,255,.045);cursor:default">
+              <div class="ph-left"><span class="ph-dot"></span><span class="ph-name">web-prod-01</span><span class="ph-addr">root@10.0.1.11</span></div>
+              <div class="ph-right">
+                <span class="ph-btn" style="opacity:1"><svg class="ic" width="11" height="11"><use href="#i-max"/></svg></span>
+                <span class="ph-btn" style="opacity:1"><svg class="ic" width="11" height="11"><use href="#i-detach"/></svg></span>
+                <span class="ph-btn" style="opacity:1"><svg class="ic" width="11" height="11"><use href="#i-x"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-row">
+          <span class="strip-lbl" style="color:var(--amber)">广播接收中</span>
+          <div class="strip-demo amb-foc">
+            <div class="pane-head" style="background:rgba(217,160,60,.13);cursor:default">
+              <div class="ph-left"><span class="ph-dot"></span><span class="ph-name">web-prod-01</span><span class="ph-addr">root@10.0.1.11</span></div>
+              <div class="ph-right">
+                <span class="ph-bcast-chip"><svg class="ic" width="9.5" height="9.5"><use href="#i-radio"/></svg>广播</span>
+                <span class="ph-btn" style="opacity:1"><svg class="ic" width="11" height="11"><use href="#i-max"/></svg></span>
+                <span class="ph-btn" style="opacity:1"><svg class="ic" width="11" height="11"><use href="#i-detach"/></svg></span>
+                <span class="ph-btn" style="opacity:1"><svg class="ic" width="11" height="11"><use href="#i-x"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-row">
+          <span class="strip-lbl">单格已静音</span>
+          <div class="strip-demo">
+            <div class="pane-head" style="cursor:default">
+              <div class="ph-left"><span class="ph-dot"></span><span class="ph-name">web-prod-03</span><span class="ph-addr">root@10.0.1.13</span></div>
+              <div class="ph-right">
+                <span class="ph-bcast-chip muted"><svg class="ic" width="9.5" height="9.5"><use href="#i-radio-off"/></svg>已静音</span>
+                <span class="ph-btn"><svg class="ic" width="11" height="11"><use href="#i-max"/></svg></span>
+                <span class="ph-btn"><svg class="ic" width="11" height="11"><use href="#i-detach"/></svg></span>
+                <span class="ph-btn"><svg class="ic" width="11" height="11"><use href="#i-x"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-row">
+          <span class="strip-lbl" style="color:var(--coral)">连接已断开</span>
+          <div class="strip-demo off">
+            <div class="pane-head" style="cursor:default">
+              <div class="ph-left"><span class="ph-dot" style="background:var(--coral)"></span><span class="ph-name" style="color:var(--idle)">web-prod-04</span><span class="ph-addr">root@10.0.1.14</span></div>
+              <div class="ph-right">
+                <span class="ph-bcast-chip skip">已断开·跳过</span>
+                <span class="ph-btn" style="opacity:1;color:var(--teal)" title="重连"><svg class="ic" width="11" height="11"><use href="#i-refresh"/></svg></span>
+                <span class="ph-btn" style="opacity:1"><svg class="ic" width="11" height="11"><use href="#i-x"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 最大化横幅样例 -->
+      <div style="border:1px solid rgba(217,160,60,.42);border-radius:7px;overflow:hidden;margin-top:2px">
+        <div class="zoom-banner warn">
+          <span class="zl">
+            <svg class="ic" width="13" height="13" style="color:var(--amber)"><use href="#i-alert"/></svg>
+            <span>当前最大化查看 <b>web-prod-01</b> · 注意：命令广播仍开启中（3/4 台）</span>
+          </span>
+          <span class="zr">
+            <span class="mini-btn amb">暂停广播</span>
+            <span class="mini-btn">还原网格 <span class="kbd">Esc</span></span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 画板 D：广播输入机制对比 -->
+    <div class="board">
+      <div class="board-head">
+        <div class="board-title">画板 D · 命令广播输入机制方案对比 <span class="pill-tag rec">推荐方式 ①</span></div>
+        <div class="board-sub">两种业界常见广播形态对比；你的描述（勾选后在任意主机执行命令同步广播）天然契合「直接窗格按键同步」。</div>
+      </div>
+
+      <div class="mode-compare">
+        <div class="mc-card rec">
+          <h4>方式 ① 直接窗格按键同步 <span class="pill-tag rec">推荐默认</span></h4>
+          <p>不增加任何额外输入框，直接像平时一样在任意终端窗格内输入字符、回车、粘贴或按 <code>Ctrl+C</code>，字节流实时镜像到组内所有参与广播的窗格。</p>
+          <ul>
+            <li><span class="mk">✓</span><span>完全贴合原生终端手感（支持 <code>Tab</code> 补全、<code>Ctrl+C</code>、<code>sudo</code> 交互、<code>top</code> 退出）。</span></li>
+            <li><span class="mk">✓</span><span>零额外垂直占位，不挤压四宫格宝贵的终端行数。</span></li>
+            <li><span class="mk">✓</span><span>与左侧「命令片段」天然打通：点发送即广播全组。</span></li>
+          </ul>
+        </div>
+
+        <div class="mc-card">
+          <h4>方式 ② 底部独立广播命令栏 <span class="pill-tag muted">可选扩展</span></h4>
+          <p>在网格底部多出一条单行命令输入框，敲完一整行按回车统一派发给全组主机，各窗格内直接敲键仍只作用于单机。</p>
+          <div class="cmdbar-mock">
+            <span class="tag">广播 4台 &gt;</span>
+            <span style="flex:1;color:var(--fg)">systemctl status nginx</span>
+            <span class="kbd">↵</span>
+          </div>
+          <ul>
+            <li><span class="mk w">·</span><span>适合「只发单行批量命令」且担心交互按键误触的场景。</span></li>
+            <li><span class="mk w">·</span><span>缺点：无法处理 <code>Ctrl+C</code> / <code>y/n</code> 交互与方向键翻历史，且占用底部高度。</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <ul class="legend">
+        <li><span class="mark amb">!</span><span><b>高危命令防误触（可选）</b>：在方式 ① 下，若勾选「高危广播二次确认」，回车前检测到 <code>rm -rf</code> / <code>reboot</code> / <code>shutdown</code> / <code>mkfs</code> 等关键词时弹轻量确认条（上方沙箱点红色 <code>rm -rf</code> 按钮可体验）。</span></li>
+      </ul>
+    </div>
+
+  </div>
+
+  <!-- ═══════════════════ 三、工程落地与待确认设计点 ═══════════════════ -->
+  <div class="section-head">
+    <h2>三、工程落地架构、gpui-kit 复用与待确认设计点</h2>
+    <span class="hint">严格遵循 AGENTS.md 组件目录规范、120fps 渲染预算与 refs/ 零修改约束</span>
+  </div>
+
+  <div class="spec-grid">
+    <!-- 左：落点映射表 -->
+    <div class="spec-card">
+      <h3><svg class="ic" width="15" height="15" style="color:var(--teal)"><use href="#i-box"/></svg>组件落点与现有代码复用</h3>
+      <table class="spec-table">
+        <thead>
+          <tr><th style="width:30%">模块 / 组件</th><th style="width:32%">文件落点</th><th>职责与复用说明</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>会话组面板</b><br><code>SessionGroupPanel</code></td>
+            <td><code>src/ui/panels/session_group.rs</code></td>
+            <td>实现 <code>gpui_kit::component::dock::Panel</code>，作为中心区标签页持有 <code>Vec&lt;GroupMember&gt;</code>（直接复用已存在的 <code>Entity&lt;TerminalPanel&gt;</code>，移入/拆出不断线）；分屏复用 <code>h_resizable</code> / <code>v_resizable</code>。</td>
+          </tr>
+          <tr>
+            <td><b>会话组顶栏</b><br><code>SessionGroupBar</code></td>
+            <td><code>src/ui/bars/session_group.rs</code></td>
+            <td>32px 顶栏：组名、在线数、焦点面包屑、命令广播 <code>Checkbox</code> + 范围按钮、布局切换组、<code>+ 添加</code>、SFTP 跟随与更多菜单。</td>
+          </tr>
+          <tr>
+            <td><b>编组 / 添加浮层</b><br><code>SessionGroupPopover</code></td>
+            <td><code>src/ui/popovers/session_group.rs</code></td>
+            <td>按 <code>AGENTS.md</code> 规矩新建 <code>popovers/</code> 目录：承载「新建会话组」「添加会话」「广播目标勾选」三块轻量浮层。</td>
+          </tr>
+          <tr>
+            <td><b>输入广播钩子</b><br><code>InputTap</code></td>
+            <td><code>src/ui/panels/terminal/pane.rs</code></td>
+            <td>在 <code>TerminalPane</code> 发送字节（按键 / IME / 粘贴 / Snippet）处提供一个轻量事件/回调；当会话处于会话组且广播开启时，将字节镜像写入所有在线且未静音成员的 <code>send_bytes</code>。</td>
+          </tr>
+          <tr>
+            <td><b>右栏与底栏联动</b><br><code>ActiveCenterPanel</code></td>
+            <td><code>src/ui/panels/terminal/mod.rs</code><br><code>src/ui/workspace.rs</code></td>
+            <td>扩展 <code>ActiveCenterPanel::in_center</code> 识别 <code>SessionGroupPanel</code> 并返回其当前聚焦成员的 <code>Entity&lt;TerminalPanel&gt;</code>，右侧监控 / Docker / 转发 / 历史 / AI 助手自动无缝跟随。</td>
+          </tr>
+          <tr>
+            <td><b>120fps 性能守则</b></td>
+            <td>无冗余嵌套 flex</td>
+            <td>每个成员仅套一层 1px 边框 + 24px 固定高度顶条，不在每个窗格内重复画 <code>SessionStatusBar</code>；广播态样式只改边色与顶条底色，避免每帧重排。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 右：需你拍板的 5 个设计决策 -->
+    <div class="spec-card">
+      <h3><svg class="ic" width="15" height="15" style="color:var(--amber)"><use href="#i-alert"/></svg>视觉评审待拍板（5 项）</h3>
+      <div class="decision-list">
+        <div class="dec-item">
+          <div class="dec-no">1</div>
+          <div class="dec-body">
+            <div class="dec-q">命令广播的输入形态</div>
+            <div class="dec-opt">默认采用 <b>方式 ① 直接在任意窗格敲键实时同步</b>（不占额外底部空间，支持 <code>Ctrl+C</code> / <code>Tab</code> / 交互式命令），是否满意？还是希望同时支持底部独立广播输入框？</div>
+          </div>
+        </div>
+        <div class="dec-item">
+          <div class="dec-no">2</div>
+          <div class="dec-body">
+            <div class="dec-q">广播开启时的视觉警示强度</div>
+            <div class="dec-opt">当前用 <b>琥珀色顶栏胶囊 + 接收窗格 1px 琥珀边框 + 24px 顶条 📡 微标</b>（支持单格点一下临时静音）。这个警示感够不够醒目，还是希望更克制 / 更强烈？</div>
+          </div>
+        </div>
+        <div class="dec-item">
+          <div class="dec-no">3</div>
+          <div class="dec-body">
+            <div class="dec-q">会话组是否需要持久化保存？</div>
+            <div class="dec-opt"><b>方案 A（推荐首版）</b>：会话组是运行期临时工作区，同时支持从左侧「主机分组」右键一键以会话组打开（复用现有分组，不增加概念负担）；<b>方案 B</b>：额外存数据库，支持保存自定义跨分组的会话组模板。</div>
+          </div>
+        </div>
+        <div class="dec-item">
+          <div class="dec-no">4</div>
+          <div class="dec-body">
+            <div class="dec-q">组内数量上限与超过 4 台的排布</div>
+            <div class="dec-opt">单会话分屏目前 4 宫格封顶；会话组建议 <b>默认支持到 6 台（3×2 网格）或最多 9 台（3×3）</b>，并支持点击任意窗格 <code>⤢</code> 临时最大化查看，是否够用？</div>
+          </div>
+        </div>
+        <div class="dec-item">
+          <div class="dec-no">5</div>
+          <div class="dec-body">
+            <div class="dec-q">高危广播命令二次确认 &amp; 最大化时广播行为</div>
+            <div class="dec-opt">① 广播时敲 <code>rm -rf</code> / <code>reboot</code> 等高危命令是否需要弹出轻量二次确认？② 点 <code>⤢</code> 最大化看单台机器时，是否希望 <b>自动暂停广播</b>（还原后再提示恢复），防止忘关广播误操作？</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════════════
+// 交互式数据模型与状态
+// ════════════════════════════════════════════════════════════════════
+const ALL_HOSTS = [
+  { id: 'web-prod-01', group: '生产 Web 集群', user: 'root', ip: '10.0.1.11', plat: 'Ubuntu', cwd: '/etc/nginx', rtt: 11, cpu: 24, mem: 61, disk: 48, down: '1.2 MB/s', up: '340 KB/s', load: '0.42, 0.38, 0.31', upDays: '42 days', diskLine: '/dev/vda1        80G   38G   42G  48% /' },
+  { id: 'web-prod-02', group: '生产 Web 集群', user: 'root', ip: '10.0.1.12', plat: 'Ubuntu', cwd: '/etc/nginx', rtt: 13, cpu: 31, mem: 64, disk: 52, down: '980 KB/s', up: '290 KB/s', load: '0.58, 0.49, 0.44', upDays: '42 days', diskLine: '/dev/vda1        80G   41G   39G  52% /' },
+  { id: 'web-prod-03', group: '生产 Web 集群', user: 'root', ip: '10.0.1.13', plat: 'Ubuntu', cwd: '/var/log/nginx', rtt: 15, cpu: 19, mem: 55, disk: 44, down: '740 KB/s', up: '215 KB/s', load: '0.29, 0.31, 0.28', upDays: '42 days', diskLine: '/dev/vda1        80G   35G   45G  44% /' },
+  { id: 'web-prod-04', group: '生产 Web 集群', user: 'root', ip: '10.0.1.14', plat: 'Ubuntu', cwd: '/etc/nginx', rtt: 14, cpu: 27, mem: 58, disk: 51, down: '1.1 MB/s', up: '310 KB/s', load: '0.46, 0.41, 0.39', upDays: '19 days', diskLine: '/dev/vda1        80G   40G   40G  51% /' },
+  { id: 'web-edge-05', group: '生产 Web 集群', user: 'root', ip: '10.0.1.15', plat: 'Debian', cwd: '/etc/nginx', rtt: 22, cpu: 36, mem: 67, disk: 59, down: '1.8 MB/s', up: '520 KB/s', load: '0.71, 0.62, 0.55', upDays: '19 days', diskLine: '/dev/vda1        80G   47G   33G  59% /' },
+  { id: 'web-edge-06', group: '生产 Web 集群', user: 'root', ip: '10.0.1.16', plat: 'Debian', cwd: '/etc/nginx', rtt: 24, cpu: 22, mem: 52, disk: 41, down: '620 KB/s', up: '185 KB/s', load: '0.33, 0.29, 0.25', upDays: '19 days', diskLine: '/dev/vda1        80G   33G   47G  41% /' },
+  { id: 'db-prod-01',  group: '核心数据层', user: 'postgres', ip: '10.0.2.10', plat: 'Rocky', cwd: '/var/lib/pgsql', rtt: 8,  cpu: 54, mem: 82, disk: 71, down: '4.6 MB/s', up: '3.1 MB/s', load: '1.84, 1.62, 1.50', upDays: '96 days', diskLine: '/dev/nvme0n1p1  500G  355G  145G  71% /' },
+  { id: 'db-replica-02', group: '核心数据层', user: 'postgres', ip: '10.0.2.11', plat: 'Rocky', cwd: '/var/lib/pgsql', rtt: 9,  cpu: 41, mem: 76, disk: 69, down: '3.2 MB/s', up: '1.4 MB/s', load: '1.12, 1.05, 0.98', upDays: '96 days', diskLine: '/dev/nvme0n1p1  500G  345G  155G  69% /' },
+  { id: 'redis-cache-01', group: '核心数据层', user: 'ops', ip: '10.0.2.21', plat: 'Alpine', cwd: '/etc/redis', rtt: 6,  cpu: 12, mem: 47, disk: 23, down: '860 KB/s', up: '790 KB/s', load: '0.18, 0.21, 0.19', upDays: '128 days', diskLine: '/dev/vda1        40G    9G   31G  23% /' },
+  { id: 'bastion-gw',  group: '核心数据层', user: 'admin', ip: '10.0.0.1', plat: 'Ubuntu', cwd: '/home/admin', rtt: 5,  cpu: 8,  mem: 29, disk: 18, down: '140 KB/s', up: '110 KB/s', load: '0.07, 0.09, 0.08', upDays: '210 days', diskLine: '/dev/vda1        40G    7G   33G  18% /' },
+];
+
+function hostMeta(id) { return ALL_HOSTS.find(h => h.id === id); }
+
+function makeMember(hostId, extraLines = [], muted = false, online = true) {
+  const h = hostMeta(hostId);
+  return {
+    hostId,
+    online,
+    muted,
+    draft: '',
+    lines: [
+      { type: 'dim', text: `Last login: Wed Dec  2 22:18:04 2026 from 10.0.0.1` },
+      { type: 'cmd', text: 'hostname -I && nginx -v 2>&1', bcast: false },
+      { type: 'out', text: `${h.ip} \nnginx version: nginx/1.26.2 (${h.plat})` },
+      ...extraLines,
+    ]
+  };
+}
+
+const state = {
+  tabs: [
+    {
+      id: 'grp-web',
+      kind: 'group',
+      name: '生产 Web 集群',
+      broadcast: true,
+      layout: 'auto', // auto | cols | rows | quad
+      focusedHostId: 'web-prod-01',
+      zoomedHostId: null,
+      sftpOpen: false,
+      members: [
+        makeMember('web-prod-01'),
+        makeMember('web-prod-02'),
+        makeMember('web-prod-03'),
+        makeMember('web-prod-04'),
+      ]
+    },
+    {
+      id: 'grp-db',
+      kind: 'group',
+      name: '主从数据库',
+      broadcast: false,
+      layout: 'cols',
+      focusedHostId: 'db-prod-01',
+      zoomedHostId: null,
+      sftpOpen: false,
+      members: [
+        {
+          hostId: 'db-prod-01', online: true, muted: false, draft: '',
+          lines: [
+            { type: 'dim', text: 'PostgreSQL 16.4 (Primary) · 10.0.2.10' },
+            { type: 'cmd', text: 'pg_isready && psql -c "SELECT client_addr, state FROM pg_stat_replication;"' },
+            { type: 'ok', text: '/var/run/postgresql:5432 - accepting connections' },
+            { type: 'out', text: ' 10.0.2.11 | streaming' },
+          ]
+        },
+        {
+          hostId: 'db-replica-02', online: true, muted: false, draft: '',
+          lines: [
+            { type: 'dim', text: 'PostgreSQL 16.4 (Standby) · 10.0.2.11' },
+            { type: 'cmd', text: 'psql -c "SELECT pg_is_in_recovery(), now() - pg_last_xact_replay_timestamp() AS lag;"' },
+            { type: 'out', text: ' t | 00:00:00.012' },
+          ]
+        }
+      ]
+    },
+    {
+      id: 'tab-redis',
+      kind: 'single',
+      hostId: 'redis-cache-01',
+      online: true,
+      draft: '',
+      lines: [
+        { type: 'dim', text: 'Redis 7.2.5 · 10.0.2.21' },
+        { type: 'cmd', text: 'redis-cli info memory | grep used_memory_human' },
+        { type: 'ok', text: 'used_memory_human:3.82G' },
+      ]
+    },
+    {
+      id: 'tab-bastion',
+      kind: 'single',
+      hostId: 'bastion-gw',
+      online: true,
+      draft: '',
+      lines: [
+        { type: 'dim', text: 'Jump Host · 10.0.0.1' },
+        { type: 'cmd', text: 'who' },
+        { type: 'out', text: 'admin    pts/0  2026-12-02 21:40 (192.168.1.24)' },
+      ]
+    }
+  ],
+  activeTabId: 'grp-web',
+  openPopover: null, // 'scope' | 'add' | 'create' | 'menu'
+  pendingDangerCmd: null,
+  createSelection: new Set(['redis-cache-01', 'bastion-gw']),
+  sidebarOpen: true,
+};
+
+function activeTab() { return state.tabs.find(t => t.id === state.activeTabId) || state.tabs[0]; }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function activeTargetsForGroup(tab) {
+  return tab.members.filter(m => m.online && !m.muted);
+}
+
+function getAllOpenHostMembership() {
+  const map = new Map(); // hostId -> { tabId, tabName, isGroup }
+  for (const t of state.tabs) {
+    if (t.kind === 'group') {
+      for (const m of t.members) map.set(m.hostId, { tabId: t.id, tabName: t.name, isGroup: true, online: m.online });
+    } else {
+      map.set(t.hostId, { tabId: t.id, tabName: t.hostId, isGroup: false, online: t.online });
+    }
+  }
+  return map;
+}
+
+// ── 模拟命令输出（每台主机各出真实差异化结果）──
+function simulateOutput(hostId, cmd) {
+  const h = hostMeta(hostId);
+  const c = cmd.trim();
+  if (!c) return [];
+  if (c === 'uptime') {
+    return [{ type: 'out', text: ` 22:58:41 up ${h.upDays},  1 user,  load average: ${h.load}` }];
+  }
+  if (c === 'nginx -t') {
+    return [
+      { type: 'out', text: `nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` },
+      { type: 'ok',  text: `nginx: configuration file /etc/nginx/nginx.conf test is successful` }
+    ];
+  }
+  if (c === 'df -h /') {
+    return [
+      { type: 'dim', text: `Filesystem      Size  Used Avail Use% Mounted on` },
+      { type: 'out', text: h.diskLine }
+    ];
+  }
+  if (c.startsWith('systemctl reload nginx')) {
+    return [{ type: 'ok', text: `[OK] Reloaded nginx.service on ${h.id} (${h.ip})` }];
+  }
+  if (c.startsWith('rm -rf')) {
+    return [{ type: 'warn', text: `[已执行] cleaned /tmp/cache/* on ${h.id} (freed 128M)` }];
+  }
+  if (c === 'whoami') {
+    return [{ type: 'out', text: `${h.user}@${h.id}` }];
+  }
+  if (c === 'ls' || c === 'll') {
+    return [{ type: 'out', text: `conf.d/  nginx.conf  mime.types  sites-enabled/  ssl/` }];
+  }
+  return [{ type: 'ok', text: `[${h.id} · ${h.ip}] executed: ${c}` }];
+}
+
+function isDangerousCommand(cmd) {
+  return /\b(rm\s+-rf|reboot|shutdown|poweroff|mkfs|dd\s+if=)\b/i.test(cmd);
+}
+
+function executeCommand(cmd, forceBroadcast = null) {
+  const tab = activeTab();
+  if (!tab) return;
+
+  if (cmd === '__clear') {
+    if (tab.kind === 'group') {
+      const targets = tab.broadcast ? activeTargetsForGroup(tab) : tab.members.filter(m => m.hostId === tab.focusedHostId);
+      targets.forEach(m => { m.lines = []; m.draft = ''; });
+    } else {
+      tab.lines = []; tab.draft = '';
+    }
+    renderAll();
+    return;
+  }
+
+  if (tab.kind === 'single') {
+    tab.lines.push({ type: 'cmd', text: cmd, bcast: false });
+    tab.lines.push(...simulateOutput(tab.hostId, cmd));
+    tab.draft = '';
+    renderAll();
+    return;
+  }
+
+  const focusedMember = tab.members.find(m => m.hostId === tab.focusedHostId);
+  const focusedIsMuted = !!(focusedMember && focusedMember.muted);
+  const shouldBroadcast = forceBroadcast !== null
+    ? forceBroadcast
+    : (tab.broadcast && !focusedIsMuted);
+  if (shouldBroadcast && forceBroadcast === null && isDangerousCommand(cmd)) {
+    const targets = activeTargetsForGroup(tab);
+    if (targets.length > 1) {
+      state.pendingDangerCmd = cmd;
+      document.getElementById('dt-cnt').textContent = targets.length;
+      document.getElementById('dt-cmd').textContent = cmd;
+      document.getElementById('danger-toast').classList.add('open');
+      return;
+    }
+  }
+
+  const targets = shouldBroadcast
+    ? activeTargetsForGroup(tab)
+    : tab.members.filter(m => m.hostId === tab.focusedHostId && m.online);
+
+  targets.forEach(m => {
+    m.lines.push({ type: 'cmd', text: cmd, bcast: shouldBroadcast && targets.length > 1 });
+    m.lines.push(...simulateOutput(m.hostId, cmd));
+    m.draft = '';
+  });
+  renderAll();
+}
+
+// ── 渲染左侧主机列表 ──
+function renderHostSidebar() {
+  const membership = getAllOpenHostMembership();
+  const list = document.getElementById('host-list');
+  const groups = ['生产 Web 集群', '核心数据层'];
+  let html = '';
+  let liveCount = 0;
+
+  groups.forEach(gName => {
+    const hosts = ALL_HOSTS.filter(h => h.group === gName);
+    const hasLive = hosts.some(h => membership.has(h.id) && membership.get(h.id).online);
+    html += `
+      <div class="hs-group" data-open-folder="${esc(gName)}">
+        <svg class="ic" width="12" height="12" style="color:var(--idle)"><use href="#i-chev-d"/></svg>
+        <span class="gname">${esc(gName)}</span>
+        ${hasLive ? '<span class="gdot"></span>' : ''}
+        <span class="gcnt">${hosts.length}</span>
+        <button class="gopen" data-open-group-folder="${esc(gName)}" title="将该分组内 SSH 主机一键以会话组打开">
+          <svg class="ic" width="10" height="10"><use href="#i-layers"/></svg><span>整组打开</span>
+        </button>
+      </div>
+    `;
+    hosts.forEach(h => {
+      const mem = membership.get(h.id);
+      const isLive = !!(mem && mem.online);
+      if (isLive) liveCount++;
+      const tab = activeTab();
+      const isSel = tab && ((tab.kind === 'group' && tab.focusedHostId === h.id) || (tab.kind === 'single' && tab.hostId === h.id));
+      const shortGrp = mem && mem.isGroup ? (mem.tabName.length > 5 ? mem.tabName.slice(0, 5) + '…' : mem.tabName) : '';
+
+      html += `
+        <div class="hcard ${isLive ? 'live' : ''} ${isSel ? 'sel' : ''}" data-host-click="${h.id}">
+          <div class="htile"><svg class="ic" width="13.5" height="13.5"><use href="#i-term"/></svg></div>
+          <div class="hmeta">
+            <div class="hrow1">
+              <span class="hname">${esc(h.id)}</span>
+              ${mem && mem.isGroup
+                ? `<span class="hgrp-tag">${esc(shortGrp)}</span>`
+                : `<span class="hplat">${esc(h.plat)}</span>`
+              }
+            </div>
+            <div class="haddr">${esc(h.user)}@${esc(h.ip)}</div>
+          </div>
+        </div>
+      `;
+    });
+  });
+
+  list.innerHTML = html;
+  document.getElementById('sidebar-live-cnt').textContent = `${liveCount} 已连接`;
+
+  list.querySelectorAll('[data-open-group-folder]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const folder = btn.dataset.openGroupFolder;
+      if (folder === '生产 Web 集群') {
+        state.activeTabId = 'grp-web';
+      } else {
+        state.activeTabId = 'grp-db';
+      }
+      renderAll();
+    });
+  });
+
+  list.querySelectorAll('[data-host-click]').forEach(el => {
+    el.addEventListener('click', () => {
+      const hid = el.dataset.hostClick;
+      const mem = getAllOpenHostMembership().get(hid);
+      if (mem) {
+        state.activeTabId = mem.tabId;
+        const t = activeTab();
+        if (t.kind === 'group') {
+          t.focusedHostId = hid;
+          if (t.zoomedHostId && t.zoomedHostId !== hid) t.zoomedHostId = null;
+        }
+        renderAll();
+      } else {
+        // 打开为新独立标签
+        const id = 'tab-' + hid;
+        state.tabs.push({ id, kind: 'single', hostId: hid, online: true, draft: '', lines: makeMember(hid).lines });
+        state.activeTabId = id;
+        renderAll();
+      }
+    });
+  });
+}
+
+// ── 渲染 TabBar ──
+function renderTabs() {
+  const strip = document.getElementById('tab-strip');
+  strip.innerHTML = state.tabs.map(t => {
+    const active = t.id === state.activeTabId;
+    if (t.kind === 'group') {
+      const targetCnt = activeTargetsForGroup(t).length;
+      return `
+        <div class="dtab is-group ${active ? 'active' : ''} ${t.broadcast ? 'broadcasting' : ''}" data-tab-id="${t.id}">
+          <svg class="ic g-ico" width="12.5" height="12.5" style="${t.broadcast ? 'color:var(--amber)' : ''}"><use href="#i-layers"/></svg>
+          <span>${esc(t.name)}</span>
+          <span class="tcnt">${t.members.length}</span>
+          ${t.broadcast ? `<span class="tbcast"><svg class="ic" width="9.5" height="9.5"><use href="#i-radio"/></svg>${targetCnt}</span>` : ''}
+          <span class="tclose" data-close-tab="${t.id}" title="关闭会话组"><svg class="ic" width="11" height="11"><use href="#i-x"/></svg></span>
+        </div>
+      `;
+    }
+    return `
+      <div class="dtab ${active ? 'active' : ''}" data-tab-id="${t.id}">
+        <span class="tdot" style="${t.online ? '' : 'background:var(--idle)'}"></span>
+        <span>${esc(t.hostId)}</span>
+        <span class="tclose" data-close-tab="${t.id}" title="关闭会话"><svg class="ic" width="11" height="11"><use href="#i-x"/></svg></span>
+      </div>
+    `;
+  }).join('');
+
+  strip.querySelectorAll('[data-tab-id]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.activeTabId = el.dataset.tabId;
+      state.openPopover = null;
+      renderAll();
+    });
+  });
+  strip.querySelectorAll('[data-close-tab]').forEach(el => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.tabs.length <= 1) return;
+      const cid = el.dataset.closeTab;
+      state.tabs = state.tabs.filter(t => t.id !== cid);
+      if (state.activeTabId === cid) state.activeTabId = state.tabs[0].id;
+      renderAll();
+    });
+  });
+}
+
+// ── 渲染顶栏（会话组 vs 独立标签）──
+function renderTopBar() {
+  const slot = document.getElementById('top-session-bar');
+  const tab = activeTab();
+  if (!tab) { slot.innerHTML = ''; return; }
+
+  if (tab.kind === 'single') {
+    const h = hostMeta(tab.hostId);
+    slot.innerHTML = `
+      <div class="single-info-bar">
+        <div class="gb-left">
+          <span class="ph-dot" style="background:${tab.online ? 'var(--green)' : 'var(--idle)'}"></span>
+          <span style="font-family:var(--mono);font-weight:600;color:var(--fg)">${esc(h.user)}@${esc(h.ip)}</span>
+          <span class="gb-sep">|</span>
+          <span style="font-family:var(--mono);color:var(--sky)">${esc(h.cwd)}</span>
+        </div>
+        <div class="gb-right">
+          <button class="bar-btn add-btn" id="btn-single-join-grp" title="把当前独立会话加入一个会话组">
+            <svg class="ic" width="11.5" height="11.5" style="color:var(--teal)"><use href="#i-layers"/></svg>
+            <span>加入会话组</span>
+          </button>
+          <span class="bar-div"></span>
+          <span class="split-group" title="单会话分屏">
+            <button class="icon-btn active" style="width:21px;height:21px"><svg class="ic" width="11.5" height="11.5"><use href="#i-square"/></svg></button>
+            <button class="icon-btn" style="width:21px;height:21px"><svg class="ic" width="11.5" height="11.5"><use href="#i-rows"/></svg></button>
+            <button class="icon-btn" style="width:21px;height:21px"><svg class="ic" width="11.5" height="11.5"><use href="#i-cols"/></svg></button>
+            <button class="icon-btn" style="width:21px;height:21px"><svg class="ic" width="11.5" height="11.5"><use href="#i-grid"/></svg></button>
+          </span>
+          <button class="bar-btn"><svg class="ic" width="11.5" height="11.5"><use href="#i-folder-sync"/></svg>SFTP</button>
+          <button class="bar-btn"><svg class="ic" width="11.5" height="11.5"><use href="#i-refresh"/></svg>重连</button>
+        </div>
+      </div>
+    `;
+    document.getElementById('btn-single-join-grp').addEventListener('click', () => {
+      // 直接吸收进第一个会话组
+      const grp = state.tabs.find(t => t.kind === 'group');
+      if (grp) {
+        grp.members.push({ hostId: tab.hostId, online: tab.online, muted: false, draft: '', lines: tab.lines });
+        grp.focusedHostId = tab.hostId;
+        state.tabs = state.tabs.filter(t => t.id !== tab.id);
+        state.activeTabId = grp.id;
+        renderAll();
+      }
+    });
+    return;
+  }
+
+  const onlineCnt = tab.members.filter(m => m.online).length;
+  const totalCnt = tab.members.length;
+  const bcastTargets = activeTargetsForGroup(tab).length;
+  const focHost = hostMeta(tab.focusedHostId) || hostMeta(tab.members[0]?.hostId);
+
+  slot.innerHTML = `
+    <div class="group-bar ${tab.broadcast ? 'broadcasting' : ''}">
+      <div class="gb-left">
+        <span class="gb-name-pill">
+          <svg class="ic g-ico" width="13" height="13"><use href="#i-layers"/></svg>
+          <span>${esc(tab.name)}</span>
+        </span>
+        <span class="gb-online ${onlineCnt < totalCnt ? 'partial' : ''}">${onlineCnt}/${totalCnt} 在线</span>
+        <span class="gb-sep">|</span>
+        ${focHost ? `
+          <span class="gb-focus">
+            <span>焦点</span>
+            <span class="fn">${esc(focHost.id)}</span>
+            <span class="fcwd">${esc(focHost.cwd)}</span>
+          </span>
+        ` : ''}
+      </div>
+
+      <div class="gb-right">
+        <!-- 命令广播主控件 -->
+        <div class="bcast-control ${tab.broadcast ? 'on' : ''}">
+          <button class="bcast-main" id="btn-toggle-bcast" title="勾选后在任意窗格敲键同步广播到组内主机（快捷键 ⌘⇧B）">
+            <span class="chk-box">${tab.broadcast ? '<svg class="ic" width="9.5" height="9.5" style="stroke-width:2.8"><use href="#i-check"/></svg>' : ''}</span>
+            <svg class="ic" width="12.5" height="12.5"><use href="#i-radio"/></svg>
+            <span>${tab.broadcast ? '命令广播中' : '命令广播'}</span>
+            <span class="bcast-pulse"></span>
+          </button>
+          <button class="bcast-scope-btn" id="btn-bcast-scope" title="精细勾选组内参与广播的主机">
+            <span>${bcastTargets}/${totalCnt}</span>
+            <svg class="ic" width="10" height="10"><use href="#i-chev-d"/></svg>
+          </button>
+        </div>
+
+        <span class="bar-div"></span>
+
+        <!-- 分屏布局档位 -->
+        <span class="split-group" title="切换组内分屏排列">
+          <button class="icon-btn ${tab.layout === 'auto' ? 'active' : ''}" data-layout="auto" style="width:22px;height:22px" title="自动网格"><svg class="ic" width="12" height="12"><use href="#i-grid"/></svg></button>
+          <button class="icon-btn ${tab.layout === 'cols' ? 'active' : ''}" data-layout="cols" style="width:22px;height:22px" title="左右并排"><svg class="ic" width="12" height="12"><use href="#i-cols"/></svg></button>
+          <button class="icon-btn ${tab.layout === 'rows' ? 'active' : ''}" data-layout="rows" style="width:22px;height:22px" title="上下叠放"><svg class="ic" width="12" height="12"><use href="#i-rows"/></svg></button>
+        </span>
+
+        <button class="bar-btn add-btn" id="btn-add-session" title="向当前会话组添加已有标签或新连接">
+          <svg class="ic" width="11.5" height="11.5"><use href="#i-plus"/></svg>
+          <span>添加</span>
+        </button>
+
+        <button class="bar-btn ${tab.sftpOpen ? 'sftp-on' : ''}" id="btn-toggle-sftp" title="展开当前焦点主机的底部 SFTP 文件栏">
+          <svg class="ic" width="11.5" height="11.5"><use href="#i-folder-sync"/></svg>
+          <span>SFTP</span>
+        </button>
+
+        <button class="icon-btn" id="btn-group-menu" style="width:22px;height:22px" title="会话组操作">
+          <svg class="ic" width="13" height="13"><use href="#i-dots"/></svg>
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-toggle-bcast').addEventListener('click', () => {
+    tab.broadcast = !tab.broadcast;
+    renderAll();
+  });
+  document.getElementById('btn-bcast-scope').addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.openPopover = state.openPopover === 'scope' ? null : 'scope';
+    renderPopovers();
+  });
+  document.getElementById('btn-add-session').addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.openPopover = state.openPopover === 'add' ? null : 'add';
+    renderPopovers();
+  });
+  document.getElementById('btn-toggle-sftp').addEventListener('click', () => {
+    tab.sftpOpen = !tab.sftpOpen;
+    renderAll();
+  });
+  document.getElementById('btn-group-menu').addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.openPopover = state.openPopover === 'menu' ? null : 'menu';
+    renderPopovers();
+  });
+  slot.querySelectorAll('[data-layout]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      tab.layout = btn.dataset.layout;
+      tab.zoomedHostId = null;
+      renderAll();
+    });
+  });
+}
+
+// ── 渲染放大横幅 ──
+function renderZoomBanner() {
+  const slot = document.getElementById('zoom-banner-slot');
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'group' || !tab.zoomedHostId) { slot.innerHTML = ''; return; }
+  const bcastCnt = activeTargetsForGroup(tab).length;
+  slot.innerHTML = `
+    <div class="zoom-banner ${tab.broadcast ? 'warn' : ''}">
+      <span class="zl">
+        <svg class="ic" width="13" height="13" style="color:${tab.broadcast ? 'var(--amber)' : 'var(--sky)'}"><use href="${tab.broadcast ? '#i-alert' : '#i-max'}"/></svg>
+        <span>最大化查看 <b>${esc(tab.zoomedHostId)}</b>${tab.broadcast ? ` · <b style="color:var(--amber)">命令广播仍开启中（${bcastCnt}/${tab.members.length} 台）</b>` : ' · 其余窗格仍在后台保持连接'}</span>
+      </span>
+      <span class="zr">
+        ${tab.broadcast ? '<button class="mini-btn amb" id="btn-zoom-pause-bcast">暂停广播</button>' : ''}
+        <button class="mini-btn" id="btn-unzoom">还原分屏网格 <span class="kbd">Esc</span></button>
+      </span>
+    </div>
+  `;
+  const pauseBtn = document.getElementById('btn-zoom-pause-bcast');
+  if (pauseBtn) pauseBtn.addEventListener('click', () => { tab.broadcast = false; renderAll(); });
+  document.getElementById('btn-unzoom').addEventListener('click', () => { tab.zoomedHostId = null; renderAll(); });
+}
+
+// ── 渲染终端分屏网格 ──
+function resolveLayoutClass(tab) {
+  if (tab.kind === 'single' || tab.zoomedHostId) return 'layout-single';
+  const n = tab.members.length;
+  if (n <= 1) return 'layout-single';
+  if (tab.layout === 'cols') return 'layout-cols';
+  if (tab.layout === 'rows') return 'layout-rows';
+  if (n === 2) return 'layout-cols';
+  if (n === 3) return 'layout-three';
+  if (n <= 4) return 'layout-quad';
+  return 'layout-six';
+}
+
+function renderTermLines(hostId, lines, draft, isBcastTarget, online) {
+  const h = hostMeta(hostId);
+  let out = lines.map(l => {
+    if (l.type === 'dim') return `<div class="t-line t-dim">${esc(l.text)}</div>`;
+    if (l.type === 'ok') return `<div class="t-line t-ok">${esc(l.text)}</div>`;
+    if (l.type === 'warn') return `<div class="t-line t-warn">${esc(l.text)}</div>`;
+    if (l.type === 'err') return `<div class="t-line t-err">${esc(l.text)}</div>`;
+    if (l.type === 'cmd') {
+      return `<div class="t-line"><span class="t-prompt">${esc(h.user)}@${esc(h.id)}</span>:<span class="t-path">${esc(h.cwd)}</span>$ <span class="${l.bcast ? 't-bcast-echo' : 't-cmd'}">${esc(l.text)}</span></div>`;
+    }
+    return `<div class="t-line">${esc(l.text)}</div>`;
+  }).join('');
+
+  if (online) {
+    out += `<div class="t-line"><span class="t-prompt">${esc(h.user)}@${esc(h.id)}</span>:<span class="t-path">${esc(h.cwd)}</span>$ <span class="${isBcastTarget ? 't-bcast-echo' : 't-cmd'}">${esc(draft)}</span><span class="t-cursor"></span></div>`;
+  } else {
+    out += `<div class="t-line t-err">Connection to ${esc(h.ip)} closed by remote host.</div>`;
+  }
+  return out;
+}
+
+function renderPanes() {
+  const stage = document.getElementById('pane-stage');
+  const tab = activeTab();
+  if (!tab) { stage.innerHTML = ''; return; }
+
+  stage.className = 'pane-stage ' + resolveLayoutClass(tab);
+  if (tab.kind === 'group') {
+    stage.style.setProperty('--pane-cols', Math.min(tab.members.length, 4));
+    stage.style.setProperty('--pane-rows', Math.min(tab.members.length, 4));
+  }
+
+  if (tab.kind === 'single') {
+    stage.innerHTML = `
+      <div class="pane-cell focused" data-pane-host="${tab.hostId}" style="border-color:transparent;border-radius:0">
+        <div class="pane-term" tabindex="0" data-term-host="${tab.hostId}">
+          ${renderTermLines(tab.hostId, tab.lines, tab.draft, false, tab.online)}
+        </div>
+      </div>
+    `;
+    bindTermKeyboard();
+    return;
+  }
+
+  const visibleMembers = tab.zoomedHostId
+    ? tab.members.filter(m => m.hostId === tab.zoomedHostId)
+    : tab.members;
+
+  stage.innerHTML = visibleMembers.map(m => {
+    const h = hostMeta(m.hostId);
+    const isFocused = m.hostId === tab.focusedHostId;
+    const isBcastTarget = tab.broadcast && m.online && !m.muted;
+    const isMuted = tab.broadcast && m.online && m.muted;
+    const isZoomed = tab.zoomedHostId === m.hostId;
+
+    const classes = ['pane-cell'];
+    if (isFocused) classes.push('focused');
+    if (isBcastTarget) classes.push('bcast-target');
+    if (isMuted) classes.push('bcast-muted');
+    if (!m.online) classes.push('offline');
+
+    let bcastChip = '';
+    if (tab.broadcast) {
+      if (!m.online) {
+        bcastChip = `<span class="ph-bcast-chip skip">已断开·跳过</span>`;
+      } else if (m.muted) {
+        bcastChip = `<button class="ph-bcast-chip muted" data-toggle-mute="${m.hostId}" title="点击恢复此窗格接收命令广播"><svg class="ic" width="9.5" height="9.5"><use href="#i-radio-off"/></svg>已静音</button>`;
+      } else {
+        bcastChip = `<button class="ph-bcast-chip" data-toggle-mute="${m.hostId}" title="正在接收命令广播；点击可单独静音此窗格"><svg class="ic" width="9.5" height="9.5"><use href="#i-radio"/></svg>广播</button>`;
+      }
+    }
+
+    return `
+      <div class="${classes.join(' ')}" data-pane-host="${m.hostId}">
+        <div class="pane-head" data-focus-pane="${m.hostId}">
+          <div class="ph-left">
+            <span class="ph-dot"></span>
+            <span class="ph-name">${esc(h.id)}</span>
+            <span class="ph-addr">${esc(h.user)}@${esc(h.ip)}</span>
+          </div>
+          <div class="ph-right">
+            ${bcastChip}
+            <button class="ph-btn" data-zoom-pane="${m.hostId}" title="${isZoomed ? '还原网格' : '临时最大化此窗格'}">
+              <svg class="ic" width="11" height="11"><use href="${isZoomed ? '#i-min' : '#i-max'}"/></svg>
+            </button>
+            <button class="ph-btn" data-detach-pane="${m.hostId}" title="拆出为独立标签页（不断开连接）">
+              <svg class="ic" width="11" height="11"><use href="#i-detach"/></svg>
+            </button>
+            <button class="ph-btn close" data-close-pane="${m.hostId}" title="关闭并断开此会话">
+              <svg class="ic" width="11" height="11"><use href="#i-x"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="pane-term" tabindex="0" data-term-host="${m.hostId}">
+          ${renderTermLines(m.hostId, m.lines, m.draft, isBcastTarget, m.online)}
+        </div>
+        ${!m.online ? `
+          <div class="offline-bar">
+            <span class="ol"><svg class="ic" width="13" height="13"><use href="#i-alert"/></svg><span>连接已断开${tab.broadcast ? ' · 广播已自动跳过' : ''}</span></span>
+            <button class="reconn-btn" data-reconn-pane="${m.hostId}">立即重连</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('');
+
+  // 滚动各终端到底部
+  stage.querySelectorAll('.pane-term').forEach(el => { el.scrollTop = el.scrollHeight; });
+
+  // 绑定窗格交互
+  stage.querySelectorAll('[data-pane-host]').forEach(el => {
+    el.addEventListener('mousedown', () => {
+      const hid = el.dataset.paneHost;
+      if (tab.focusedHostId !== hid) {
+        tab.focusedHostId = hid;
+        renderTopBar();
+        renderSftpDrawer();
+        renderStatusBar();
+        renderHostSidebar();
+        stage.querySelectorAll('.pane-cell').forEach(c => c.classList.toggle('focused', c.dataset.paneHost === hid));
+      }
+    });
+  });
+
+  stage.querySelectorAll('[data-toggle-mute]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const m = tab.members.find(x => x.hostId === btn.dataset.toggleMute);
+      if (m) { m.muted = !m.muted; renderAll(); }
+    });
+  });
+
+  stage.querySelectorAll('[data-zoom-pane]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hid = btn.dataset.zoomPane;
+      tab.zoomedHostId = tab.zoomedHostId === hid ? null : hid;
+      tab.focusedHostId = hid;
+      renderAll();
+    });
+  });
+
+  stage.querySelectorAll('[data-detach-pane]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hid = btn.dataset.detachPane;
+      const idx = tab.members.findIndex(x => x.hostId === hid);
+      if (idx === -1) return;
+      const [m] = tab.members.splice(idx, 1);
+      const newId = 'tab-' + m.hostId + '-' + Date.now();
+      state.tabs.push({ id: newId, kind: 'single', hostId: m.hostId, online: m.online, draft: m.draft, lines: m.lines });
+      if (tab.members.length === 0) {
+        state.tabs = state.tabs.filter(t => t.id !== tab.id);
+        state.activeTabId = newId;
+      } else {
+        if (tab.focusedHostId === hid) tab.focusedHostId = tab.members[0].hostId;
+        if (tab.zoomedHostId === hid) tab.zoomedHostId = null;
+      }
+      renderAll();
+    });
+  });
+
+  stage.querySelectorAll('[data-close-pane]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hid = btn.dataset.closePane;
+      tab.members = tab.members.filter(x => x.hostId !== hid);
+      if (tab.members.length === 0) {
+        state.tabs = state.tabs.filter(t => t.id !== tab.id);
+        state.activeTabId = state.tabs[0]?.id;
+      } else {
+        if (tab.focusedHostId === hid) tab.focusedHostId = tab.members[0].hostId;
+        if (tab.zoomedHostId === hid) tab.zoomedHostId = null;
+      }
+      renderAll();
+    });
+  });
+
+  stage.querySelectorAll('[data-reconn-pane]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const m = tab.members.find(x => x.hostId === btn.dataset.reconnPane);
+      if (m) {
+        m.online = true;
+        m.lines.push({ type: 'ok', text: 'Reconnected successfully.' });
+        renderAll();
+      }
+    });
+  });
+
+  bindTermKeyboard();
+}
+
+// ── 真实键盘实时输入与广播 ──
+function bindTermKeyboard() {
+  const stage = document.getElementById('pane-stage');
+  stage.querySelectorAll('.pane-term').forEach(el => {
+    el.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        e.stopPropagation();
+        const tab = activeTab();
+        if (tab && tab.kind === 'group') { tab.broadcast = !tab.broadcast; renderAll(); }
+        return;
+      }
+      if (e.key === 'Escape') {
+        const tab = activeTab();
+        if (tab && tab.kind === 'group' && tab.zoomedHostId) {
+          tab.zoomedHostId = null; renderAll(); return;
+        }
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const tab = activeTab();
+      const curMember = tab.kind === 'group' ? tab.members.find(m => m.hostId === el.dataset.termHost) : null;
+      const targets = tab.kind === 'single'
+        ? [tab]
+        : (tab.broadcast && curMember && !curMember.muted
+            ? activeTargetsForGroup(tab)
+            : tab.members.filter(m => m.hostId === el.dataset.termHost && m.online));
+
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const src = targets[0];
+        const cmd = src ? src.draft : '';
+        if (cmd.trim() === 'clear') { executeCommand('__clear'); return; }
+        executeCommand(cmd);
+        return;
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        targets.forEach(m => { m.draft = m.draft.slice(0, -1); });
+        renderPanes();
+        const focused = stage.querySelector(`[data-term-host="${el.dataset.termHost}"]`);
+        if (focused) focused.focus({ preventScroll: true });
+        return;
+      }
+      if (e.key.length === 1) {
+        e.preventDefault();
+        targets.forEach(m => { m.draft += e.key; });
+        renderPanes();
+        const focused = stage.querySelector(`[data-term-host="${el.dataset.termHost}"]`);
+        if (focused) focused.focus({ preventScroll: true });
+      }
+    });
+  });
+}
+
+// ── 渲染底部 SFTP 跟随抽屉 ──
+function renderSftpDrawer() {
+  const slot = document.getElementById('sftp-drawer-slot');
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'group' || !tab.sftpOpen) { slot.innerHTML = ''; return; }
+  const h = hostMeta(tab.focusedHostId) || hostMeta(tab.members[0]?.hostId);
+  if (!h) { slot.innerHTML = ''; return; }
+  slot.innerHTML = `
+    <div class="sftp-drawer">
+      <div class="sftp-head">
+        <span class="l">
+          <svg class="ic" width="12" height="12"><use href="#i-folder-sync"/></svg>
+          <span>SFTP · 跟随当前焦点主机 <b>${esc(h.id)}</b></span>
+          <span class="path">${esc(h.cwd)}</span>
+        </span>
+        <button class="icon-btn" id="btn-close-sftp" style="width:20px;height:20px"><svg class="ic" width="11" height="11"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="sftp-rows">
+        <div class="sftp-item"><svg class="ic" width="12" height="12" style="color:var(--coral)"><use href="#i-folder"/></svg>conf.d/</div>
+        <div class="sftp-item"><svg class="ic" width="12" height="12" style="color:var(--coral)"><use href="#i-folder"/></svg>sites-enabled/</div>
+        <div class="sftp-item"><svg class="ic" width="12" height="12" style="color:var(--coral)"><use href="#i-folder"/></svg>ssl/</div>
+        <div class="sftp-item"><svg class="ic" width="12" height="12" style="color:var(--sky)"><use href="#i-file"/></svg>nginx.conf <span style="color:var(--faint);margin-left:auto">3.4 KB</span></div>
+        <div class="sftp-item"><svg class="ic" width="12" height="12" style="color:var(--sky)"><use href="#i-file"/></svg>upstream-${esc(h.id)}.conf <span style="color:var(--faint);margin-left:auto">1.2 KB</span></div>
+        <div class="sftp-item"><svg class="ic" width="12" height="12" style="color:var(--idle)"><use href="#i-file"/></svg>mime.types <span style="color:var(--faint);margin-left:auto">5.1 KB</span></div>
+      </div>
+    </div>
+  `;
+  document.getElementById('btn-close-sftp').addEventListener('click', () => { tab.sftpOpen = false; renderAll(); });
+}
+
+// ── 渲染底部 SessionStatusBar ──
+function renderStatusBar() {
+  const bar = document.getElementById('status-bar');
+  const tab = activeTab();
+  if (!tab) return;
+
+  const isGroup = tab.kind === 'group';
+  const member = isGroup ? (tab.members.find(m => m.hostId === tab.focusedHostId) || tab.members[0]) : tab;
+  if (!member) return;
+  const h = hostMeta(member.hostId);
+  const online = member.online;
+  const gridText = isGroup && !tab.zoomedHostId && tab.members.length >= 4 ? '78×18' : (isGroup && !tab.zoomedHostId ? '84×38' : '168×38');
+  const bcastCnt = isGroup ? activeTargetsForGroup(tab).length : 0;
+
+  bar.innerHTML = `
+    <span class="sb-host ${online ? '' : 'off'}">
+      <span class="dot"></span>
+      <span>${esc(h.id)}</span>
+      ${isGroup ? '<span class="sb-focus-tag">焦点窗格</span>' : ''}
+    </span>
+    <span class="sb-cell"><span class="k">RTT</span><span class="v ${online ? 'ok' : ''}">${online ? h.rtt + 'ms' : '已断开'}</span></span>
+    <span class="sb-div"></span>
+    <span class="sb-cell"><span class="k">CPU</span><span class="v ${online && h.cpu > 50 ? 'warn' : ''}">${online ? h.cpu + '%' : '—'}</span></span>
+    <span class="sb-cell"><span class="k">MEM</span><span class="v ${online && h.mem > 80 ? 'bad' : (online && h.mem > 50 ? 'warn' : '')}">${online ? h.mem + '%' : '—'}</span></span>
+    <span class="sb-cell"><span class="k">DISK</span><span class="v">${online ? h.disk + '%' : '—'}</span></span>
+    <span class="sb-cell"><span class="k">↓</span><span class="v">${online ? h.down : '—'}</span></span>
+    <span class="sb-cell"><span class="k">↑</span><span class="v">${online ? h.up : '—'}</span></span>
+    <span class="sb-spacer"></span>
+    ${isGroup && tab.broadcast ? `
+      <span class="sb-bcast">
+        <svg class="ic" width="11.5" height="11.5"><use href="#i-radio"/></svg>
+        <span>广播至 ${bcastCnt}/${tab.members.length} 台</span>
+        <span class="kbd">⌘⇧B</span>
+      </span>
+      <span class="sb-div"></span>
+    ` : ''}
+    <span style="color:var(--faint)">${gridText}</span>
+  `;
+
+  // 同步外部控制栏与试验条提示
+  const summary = document.getElementById('sandbox-target-summary');
+  const ctrlBcast = document.getElementById('ctrl-bcast');
+  const ctrlBcastTxt = document.getElementById('ctrl-bcast-txt');
+  if (isGroup) {
+    ctrlBcast.classList.toggle('on', tab.broadcast);
+    ctrlBcastTxt.textContent = tab.broadcast ? `已开启 (${bcastCnt}/${tab.members.length})` : '已关闭';
+    summary.textContent = tab.broadcast ? `广播中 · ${bcastCnt}/${tab.members.length} 台` : `仅当前焦点 (${h.id})`;
+    summary.style.color = tab.broadcast ? 'var(--amber)' : 'var(--teal)';
+  } else {
+    ctrlBcast.classList.remove('on');
+    ctrlBcastTxt.textContent = '单会话模式';
+    summary.textContent = `单机标签 (${h.id})`;
+    summary.style.color = 'var(--teal)';
+  }
+}
+
+// ── 渲染浮层们 ──
+function renderPopovers() {
+  const popScope = document.getElementById('pop-bcast-scope');
+  const popAdd = document.getElementById('pop-add-session');
+  const popCreate = document.getElementById('pop-create-group');
+  const popMenu = document.getElementById('pop-group-menu');
+
+  [popScope, popAdd, popCreate, popMenu].forEach(p => p.classList.remove('open'));
+  const tab = activeTab();
+
+  if (state.openPopover === 'scope' && tab && tab.kind === 'group') {
+    popScope.classList.add('open');
+    const list = document.getElementById('pop-bcast-list');
+    list.innerHTML = tab.members.map(m => {
+      const h = hostMeta(m.hostId);
+      const on = m.online && !m.muted;
+      return `
+        <div class="pop-item amb ${on ? 'sel' : ''} ${!m.online ? 'dis' : ''}" data-scope-host="${m.hostId}">
+          <span class="pchk">${on ? '<svg class="ic" width="10" height="10" style="stroke-width:2.8"><use href="#i-check"/></svg>' : ''}</span>
+          <div class="pm">
+            <div class="pn">${esc(h.id)}</div>
+            <div class="pa">${esc(h.user)}@${esc(h.ip)}</div>
+          </div>
+          <span class="ptag ${on ? '' : 'muted'}" style="${on ? 'color:var(--amber);background:rgba(217,160,60,.14)' : ''}">
+            ${!m.online ? '已断开' : (m.muted ? '已静音' : '接收中')}
+          </span>
+        </div>
+      `;
+    }).join('');
+    list.querySelectorAll('[data-scope-host]').forEach(el => {
+      el.addEventListener('click', () => {
+        const m = tab.members.find(x => x.hostId === el.dataset.scopeHost);
+        if (m && m.online) { m.muted = !m.muted; renderAll(); }
+      });
+    });
+  }
+
+  if (state.openPopover === 'add' && tab && tab.kind === 'group') {
+    popAdd.classList.add('open');
+    document.getElementById('pop-add-grp-name').textContent = tab.name;
+    const inGroup = new Set(tab.members.map(m => m.hostId));
+    const singleTabs = state.tabs.filter(t => t.kind === 'single' && !inGroup.has(t.hostId));
+    const otherHosts = ALL_HOSTS.filter(h => !inGroup.has(h.id) && !singleTabs.some(s => s.hostId === h.id));
+
+    let html = '';
+    if (singleTabs.length) {
+      html += `<div class="pop-sec-lbl"><span>已打开的独立标签（吸纳不断线）</span><span>${singleTabs.length}</span></div>`;
+      html += singleTabs.map(s => {
+        const h = hostMeta(s.hostId);
+        return `
+          <div class="pop-item" data-absorb-tab="${s.id}">
+            <span class="ph-dot" style="background:var(--magenta)"></span>
+            <div class="pm"><div class="pn">${esc(h.id)}</div><div class="pa">${esc(h.user)}@${esc(h.ip)}</div></div>
+            <span class="ptag">吸纳进组</span>
+          </div>
+        `;
+      }).join('');
+    }
+    html += `<div class="pop-sec-lbl"><span>从主机列表新建连接加入</span><span>${otherHosts.length}</span></div>`;
+    html += otherHosts.slice(0, 5).map(h => `
+      <div class="pop-item" data-dial-host="${h.id}">
+        <span class="ph-dot" style="background:var(--idle)"></span>
+        <div class="pm"><div class="pn">${esc(h.id)}</div><div class="pa">${esc(h.user)}@${esc(h.ip)}</div></div>
+        <span class="ptag muted">连接并加入</span>
+      </div>
+    `).join('');
+
+    const list = document.getElementById('pop-add-list');
+    list.innerHTML = html;
+
+    list.querySelectorAll('[data-absorb-tab]').forEach(el => {
+      el.addEventListener('click', () => {
+        const st = state.tabs.find(t => t.id === el.dataset.absorbTab);
+        if (!st) return;
+        tab.members.push({ hostId: st.hostId, online: st.online, muted: false, draft: st.draft, lines: st.lines });
+        tab.focusedHostId = st.hostId;
+        state.tabs = state.tabs.filter(t => t.id !== st.id);
+        state.openPopover = null;
+        renderAll();
+      });
+    });
+    list.querySelectorAll('[data-dial-host]').forEach(el => {
+      el.addEventListener('click', () => {
+        const hid = el.dataset.dialHost;
+        tab.members.push(makeMember(hid));
+        tab.focusedHostId = hid;
+        state.openPopover = null;
+        renderAll();
+      });
+    });
+  }
+
+  if (state.openPopover === 'create') {
+    popCreate.classList.add('open');
+    const membership = getAllOpenHostMembership();
+    const list = document.getElementById('create-grp-list');
+    list.innerHTML = ALL_HOSTS.slice(0, 8).map(h => {
+      const sel = state.createSelection.has(h.id);
+      const mem = membership.get(h.id);
+      return `
+        <div class="pop-item ${sel ? 'sel' : ''}" data-create-host="${h.id}">
+          <span class="pchk">${sel ? '<svg class="ic" width="10" height="10" style="stroke-width:2.8"><use href="#i-check"/></svg>' : ''}</span>
+          <div class="pm">
+            <div class="pn">${esc(h.id)} ${mem ? '<span style="width:5px;height:5px;border-radius:50%;background:var(--magenta)"></span>' : ''}</div>
+            <div class="pa">${esc(h.user)}@${esc(h.ip)}</div>
+          </div>
+          <span class="ptag ${mem ? '' : 'muted'}">${mem ? (mem.isGroup ? '已在组内' : '活跃标签') : '新建连接'}</span>
+        </div>
+      `;
+    }).join('');
+    document.getElementById('create-sel-cnt').textContent = `已选 ${state.createSelection.size} 台`;
+    document.getElementById('btn-confirm-create').disabled = state.createSelection.size < 2;
+
+    list.querySelectorAll('[data-create-host]').forEach(el => {
+      el.addEventListener('click', () => {
+        const hid = el.dataset.createHost;
+        if (state.createSelection.has(hid)) state.createSelection.delete(hid);
+        else state.createSelection.add(hid);
+        renderPopovers();
+      });
+    });
+  }
+
+  if (state.openPopover === 'menu' && tab && tab.kind === 'group') {
+    popMenu.classList.add('open');
+  }
+}
+
+function renderAll() {
+  renderHostSidebar();
+  renderTabs();
+  renderTopBar();
+  renderZoomBanner();
+  renderPanes();
+  renderSftpDrawer();
+  renderStatusBar();
+  renderPopovers();
+}
+
+// ── 全局控制事件接线 ──
+document.getElementById('ctrl-bcast').addEventListener('click', () => {
+  const tab = activeTab();
+  if (tab && tab.kind === 'group') { tab.broadcast = !tab.broadcast; renderAll(); }
+});
+
+document.querySelectorAll('[data-preset]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-preset]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    const n = Number(btn.dataset.preset);
+    const ids = ALL_HOSTS.slice(0, n).map(h => h.id);
+    let grp = state.tabs.find(t => t.id === 'grp-web');
+    if (!grp) {
+      grp = { id: 'grp-web', kind: 'group', name: '生产 Web 集群', broadcast: true, layout: 'auto', focusedHostId: ids[0], zoomedHostId: null, sftpOpen: false, members: [] };
+      state.tabs.unshift(grp);
+    }
+    grp.members = ids.map(id => makeMember(id));
+    grp.focusedHostId = ids[0];
+    grp.zoomedHostId = null;
+    grp.layout = 'auto';
+    state.activeTabId = grp.id;
+    renderAll();
+  });
+});
+
+document.getElementById('ctrl-offline').addEventListener('click', (e) => {
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'group' || !tab.members.length) return;
+  const last = tab.members[tab.members.length - 1];
+  last.online = !last.online;
+  e.target.classList.toggle('on', !last.online);
+  e.target.textContent = last.online ? '模拟断线 1 台' : '恢复该台连接';
+  renderAll();
+});
+
+function toggleSidebar() {
+  state.sidebarOpen = !state.sidebarOpen;
+  document.getElementById('host-sidebar').classList.toggle('collapsed', !state.sidebarOpen);
+  document.getElementById('ctrl-sidebar').textContent = state.sidebarOpen ? '收起主机栏' : '展开主机栏';
+  document.getElementById('ctrl-sidebar').classList.toggle('on', !state.sidebarOpen);
+}
+document.getElementById('ctrl-sidebar').addEventListener('click', toggleSidebar);
+document.getElementById('btn-collapse-sidebar').addEventListener('click', toggleSidebar);
+document.getElementById('btn-toggle-sidebar').addEventListener('click', toggleSidebar);
+
+document.getElementById('ctrl-theme').addEventListener('click', (e) => {
+  const light = document.body.classList.toggle('light');
+  e.target.textContent = light ? '深色模式' : '浅色模式';
+  e.target.classList.toggle('on', light);
+});
+
+// 快捷指令条
+document.querySelectorAll('[data-cmd]').forEach(btn => {
+  btn.addEventListener('click', () => executeCommand(btn.dataset.cmd));
+});
+
+// 浮层按钮
+document.getElementById('btn-open-create-group').addEventListener('click', (e) => {
+  e.stopPropagation();
+  state.openPopover = state.openPopover === 'create' ? null : 'create';
+  renderPopovers();
+});
+document.getElementById('btn-bcast-all').addEventListener('click', () => {
+  const tab = activeTab();
+  if (tab && tab.kind === 'group') { tab.members.forEach(m => m.muted = false); renderAll(); }
+});
+document.getElementById('btn-close-scope').addEventListener('click', () => { state.openPopover = null; renderPopovers(); });
+document.getElementById('btn-close-add').addEventListener('click', () => { state.openPopover = null; renderPopovers(); });
+document.getElementById('btn-close-add-2').addEventListener('click', () => { state.openPopover = null; renderPopovers(); });
+document.getElementById('btn-close-create').addEventListener('click', () => { state.openPopover = null; renderPopovers(); });
+document.getElementById('btn-cancel-create').addEventListener('click', () => { state.openPopover = null; renderPopovers(); });
+
+document.getElementById('btn-confirm-create').addEventListener('click', () => {
+  const ids = Array.from(state.createSelection);
+  if (ids.length < 2) return;
+  const rawName = document.getElementById('create-grp-name').value.trim();
+  const autoBcast = document.getElementById('create-auto-bcast').checked;
+  const members = ids.map(hid => {
+    const existingSingle = state.tabs.find(t => t.kind === 'single' && t.hostId === hid);
+    if (existingSingle) {
+      state.tabs = state.tabs.filter(t => t.id !== existingSingle.id);
+      return { hostId: hid, online: existingSingle.online, muted: false, draft: existingSingle.draft, lines: existingSingle.lines };
+    }
+    return makeMember(hid);
+  });
+  const newId = 'grp-' + Date.now();
+  state.tabs.push({
+    id: newId, kind: 'group',
+    name: rawName || `${ids[0]} 等 ${ids.length} 台`,
+    broadcast: autoBcast, layout: 'auto',
+    focusedHostId: ids[0], zoomedHostId: null, sftpOpen: false,
+    members
+  });
+  state.activeTabId = newId;
+  state.openPopover = null;
+  renderAll();
+});
+
+// 更多菜单项
+document.getElementById('pm-rename').addEventListener('click', () => {
+  const tab = activeTab();
+  state.openPopover = null;
+  if (!tab || tab.kind !== 'group') return;
+  const next = prompt('重命名会话组：', tab.name);
+  if (next && next.trim()) tab.name = next.trim();
+  renderAll();
+});
+document.getElementById('pm-reconn-all').addEventListener('click', () => {
+  const tab = activeTab();
+  state.openPopover = null;
+  if (tab && tab.kind === 'group') {
+    tab.members.forEach(m => { if (!m.online) { m.online = true; m.lines.push({ type: 'ok', text: 'Reconnected.' }); } });
+    document.getElementById('ctrl-offline').classList.remove('on');
+    document.getElementById('ctrl-offline').textContent = '模拟断线 1 台';
+    renderAll();
+  }
+});
+document.getElementById('pm-clear-all').addEventListener('click', () => {
+  const tab = activeTab();
+  state.openPopover = null;
+  if (tab && tab.kind === 'group') { tab.members.forEach(m => { m.lines = []; m.draft = ''; }); renderAll(); }
+});
+document.getElementById('pm-ungroup').addEventListener('click', () => {
+  const tab = activeTab();
+  state.openPopover = null;
+  if (!tab || tab.kind !== 'group') return;
+  const detached = tab.members.map((m, i) => ({
+    id: `tab-${m.hostId}-${Date.now()}-${i}`, kind: 'single',
+    hostId: m.hostId, online: m.online, draft: m.draft, lines: m.lines
+  }));
+  state.tabs = state.tabs.filter(t => t.id !== tab.id).concat(detached);
+  state.activeTabId = detached[0]?.id || state.tabs[0]?.id;
+  renderAll();
+});
+document.getElementById('pm-close-grp').addEventListener('click', () => {
+  const tab = activeTab();
+  state.openPopover = null;
+  if (!tab || state.tabs.length <= 1) return;
+  state.tabs = state.tabs.filter(t => t.id !== tab.id);
+  state.activeTabId = state.tabs[0].id;
+  renderAll();
+});
+
+// 高危确认浮层
+document.getElementById('dt-cancel').addEventListener('click', () => {
+  state.pendingDangerCmd = null;
+  document.getElementById('danger-toast').classList.remove('open');
+});
+document.getElementById('dt-only-one').addEventListener('click', () => {
+  const cmd = state.pendingDangerCmd;
+  state.pendingDangerCmd = null;
+  document.getElementById('danger-toast').classList.remove('open');
+  if (cmd) executeCommand(cmd, false);
+});
+document.getElementById('dt-confirm').addEventListener('click', () => {
+  const cmd = state.pendingDangerCmd;
+  state.pendingDangerCmd = null;
+  document.getElementById('danger-toast').classList.remove('open');
+  if (cmd) executeCommand(cmd, true);
+});
+
+// 点击空白处关弹层
+document.querySelectorAll('.popover').forEach(p => p.addEventListener('click', e => e.stopPropagation()));
+document.addEventListener('click', () => {
+  if (state.openPopover) { state.openPopover = null; renderPopovers(); }
+});
+
+// 全局快捷键 ⌘⇧B / Ctrl+Shift+B 切换广播
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+    const tab = activeTab();
+    if (tab && tab.kind === 'group') {
+      e.preventDefault();
+      tab.broadcast = !tab.broadcast;
+      renderAll();
+    }
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>

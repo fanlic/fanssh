@@ -977,6 +977,17 @@ impl Panel for VncPanel {
             )
     }
 
+    fn title_suffix(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        Some(super::SessionGroupPanel::tab_bar_create_button(
+            cx.entity_id(),
+            cx,
+        ))
+    }
+
     fn inner_padding(&self, _: &App) -> bool {
         false
     }

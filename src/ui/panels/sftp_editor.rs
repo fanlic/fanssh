@@ -902,6 +902,17 @@ impl Panel for SftpEditorPanel {
             )
     }
 
+    fn title_suffix(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        Some(super::SessionGroupPanel::tab_bar_create_button(
+            cx.entity_id(),
+            cx,
+        ))
+    }
+
     /// 面板自己贴着工具栏排，不要 Dock 再给一层内边距。
     fn inner_padding(&self, _: &App) -> bool {
         false

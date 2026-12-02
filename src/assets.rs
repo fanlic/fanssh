@@ -64,6 +64,10 @@ const OWNED: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/activity.svg"),
     ),
     (
+        "icons/alert-triangle.svg",
+        include_bytes!("../assets/icons/alert-triangle.svg"),
+    ),
+    (
         "icons/archive.svg",
         include_bytes!("../assets/icons/archive.svg"),
     ),
@@ -217,6 +221,34 @@ const OWNED: &[(&str, &[u8])] = &[
     (
         "icons/upload.svg",
         include_bytes!("../assets/icons/upload.svg"),
+    ),
+    (
+        "icons/external-link.svg",
+        include_bytes!("../assets/icons/external-link.svg"),
+    ),
+    (
+        "icons/layers.svg",
+        include_bytes!("../assets/icons/layers.svg"),
+    ),
+    (
+        "icons/maximize-2.svg",
+        include_bytes!("../assets/icons/maximize-2.svg"),
+    ),
+    (
+        "icons/minimize-2.svg",
+        include_bytes!("../assets/icons/minimize-2.svg"),
+    ),
+    (
+        "icons/radio.svg",
+        include_bytes!("../assets/icons/radio.svg"),
+    ),
+    (
+        "icons/radio-off.svg",
+        include_bytes!("../assets/icons/radio-off.svg"),
+    ),
+    (
+        "icons/ungroup.svg",
+        include_bytes!("../assets/icons/ungroup.svg"),
     ),
     ("icons/zap.svg", include_bytes!("../assets/icons/zap.svg")),
     // 操作系统的品牌标识，见 [`crate::ui::OsIcon`]。单独放一层 `os/`：

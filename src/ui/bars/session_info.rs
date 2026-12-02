@@ -17,11 +17,12 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
+    menu::{DropdownMenu as _, PopupMenu},
     tooltip::Tooltip,
 };
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, CursorStyle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, RenderOnce, SharedString,
+    Anchor, AnyElement, App, ClickEvent, ClipboardItem, Context, CursorStyle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, RenderOnce, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
@@ -69,6 +70,10 @@ pub(crate) const DUPLICATE_PROBE: &str = "session-info-duplicate";
 
 type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
+/// 点开「会话组」下拉时现建菜单内容，避免在渲染时缓存过期的分组列表。
+type GroupMenuBuilder =
+    Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static>;
+
 /// 点了分屏那一组里的某一档。参数是**点中的那一档**，不是"下一档"
 /// —— 三颗按钮是一个单选组，不是一个循环切换的按钮。
 type SplitHandler = Box<dyn Fn(&SplitLayout, &mut Window, &mut App)>;
@@ -93,6 +98,7 @@ pub struct SessionInfoBar {
     on_split: Option<Rc<SplitHandler>>,
     split: SplitLayout,
     sftp_active: bool,
+    group_menu: Option<GroupMenuBuilder>,
 }
 
 impl SessionInfoBar {
@@ -118,7 +124,18 @@ impl SessionInfoBar {
             on_split: None,
             split: SplitLayout::default(),
             sftp_active: false,
+            group_menu: None,
         }
+    }
+
+    /// 独立 SSH 会话的「会话组」入口：点开下拉列出当前打开的会话组与「新建会话组…」。
+    /// 没接构建器就不画（本机 shell / WSL 等不进 SSH 会话组）。
+    pub fn group_menu(
+        mut self,
+        builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> Self {
+        self.group_menu = Some(Box::new(builder));
+        self
     }
 
     /// 连接还在不在。断了之后点变灰，右边两个动作仍然可用 ——
@@ -351,6 +368,27 @@ impl SessionInfoBar {
         Some(btn.into_any_element())
     }
 
+    /// 独立 SSH 会话的「加入会话组」下拉按钮。
+    fn render_group_menu(&mut self, _cx: &App) -> Option<AnyElement> {
+        let builder = self.group_menu.take()?;
+        let label = t!("session_group.join_group");
+        Some(
+            Button::new("session-info-join-group")
+                .ghost()
+                .xsmall()
+                .icon(
+                    Icon::new(AppIcon::Layers)
+                        .with_size(ICON_SIZE)
+                        .text_color(palette::teal()),
+                )
+                .label(label.clone())
+                .tooltip(t!("session_group.join_group_tooltip"))
+                .accessibility_id(label)
+                .dropdown_menu_with_anchor(Anchor::TopRight, builder)
+                .into_any_element(),
+        )
+    }
+
     /// 复制会话那一颗：两份叠着的方框加一个加号，摆在重连左边。
     ///
     /// 它和右端"复制全部输出"那颗不是一个动作：这一颗新开一份会话，
@@ -405,6 +443,7 @@ impl RenderOnce for SessionInfoBar {
     fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         // 先把右半边那几组画出来：下面那条链会一段段把 `self` 拆开搬进元素里，
         // 到右半边的时候就借不到 `&self` 了。
+        let group_menu = self.render_group_menu(cx);
         let split_group = self.render_split_group(cx);
         let sftp = self.render_sftp(cx);
         let duplicate = self.render_duplicate(cx);
@@ -480,6 +519,7 @@ impl RenderOnce for SessionInfoBar {
                     .flex_shrink_0()
                     .items_center()
                     .gap_1()
+                    .children(group_menu)
                     .child(split_group)
                     .children(sftp)
                     .children(duplicate)

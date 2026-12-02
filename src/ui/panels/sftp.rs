@@ -47,6 +47,7 @@ use gpui_kit::component::{
     progress::Progress,
     resizable_panel,
     table::{Column, ColumnSort, DataTable, TableDelegate, TableEvent, TableState},
+    tooltip::Tooltip,
     v_flex, v_resizable,
 };
 use gpui_kit::{
@@ -1183,6 +1184,8 @@ pub struct SftpPanel {
 
     /// 这一栏是不是展开着（宿主告诉它）。
     open: bool,
+    /// 导航栏最左侧是否显示主机标识徽标（会话组共用底部 SFTP 抽屉时打开，防止切窗格后误操作错服务器）。
+    show_host_badge: bool,
     /// 当前高度，由宿主每帧喂进来（见 [`Self::set_height`]）。只用来决定高度预设
     /// 按钮该给哪一档，不参与排版。
     height: Pixels,
@@ -1562,6 +1565,7 @@ impl SftpPanel {
                 dock_area: None,
                 connect_error: None,
                 open: false,
+                show_host_badge: false,
                 height: HEIGHT_COMPACT,
                 dual: true,
                 show_hidden: SHOW_HIDDEN_BY_DEFAULT,
@@ -1817,6 +1821,20 @@ impl SftpPanel {
     /// 宿主展开或收起这一栏。展开的那一次如果还没列过目录，立刻去列 ——
     /// 不然要等用户手动点一下才有东西看。
     pub fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_open_with_focus(open, true, window, cx);
+    }
+
+    /// 展开或收起这一栏，并由宿主决定是否把键盘焦点挪到 SFTP 面板。
+    ///
+    /// 会话组在抽屉已打开的前提下切换焦点窗格时传 `focus = false`：
+    /// 懒加载目标主机的首次目录列表，但不抢走用户刚点中的终端窗格输入焦点。
+    pub fn set_open_with_focus(
+        &mut self,
+        open: bool,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.open == open {
             return;
         }
@@ -1829,8 +1847,47 @@ impl SftpPanel {
                 let dir = self.local_dir.clone();
                 self.list_local(dir, window, cx);
             }
-            self.focus_handle.focus(window, cx);
+            if focus {
+                self.focus_handle.focus(window, cx);
+            }
         }
+        cx.notify();
+    }
+
+    /// 仅对齐内部 `open` 标记，不触发列目录或改焦点（拆出会话组还原为独立标签时保持宿主与面板口径一致）。
+    pub(crate) fn set_open_flag_only(&mut self, open: bool) {
+        self.open = open;
+    }
+
+    /// 面板当前是否处于展开可见态。
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// 控制导航栏左侧是否显示当前主机标识（仅在会话组共用 SFTP 抽屉内开启）。
+    pub fn set_show_host_badge(&mut self, show: bool, cx: &mut Context<Self>) {
+        if self.show_host_badge != show {
+            self.show_host_badge = show;
+            cx.notify();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn remote_path_for_test(&self) -> &str {
+        &self.remote_path
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_remote_path_for_test(
+        &mut self,
+        path: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = path.into();
+        self.remote_path = path.clone();
+        self.path_input
+            .update(cx, |input, cx| input.set_value(path, window, cx));
         cx.notify();
     }
 
@@ -4183,10 +4240,61 @@ impl SftpPanel {
             .border_b_1()
             .border_color(cx.theme().border)
             .bg(palette::recessed(cx))
+            .when(self.show_host_badge, |bar| {
+                bar.child(self.render_host_badge(cx)).child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(1.))
+                        .h(px(14.))
+                        .bg(cx.theme().border),
+                )
+            })
             .child(self.render_local_refresh(cx))
             .child(self.render_follow_toggle(cx))
             .child(self.render_path_bar(cx))
             .child(self.render_view_toggles(cx))
+    }
+
+    /// 当前所属主机标识（仅在会话组共用 SFTP 抽屉中展示），切换焦点小窗时一目了然正在操作哪台机器。
+    fn render_host_badge(&self, cx: &Context<Self>) -> impl IntoElement {
+        let host_id = self.host.id.clone();
+        let address = SharedString::from(self.host.address());
+        let dot_color = if self.service.is_some() {
+            palette::green()
+        } else if self.remote.loading {
+            palette::amber()
+        } else {
+            palette::coral()
+        };
+        h_flex()
+            .id("sftp-panel-host-badge")
+            .debug_selector(move || format!("sftp-host-badge:{host_id}"))
+            .flex_shrink_0()
+            .h(px(20.))
+            .px_2()
+            .gap_1p5()
+            .items_center()
+            .rounded(px(4.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(palette::surface(cx))
+            .tooltip(move |window, cx| Tooltip::new(address.clone()).build(window, cx))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .size(px(6.))
+                    .rounded_full()
+                    .bg(dot_color),
+            )
+            .child(
+                div()
+                    .max_w(px(130.))
+                    .truncate()
+                    .text_size(px(11.))
+                    .font_semibold()
+                    .text_color(cx.theme().foreground)
+                    .child(self.host.name.clone()),
+            )
     }
 
     /// 本地目录刷新按钮：重新列出当前本地目录的内容。

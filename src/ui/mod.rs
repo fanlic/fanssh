@@ -49,9 +49,9 @@ use gpui_kit::{App, KeyBinding, NoAction};
 use views::FocusSearch;
 
 use panels::{
-    BackTab, CloseGoToLine, CloseSearch, CopySelection, ExtendSelectionDown, ExtendSelectionUp,
-    Find, GoToLine, OpenSelection, PasteClipboard, SaveFile, SelectAllEntries, Tab, ToggleForwards,
-    ToggleHistory, ToggleMonitor, ToggleSftp,
+    BackTab, CloseGoToLine, CloseSearch, CopySelection, ExitPaneZoom, ExtendSelectionDown,
+    ExtendSelectionUp, Find, GoToLine, OpenSelection, PasteClipboard, SaveFile, SelectAllEntries,
+    Tab, ToggleBroadcast, ToggleForwards, ToggleHistory, ToggleMonitor, ToggleSftp,
 };
 use workspace::{
     OpenLlmConfigWindow, OpenSettingsWindow, OpenTrustedHosts, OpenVaultWindow,
@@ -147,6 +147,13 @@ fn bindings() -> Vec<KeyBinding> {
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-f", Find, Some("Terminal")),
         KeyBinding::new("escape", CloseSearch, Some("Terminal")),
+        // 会话组快捷切换命令广播与退出单窗格最大化。Esc 在未放大时由 `on_exit_pane_zoom`
+        // 调用 `cx.propagate()` 放行，避免影响底层终端里的 vim / shell。
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-shift-b", ToggleBroadcast, Some("SessionGroup")),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("ctrl-shift-b", ToggleBroadcast, Some("SessionGroup")),
+        KeyBinding::new("escape", ExitPaneZoom, Some("SessionGroup")),
         // SFTP 文件列表里的多选。方向键、Esc 归表格自己（`DataTable` 上下文里
         // 已经绑过），这里只补它没有的那几个。上下文钉成 `SftpPanel > DataTable`
         // —— 只在焦点落进文件表格里时匹配。不能挂在 `SftpPanel` 整层上：路径栏、

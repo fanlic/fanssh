@@ -33,14 +33,17 @@
 //! 除了网格，其余读数都来自 [`crate::session::SessionTelemetry`] ——
 //! 右侧监控面板每次采集顺带带回来的那一份（见 [`crate::service::MonitorService`]）。
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, tooltip::Tooltip};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, tooltip::Tooltip};
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
-use crate::{session::SessionTelemetry, ui::theme::palette};
+use crate::{
+    session::SessionTelemetry,
+    ui::theme::{AppIcon, palette},
+};
 use rust_i18n::t;
 
 /// 条的高度。与 [`super::session_info::HEIGHT`] 一致，见那里的说明。
@@ -90,6 +93,8 @@ pub struct SessionStatusBar {
     connected: bool,
     /// 网格的列数与行数。这是终端自己量出来的，不是示例值。
     grid: (usize, usize),
+    /// 会话组开启命令广播时的摘要：`(当前参与广播数, 组内总数)`。非广播或单机标签为 `None`。
+    broadcast_status: Option<(usize, usize)>,
 }
 
 impl SessionStatusBar {
@@ -99,7 +104,14 @@ impl SessionStatusBar {
             host_name: None,
             connected: true,
             grid: (0, 0),
+            broadcast_status: None,
         }
+    }
+
+    /// 会话组命令广播摘要（仅在广播开启时显示在网格尺寸左侧）。
+    pub fn broadcast_status(mut self, status: Option<(usize, usize)>) -> Self {
+        self.broadcast_status = status;
+        self
     }
 
     /// 主机显示名。和连接点一起摆在最左边 —— 名字回答"这是哪台"，
@@ -187,6 +199,24 @@ impl RenderOnce for SessionStatusBar {
             // 左边一组和右边的网格之间留一段会伸缩的空白：条变宽变窄、
             // 数字长短变化，全由它吸收，两边的格子都不动。
             .child(div().flex_1().min_w_0())
+            .when_some(self.broadcast_status, |this, (active, total)| {
+                let amber = palette::amber();
+                this.child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1()
+                        .text_color(amber)
+                        .font_semibold()
+                        .child(Icon::new(AppIcon::Radio).with_size(px(12.)).text_color(amber))
+                        .child(SharedString::from(t!(
+                            "session_group.broadcast_status",
+                            active => active,
+                            total => total
+                        ))),
+                )
+                .child(divider(cx))
+            })
             .child(
                 div()
                     .flex_shrink_0()

@@ -12,12 +12,14 @@
 mod activity_bar;
 mod command_center;
 mod session_activity_bar;
+mod session_group;
 mod session_info;
 mod session_status;
 
 pub use activity_bar::{ActivityAction, ActivityBar};
 pub use command_center::CommandCenterBar;
 pub use session_activity_bar::SessionActivityBar;
+pub use session_group::{GroupLayoutMode, SessionGroupBar};
 pub use session_info::SessionInfoBar;
 pub use session_status::SessionStatusBar;
 

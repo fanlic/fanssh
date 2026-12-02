@@ -53,8 +53,9 @@ use crate::{
         menus::HostAction,
         panels::{
             DockedFtpPanel, DockedS3Panel, DockedSftpPanel, DockedWebdavPanel, EasyTierPanel,
-            RdpPanel, SessionEvent, TerminalPanel, VncPanel,
+            RdpPanel, SessionEvent, SessionGroupPanel, TerminalPanel, VncPanel,
         },
+        Workspace,
         theme::{AppIcon, palette},
         windows::HostFormWindow,
     },
@@ -685,6 +686,108 @@ impl HostExplorerView {
         });
         self.rebuild_rows(cx);
         Some(panel)
+    }
+
+    /// 创建一条已登记进名册、准备直接归入 [`SessionGroupPanel`] 的 SSH 终端。
+    ///
+    /// 与 [`Self::open_ssh_host_by_id`] 的差别在于**不先挂独立标签到 Dock**，
+    /// 避免在界面上闪出一扇多余的独立标签页；归入会话组后品红活跃点与退出清理照常生效。
+    pub fn create_grouped_ssh_session(
+        &mut self,
+        host_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<TerminalPanel>> {
+        let host = self
+            .groups
+            .iter()
+            .flat_map(|group| group.hosts.iter())
+            .find(|host| host.id.as_ref() == host_id && host.kind == HostKind::Ssh)?
+            .clone();
+        if let Some(network) = self.network_of(&host) {
+            self.join_network(&network, window, cx);
+        }
+        let panel = TerminalPanel::new(
+            host.clone(),
+            self.service.clone(),
+            self.dock_area.clone(),
+            window,
+            cx,
+        );
+        panel.update(cx, |s, cx| s.set_grouped(true, cx));
+        self.track_panel(host.id.clone(), &panel, TrackedPanel::Terminal, window, cx);
+        self.rebuild_rows(cx);
+        Some(panel)
+    }
+
+    /// 把左侧某一个主机分组内的全部 SSH 主机一键以会话组形式打开。
+    ///
+    /// 若其中某台主机已经在中心区开着独立 SSH 标签，则直接原地吸纳进组（不断线、
+    /// 不重复拨号）；其余未打开的 SSH 主机当场拨号并归入同一组。
+    pub fn open_group_as_session_group(
+        &mut self,
+        group_name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dock_area) = self.dock_area.upgrade() else {
+            return;
+        };
+        let ssh_hosts: Vec<Host> = self
+            .groups
+            .iter()
+            .find(|group| group.name.as_ref() == group_name)
+            .map(|group| {
+                group
+                    .hosts
+                    .iter()
+                    .filter(|host| host.kind == HostKind::Ssh)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if ssh_hosts.is_empty() {
+            return;
+        }
+
+        let standalone = SessionGroupPanel::standalone_ssh_tabs_in(&dock_area, cx);
+        let mut used_standalone = HashSet::new();
+        let mut sessions = Vec::with_capacity(ssh_hosts.len());
+        for host in ssh_hosts {
+            if let Some(existing) = standalone.iter().find(|tab| {
+                tab.read(cx).host().id == host.id && !used_standalone.contains(&tab.entity_id())
+            }) {
+                used_standalone.insert(existing.entity_id());
+                sessions.push(existing.clone());
+            } else if let Some(panel) =
+                self.create_grouped_ssh_session(host.id.as_ref(), window, cx)
+            {
+                sessions.push(panel);
+            }
+        }
+        let _ = SessionGroupPanel::create_in_dock(
+            Some(SharedString::from(group_name.to_owned())),
+            sessions,
+            false,
+            &dock_area,
+            window,
+            cx,
+        );
+    }
+
+    /// 该主机分组里包含多少台 SSH 主机（决定分组头是否提供「整组打开为会话组」按钮）。
+    fn group_ssh_count(&self, name: &SharedString) -> usize {
+        self.groups
+            .iter()
+            .find(|group| &group.name == name)
+            .map(|group| {
+                group
+                    .hosts
+                    .iter()
+                    .filter(|host| host.kind == HostKind::Ssh)
+                    .count()
+            })
+            .unwrap_or(0)
     }
 
     /// [`Self::open_host`] 的本体，把新开的那一扇的 id 交回来。
@@ -1466,6 +1569,17 @@ impl HostExplorerView {
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(HostExplorerEvent::NewHost))),
                     )
                     .child(
+                        Button::new("host-explorer-new-session-group")
+                            .ghost()
+                            .xsmall()
+                            .icon(Icon::new(AppIcon::Layers))
+                            .tooltip(t!("session_group.new_tooltip"))
+                            .accessibility_id(t!("session_group.new"))
+                            .on_click(|_, window, cx| {
+                                Workspace::open_new_session_group_dialog(Vec::new(), window, cx);
+                            }),
+                    )
+                    .child(
                         Button::new("host-explorer-toggle-groups")
                             .ghost()
                             .xsmall()
@@ -1657,6 +1771,9 @@ impl HostExplorerView {
         let toggled = name.clone();
         let dropped = name.clone();
         let show_live_dot = !expanded && self.group_has_live(&name, cx);
+        let ssh_count = self.group_ssh_count(&name);
+        let can_open_group = !is_empty && ssh_count >= 2;
+        let has_hover_action = is_empty || can_open_group;
         let (label_color, label_hover_color, meta_color) = group_row_colors(cx);
 
         let row = ListItem::new(("group", ix))
@@ -1704,7 +1821,7 @@ impl HostExplorerView {
                                 h_flex()
                                     .items_center()
                                     .gap(px(6.))
-                                    .when(is_empty, |this| {
+                                    .when(has_hover_action, |this| {
                                         this.group_hover(GROUP_ROW_GROUP, |style| style.invisible())
                                     })
                                     .when(show_live_dot, |this| {
@@ -1737,6 +1854,24 @@ impl HostExplorerView {
                                         .group_hover(GROUP_ROW_GROUP, |style| style.visible())
                                         .child(self.render_group_delete(&toggled, cx)),
                                 )
+                            })
+                            .when(can_open_group, |this| {
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .right(px(-4.))
+                                        .top_0()
+                                        .bottom_0()
+                                        .flex()
+                                        .items_center()
+                                        .invisible()
+                                        .group_hover(GROUP_ROW_GROUP, |style| style.visible())
+                                        .child(self.render_group_open_session_group(
+                                            &toggled,
+                                            ssh_count,
+                                            cx,
+                                        )),
+                                )
                             }),
                     ),
             )
@@ -1753,6 +1888,31 @@ impl HostExplorerView {
             .when(!is_first, |this| this.pt(GROUP_TOP_GAP))
             .pb(GROUP_ROW_GAP)
             .child(row)
+    }
+
+    /// 含 2+ 台 SSH 主机的分组悬停时原位显形的「整组打开为会话组」按钮。
+    fn render_group_open_session_group(
+        &self,
+        name: &SharedString,
+        ssh_count: usize,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let opened = name.clone();
+        let tooltip: SharedString =
+            t!("session_group.open_folder_as_group", count => ssh_count).into();
+
+        Button::new(SharedString::from(format!(
+            "host-explorer-group-open-session-group:{name}"
+        )))
+        .ghost()
+        .xsmall()
+        .icon(Icon::new(AppIcon::Layers).text_color(palette::teal()))
+        .tooltip(tooltip.clone())
+        .accessibility_id(tooltip)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.open_group_as_session_group(opened.as_ref(), window, cx);
+        }))
     }
 
     /// 空分组悬停时原位显形的删除按钮，不推歪分组计数。

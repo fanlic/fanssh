@@ -38,8 +38,11 @@ use crate::service::{
 };
 use crate::ui::{
     bars::{ActivityAction, ActivityBar, CommandCenterBar, SessionActivityBar},
-    dialogs::{CommandPaletteDialog, CommandPaletteEvent},
-    panels::{AssistantPanel, TerminalPanel, WelcomeEvent, WelcomePanel},
+    dialogs::{
+        CommandPaletteDialog, CommandPaletteEvent, SessionGroupCandidate,
+        SessionGroupCreateRequest, SessionGroupDialog,
+    },
+    panels::{AssistantPanel, SessionGroupPanel, TerminalPanel, WelcomeEvent, WelcomePanel},
     theme::AppIcon,
     views::{
         ClashView, ClashViewEvent, CredentialVaultEvent, CredentialVaultView, HostExplorerEvent,
@@ -298,6 +301,9 @@ impl Workspace {
                     this.snippet_vault
                         .update(cx, |vault, cx| vault.new_snippet(window, cx));
                 }
+                CommandPaletteEvent::NewSessionGroup => {
+                    this.open_new_session_group(Vec::new(), window, cx);
+                }
             },
         )
         .detach();
@@ -546,6 +552,135 @@ impl Workspace {
             return;
         };
         workspace.update(cx, |this, cx| this.collapse_tools(window, cx));
+    }
+
+    /// 供会话组在内部切换焦点窗格时通知外壳：刷新右栏监控 / Docker / 转发 / 历史目标。
+    pub(crate) fn sync_session_tools(window: &mut Window, cx: &mut App) {
+        let Some(workspace) = Self::in_window(window, cx) else {
+            return;
+        };
+        workspace.update(cx, |this, cx| {
+            this.sync_shown_tool(window, cx);
+            cx.notify();
+        });
+    }
+
+    /// 读取全部已保存的 SSH 主机连同其所在分组名（供会话组添加弹层与新建弹窗铺列表）。
+    pub(crate) fn ssh_hosts_with_groups(
+        window: &Window,
+        cx: &App,
+    ) -> Vec<(gpui_kit::SharedString, crate::host::Host)> {
+        let Some(workspace) = Self::in_window(window, cx) else {
+            return Vec::new();
+        };
+        let explorer = workspace.read(cx).host_explorer.clone();
+        let groups = explorer.read(cx).groups();
+        let mut out = Vec::new();
+        for group in groups {
+            for host in &group.hosts {
+                if host.kind == crate::host::HostKind::Ssh {
+                    out.push((group.name.clone(), host.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// 创建一条已登记到主机列表名册、但直接归入会话组的 SSH 终端（不先挂独立标签）。
+    pub(crate) fn create_grouped_ssh_session(
+        host_id: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Entity<TerminalPanel>> {
+        let workspace = Self::in_window(window, cx)?;
+        let explorer = workspace.read(cx).host_explorer.clone();
+        explorer.update(cx, |explorer, cx| {
+            explorer.create_grouped_ssh_session(host_id, window, cx)
+        })
+    }
+
+    /// 打开「新建 SSH 会话组」弹窗（可选预选若干已打开的独立 SSH 标签）。
+    pub(crate) fn open_new_session_group_dialog(
+        preselected: Vec<EntityId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(workspace) = Self::in_window(window, cx) else {
+            return;
+        };
+        workspace.update(cx, |this, cx| {
+            this.open_new_session_group(preselected, window, cx);
+        });
+    }
+
+    fn open_new_session_group(
+        &self,
+        preselected: Vec<EntityId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let standalone = SessionGroupPanel::standalone_ssh_tabs_in(&self.dock_area, cx);
+        let mut open_host_ids = std::collections::HashSet::new();
+        let mut candidates = Vec::new();
+        for tab in &standalone {
+            let host = tab.read(cx).host();
+            open_host_ids.insert(host.id.clone());
+            let login: gpui_kit::SharedString = host.address().into();
+            candidates.push(SessionGroupCandidate::OpenTab {
+                panel_id: tab.entity_id(),
+                name: host.name.clone(),
+                login,
+            });
+        }
+
+        for group in self.host_explorer.read(cx).groups() {
+            for host in &group.hosts {
+                if host.kind != crate::host::HostKind::Ssh || open_host_ids.contains(&host.id) {
+                    continue;
+                }
+                candidates.push(SessionGroupCandidate::SavedHost {
+                    host: host.clone(),
+                    group_name: group.name.clone(),
+                });
+            }
+        }
+
+        let dock_area = self.dock_area.clone();
+        let explorer = self.host_explorer.clone();
+        SessionGroupDialog::open(
+            candidates,
+            &preselected,
+            Rc::new(move |req: SessionGroupCreateRequest, window, cx| {
+                let current_standalone = SessionGroupPanel::standalone_ssh_tabs_in(&dock_area, cx);
+                let mut sessions = Vec::new();
+                for panel_id in req.open_panel_ids {
+                    if let Some(tab) = current_standalone
+                        .iter()
+                        .find(|t| t.entity_id() == panel_id)
+                        .cloned()
+                    {
+                        sessions.push(tab);
+                    }
+                }
+                for host in req.saved_hosts {
+                    if let Some(panel) = explorer.update(cx, |explorer, cx| {
+                        explorer.create_grouped_ssh_session(host.id.as_ref(), window, cx)
+                    }) {
+                        sessions.push(panel);
+                    }
+                }
+                let _ = SessionGroupPanel::create_in_dock(
+                    req.name,
+                    sessions,
+                    req.broadcast,
+                    &dock_area,
+                    window,
+                    cx,
+                );
+            }),
+            window,
+            cx,
+        );
     }
 
     /// 调整右侧边栏宽度（供智能助手在「380px 抽屉 ↔ 640px Gemini 双栏」之间切换）。

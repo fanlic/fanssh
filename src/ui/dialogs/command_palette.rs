@@ -68,6 +68,8 @@ pub enum CommandPaletteEvent {
     NewCredential,
     /// 新建一条命令片段。
     NewSnippet,
+    /// 打开「新建 SSH 会话组」弹窗。
+    NewSessionGroup,
 }
 
 /// 面板里的一条命令：条目长什么样，加上确认之后要做的事。
@@ -321,6 +323,13 @@ fn action_commands() -> Vec<PaletteCommand> {
                 .icon(IconName::Plus)
                 .keywords(["new", "host", "add"]),
             CommandPaletteEvent::NewHost,
+        ),
+        PaletteCommand::new(
+            CommandItem::new()
+                .label(t!("command_palette.new_session_group"))
+                .icon(AppIcon::Layers)
+                .keywords(["session", "group", "broadcast", "split", "会话组", "广播", "分屏"]),
+            CommandPaletteEvent::NewSessionGroup,
         ),
         PaletteCommand::new(
             CommandItem::new()

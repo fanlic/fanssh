@@ -18,6 +18,7 @@ mod ftp_host;
 mod monitor;
 mod s3_host;
 mod rdp;
+mod session_group;
 mod sftp;
 mod sftp_editor;
 mod sftp_host;
@@ -36,6 +37,7 @@ pub use ftp_host::DockedFtpPanel;
 pub use monitor::{MonitorEvent, MonitorPanel};
 pub use rdp::RdpPanel;
 pub use s3_host::DockedS3Panel;
+pub use session_group::{ExitPaneZoom, SessionGroupPanel, ToggleBroadcast};
 pub use sftp::{
     DraggedRemoteEntries, ExtendSelectionDown, ExtendSelectionUp, OpenSelection, SelectAllEntries,
     SftpPanel, SftpPanelEvent,
@@ -49,9 +51,10 @@ pub use sftp_host::DockedSftpPanel;
 pub use sftp_editor::SftpEditorPanel;
 pub use sftp_editor::{CloseGoToLine, GoToLine, SaveFile};
 pub use terminal::{
-    ActiveCenterPanel, BackTab, CloseSearch, CopySelection, Find, OpenTerminalSession, PaneOrigin,
-    PasteClipboard, SessionEvent, SplitLayout, Tab, TerminalPane, TerminalPanel, ToggleForwards,
-    ToggleHistory, ToggleMonitor, ToggleSftp,
+    ActiveCenterPanel, BackTab, CloseSearch, CopySelection, Find, InputInterceptor,
+    OpenTerminalSession, PaneInput, PaneOrigin, PasteClipboard, SessionEvent, SplitLayout, Tab,
+    TerminalGroupEvent, TerminalPane, TerminalPanel, ToggleForwards, ToggleHistory, ToggleMonitor,
+    ToggleSftp,
 };
 pub use vnc::VncPanel;
 pub use webdav_host::DockedWebdavPanel;

@@ -9,6 +9,7 @@
     fn every_icon_path_resolves_to_bytes() {
         let paths = [
             AppIcon::Activity.path(),
+            AppIcon::AlertTriangle.path(),
             AppIcon::Archive.path(),
             AppIcon::Bookmark.path(),
             AppIcon::Cable.path(),
@@ -41,6 +42,13 @@
             AppIcon::Trash.path(),
             AppIcon::TvMinimal.path(),
             AppIcon::Upload.path(),
+            AppIcon::ExternalLink.path(),
+            AppIcon::Layers.path(),
+            AppIcon::Maximize2.path(),
+            AppIcon::Minimize2.path(),
+            AppIcon::Radio.path(),
+            AppIcon::RadioOff.path(),
+            AppIcon::Ungroup.path(),
             AppIcon::Zap.path(),
             AppIcon::Logo.path(),
             AppIcon::LogoSlim.path(),
