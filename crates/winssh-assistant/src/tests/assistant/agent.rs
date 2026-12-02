@@ -38,6 +38,26 @@
         )
     }
 
+    fn pool_with(targets: Vec<SessionTarget>) -> HostPool {
+        let pool = HostPool::default();
+        let available: Vec<HostSummary> = targets.iter().map(SessionTarget::summary).collect();
+        pool.set_available(available);
+        pool.set_bound(targets);
+        pool
+    }
+
+    fn approve_once() -> ApprovalDecision {
+        ApprovalDecision::Approve {
+            approve_all_for_run: false,
+        }
+    }
+
+    fn approve_all() -> ApprovalDecision {
+        ApprovalDecision::Approve {
+            approve_all_for_run: true,
+        }
+    }
+
     /// 工具端到端：命令要一字不差地进远端 `/bin/sh` 的标准输入，输出与
     /// 退出码收回来，同时给界面报一条 `Command` 事件。用的是进程内那台
     /// 假 sshd（[`winssh_ssh::exec::fake`]），不碰网络。
@@ -46,18 +66,16 @@
         winssh_db::runtime().block_on(async {
             let (target, seen) = target("web-01").await;
             let (tx, mut rx) = mpsc::unbounded();
-            let session = CurrentSession::default();
-            session.set(Some(target));
-            let tool = RunRemoteCommand {
-                session,
-                events: tx,
-            };
+            let pool = pool_with(vec![target]);
+            let tool = RunRemoteCommand { pool, events: tx };
 
             let payload = tool
                 .call(
                     &mut ToolContext::new(),
                     RunRemoteCommandArgs {
                         command: "ls -la /tmp".into(),
+                        host: None,
+                        hosts: None,
                         timeout_secs: None,
                     },
                 )
@@ -89,14 +107,14 @@
         });
     }
 
-    /// 眼下没有会话在前面时不该 panic 也不该抛错：模型要在 `error` 字段里
-    /// 读到"得先连一台"，才能自己纠偏。
+    /// 眼下没有绑定主机时不该 panic 也不该抛错：模型要在 `error` 字段里
+    /// 读到原因，才知道去调 `select_hosts` 或让用户先连一台。
     #[test]
     fn no_open_session_reports_why_instead_of_failing() {
         winssh_db::runtime().block_on(async {
             let (tx, _rx) = mpsc::unbounded();
             let tool = RunRemoteCommand {
-                session: CurrentSession::default(),
+                pool: HostPool::default(),
                 events: tx,
             };
 
@@ -105,6 +123,8 @@
                     &mut ToolContext::new(),
                     RunRemoteCommandArgs {
                         command: "uptime".into(),
+                        host: None,
+                        hosts: None,
                         timeout_secs: None,
                     },
                 )
@@ -115,75 +135,142 @@
         });
     }
 
-    /// 换标签页就是换机器：同一件工具，当前会话换一条，命令就落到另一台上。
-    ///
-    /// 这是"只操作当前打开的会话"的正面证据 —— 工具没有选机器的参数，它认
-    /// 的就是执行那一刻槽里的那一条。
+    /// 多主机批量执行：绑定 web-01 与 db-02 两台，单次 `hosts: ["web-01", "db-02"]`
+    /// 并发落到两台机器上并各自报出一条 Command 事件；未绑定但已打开的机器必须被拦住。
     #[test]
-    fn the_tool_follows_whatever_session_is_current() {
+    fn run_remote_command_targets_multiple_bound_hosts_and_blocks_unbound() {
         winssh_db::runtime().block_on(async {
             let (web, web_seen) = target("web-01").await;
             let (db, db_seen) = target("db-02").await;
+            let (staging, _) = target("staging-01").await;
             let (tx, mut rx) = mpsc::unbounded();
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = HostPool::default();
+            pool.set_available(vec![web.summary(), db.summary(), staging.summary()]);
+            pool.set_bound(vec![web, db]);
             let tool = RunRemoteCommand {
-                session: session.clone(),
+                pool: pool.clone(),
                 events: tx,
             };
 
-            let mut run = async |command: &str| {
-                tool.call(
+            // 批量执行两台绑定主机
+            let payload = tool
+                .call(
                     &mut ToolContext::new(),
                     RunRemoteCommandArgs {
-                        command: command.to_owned(),
+                        command: "uptime".into(),
+                        host: None,
+                        hosts: Some(vec!["web-01".into(), "db-02".into()]),
                         timeout_secs: None,
                     },
                 )
                 .await
                 .unwrap();
+            assert_eq!(payload["results"].as_array().unwrap().len(), 2);
+            assert_eq!(web_seen.script(), "uptime");
+            assert_eq!(db_seen.script(), "uptime");
+
+            let mut seen_hosts = Vec::new();
+            for _ in 0..2 {
                 let Some(AgentEvent::Command { session, .. }) = rx.next().await else {
-                    panic!("该有一条 Command 事件");
+                    panic!("每台主机都该报一条 Command 事件");
                 };
-                session
-            };
+                seen_hosts.push(session);
+            }
+            seen_hosts.sort();
+            assert_eq!(seen_hosts, vec![SharedString::from("db-02"), "web-01".into()]);
 
-            assert_eq!(run("uptime").await, "web-01");
-            // 用户切了标签页。
-            session.set(Some(db));
-            assert_eq!(run("df -h").await, "db-02", "切过标签页之后该落在新机器上");
+            // 尝试访问未绑定但已打开的主机：拦截并指引模型调 `host_connection_ask`
+            let err_payload = tool
+                .call(
+                    &mut ToolContext::new(),
+                    RunRemoteCommandArgs {
+                        command: "df -h".into(),
+                        host: Some("staging-01".into()),
+                        hosts: None,
+                        timeout_secs: None,
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(
+                err_payload["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("host_connection_ask"),
+                "未绑定但已打开的主机应提示调 host_connection_ask：{err_payload}"
+            );
 
-            assert_eq!(web_seen.script(), "uptime", "第一条该进 web-01");
-            assert_eq!(db_seen.script(), "df -h", "第二条该进 db-02");
+            // 尝试访问已保存但尚未连接的主机：同样拦截并指引调 `host_connection_ask`
+            pool.set_catalog(vec![CatalogHost {
+                id: "prod-db".into(),
+                name: "prod-db".into(),
+                group: "生产库".into(),
+                login: "root@10.0.2.21".into(),
+                platform: "Debian 12".into(),
+                tags: vec!["mysql".into()],
+            }]);
+            let saved_err = tool
+                .call(
+                    &mut ToolContext::new(),
+                    RunRemoteCommandArgs {
+                        command: "df -h".into(),
+                        host: Some("prod-db".into()),
+                        hosts: None,
+                        timeout_secs: None,
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(
+                saved_err["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("host_connection_ask"),
+                "未连接的已保存主机应提示调 host_connection_ask：{saved_err}"
+            );
         });
     }
 
-    /// 系统提示词里写的是当前那一条会话；没有会话时明说没有。
-    ///
-    /// 它每一轮都重写（[`Gate::on_completion_call`]），所以切标签页之后模型
-    /// 下一句话看到的就是新的那一台。
+    /// 系统提示词里写着本对话绑定的在线/离线主机、窗口里其他已打开会话，以及已保存未连接主机。
     #[test]
     fn the_preamble_names_the_current_session() {
         winssh_db::runtime().block_on(async {
             let (web, _) = target("web-01").await;
-            let text = preamble(Some(&web));
-            assert!(text.contains("web-01"), "提示词里该写着当前会话：{text}");
-            assert!(!text.contains("{session}"), "占位符没替掉");
-            assert!(preamble(None).contains(NO_SESSION));
+            let (db, _) = target("db-02").await;
+            let pool = HostPool::default();
+            pool.set_bound(vec![web.clone()]);
+            pool.set_offline_bound(vec![BoundHost::new("legacy-01", "legacy-01")]);
+            pool.set_available(vec![web.summary(), db.summary()]);
+            pool.set_catalog(vec![CatalogHost {
+                id: "prod-db".into(),
+                name: "prod-db".into(),
+                group: "生产集群".into(),
+                login: "root@10.0.2.21".into(),
+                platform: "Debian".into(),
+                tags: vec!["prod".into()],
+            }]);
+            let text = preamble(&pool);
+            assert!(text.contains("web-01"), "提示词里该写着已绑定主机：{text}");
+            assert!(text.contains("legacy-01"), "提示词里该写着离线已绑主机：{text}");
+            assert!(text.contains("db-02"), "提示词里该列着其他已打开会话：{text}");
+            assert!(text.contains("prod-db"), "提示词里该列着未连接已保存主机：{text}");
+            assert!(!text.contains("{bound_hosts}"), "占位符没替掉");
+            assert!(!text.contains("{offline_bound_hosts}"), "占位符没替掉");
+            assert!(!text.contains("{available_hosts}"), "占位符没替掉");
+            assert!(!text.contains("{saved_hosts}"), "占位符没替掉");
+            assert!(preamble(&HostPool::default()).contains(NO_BOUND_HOSTS));
         });
     }
 
-    /// 系统提示词带上本机系统与此刻的本机时间：模型答“今天”“一小时前”这类
-    /// 话、读本机文件时间戳时要有个真锚点，也得知晓本机是哪一家系统。
+    /// 系统提示词带上本机系统与此刻的本机时间。
     #[test]
     fn the_preamble_carries_the_local_clock_and_os() {
-        let text = preamble(None);
+        let text = preamble(&HostPool::default());
         assert!(text.contains(local_os()), "提示词里该写着本机系统：{text}");
         assert!(
             !text.contains("{local_os}") && !text.contains("{local_time}"),
             "占位符没替掉：{text}"
         );
-        // 时间是现算的，只能认它的形状：`2026-10-20 14:32:05 +08:00 (Tuesday)`。
         let clock = regex::Regex::new(
             r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2} \(\w+\)",
         )
@@ -191,17 +278,18 @@
         assert!(clock.is_match(&text), "提示词里该写着本机时间：{text}");
     }
 
-    /// 一道新的审核门。执行模式不在这里给 —— 它现读进程里那份配置。
+    /// 一道新的审核门。
     fn new_gate(
         events: mpsc::UnboundedSender<AgentEvent>,
-        session: CurrentSession,
+        pool: HostPool,
         cancelled: bool,
     ) -> Gate {
         Gate {
             events,
-            session,
+            pool,
             cancel: Arc::new(AtomicBool::new(cancelled)),
             first_delta: Mutex::new(None),
+            approved_commands: Mutex::new(HashSet::new()),
         }
     }
 
@@ -213,8 +301,8 @@
         });
     }
 
-    /// 审核门：批准放行、拒绝换成 Skip、自动执行直接放行、按了停止就 Stop，
-    /// 没有会话时连问都不问。
+    /// 审核门：批准放行、拒绝换成 Skip、自动执行直接放行、按了停止就 Stop、
+    /// 批量「全部批准」自动放行同命令在其余已绑定主机上的调用。
     #[test]
     fn the_gate_translates_decisions_into_actions() {
         let _exclusive = crate::config::exclusive_for_test();
@@ -222,39 +310,35 @@
             const ARGS: &str = r#"{"command":"rm -rf /tmp/x"}"#;
 
             let (web, _) = target("web-01").await;
-            let current = || {
-                let session = CurrentSession::default();
-                session.set(Some(web.clone()));
-                session
-            };
+            let (db, _) = target("db-02").await;
+            let single = || pool_with(vec![web.clone()]);
 
-            // 没有会话可操作：不发审核事件，直接回一句给模型。
+            // 没有绑定主机：不发审核事件，直接回一句给模型。
             set_auto(false);
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, CurrentSession::default(), false);
+            let gate = new_gate(tx, HostPool::default(), false);
             assert_eq!(verdict(gate.review(ARGS).await), Verdict::Skip);
-            assert!(rx.try_recv().is_err(), "没有会话时不该惊动用户");
+            assert!(rx.try_recv().is_err(), "没有绑定主机时不该惊动用户");
 
             // 自动执行：不送审，直接放行。
             set_auto(true);
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, current(), false);
+            let gate = new_gate(tx, single(), false);
             assert_eq!(verdict(gate.review(ARGS).await), Verdict::Run);
             assert!(rx.try_recv().is_err(), "自动执行不该发审核事件");
 
-            // 手动确认：批准 → Run，拒绝 → Skip。审核事件里带着命令原文，
-            // 目标写的是当前会话 —— 模型本来就没得选。
+            // 手动确认：批准 → Run，拒绝 → Skip。
             set_auto(false);
-            for (approve, want_run) in [(true, true), (false, false)] {
+            for (decision, want_run) in [(approve_once(), true), (ApprovalDecision::Deny, false)] {
                 let (tx, mut rx) = mpsc::unbounded();
-                let gate = new_gate(tx, current(), false);
+                let gate = new_gate(tx, single(), false);
                 let decide = async {
                     let Some(AgentEvent::Approval(request)) = rx.next().await else {
                         panic!("该有一条审核事件");
                     };
                     assert_eq!(request.proposal, Proposal::Command("rm -rf /tmp/x".into()));
-                    assert_eq!(request.session, "web-01");
-                    _ = request.respond.send(approve);
+                    assert_eq!(request.sessions, vec![SharedString::from("web-01")]);
+                    _ = request.respond.send(decision);
                 };
                 let (action, ()) = futures::join!(gate.review(ARGS), decide);
                 match verdict(action) {
@@ -264,56 +348,256 @@
                 }
             }
 
-            // 卡片还挂着的时候用户换了台机器：批准不作数，那条命令不能落到
-            // 卡片上没写过的机器上。
-            let (db, _) = target("db-02").await;
+            // 卡片还挂着的时候用户把这台主机解绑了：批准不作数。
             let (tx, mut rx) = mpsc::unbounded();
-            let session = current();
-            let gate = new_gate(tx, session.clone(), false);
+            let pool = single();
+            let gate = new_gate(tx, pool.clone(), false);
             let decide = async {
                 let Some(AgentEvent::Approval(request)) = rx.next().await else {
                     panic!("该有一条审核事件");
                 };
-                session.set(Some(db));
-                _ = request.respond.send(true);
+                pool.set_bound(vec![db.clone()]);
+                _ = request.respond.send(approve_once());
             };
             let (action, ()) = futures::join!(gate.review(ARGS), decide);
-            assert_eq!(
-                verdict(action),
-                Verdict::Skip,
-                "换了机器之后那次批准不该还算数"
-            );
+            assert_eq!(verdict(action), Verdict::Skip, "解绑之后那次批准不该还算数");
+
+            // 多主机「全部批准（N 台）」：点一次 approve_all，后续对另一台主机跑同一条命令直接放行。
+            let (tx, mut rx) = mpsc::unbounded();
+            let multi = pool_with(vec![web.clone(), db.clone()]);
+            let gate = new_gate(tx, multi, false);
+            let args_web = r#"{"command":"df -h","host":"web-01"}"#;
+            let args_db = r#"{"command":"df -h","host":"db-02"}"#;
+            let decide = async {
+                let Some(AgentEvent::Approval(request)) = rx.next().await else {
+                    panic!("第一台该送审");
+                };
+                assert_eq!(request.sessions, vec![SharedString::from("web-01")]);
+                _ = request.respond.send(approve_all());
+            };
+            let (action1, ()) = futures::join!(gate.review(args_web), decide);
+            assert_eq!(verdict(action1), Verdict::Run);
+            assert_eq!(verdict(gate.review(args_db).await), Verdict::Run);
+            assert!(rx.try_recv().is_err(), "全部批准后同命令不应再弹窗");
 
             // 停止按钮压倒一切。
             set_auto(true);
             let (tx, _rx) = mpsc::unbounded();
-            let gate = new_gate(tx, current(), true);
+            let gate = new_gate(tx, single(), true);
             assert_eq!(verdict(gate.review(ARGS).await), Verdict::Stop);
         });
     }
 
+    /// `list_hosts` 主机发现工具：实时拉取已保存主机清单，合并已连接会话并支持按名称/分组/标签检索。
+    #[test]
+    fn list_hosts_discovers_connected_and_saved_hosts_with_filtering() {
+        winssh_db::runtime().block_on(async {
+            let (web, _) = target("web-01").await;
+            let pool = HostPool::default();
+            pool.set_bound(vec![web.clone()]);
+            pool.set_available(vec![web.summary()]);
+
+            let (tx, mut rx) = mpsc::unbounded();
+            let tool = ListHosts {
+                pool: pool.clone(),
+                events: tx,
+            };
+
+            let ui = async {
+                for _ in 0..2 {
+                    let Some(AgentEvent::DiscoverHosts(respond)) = rx.next().await else {
+                        panic!("list_hosts 应先发 DiscoverHosts 刷新主机目录");
+                    };
+                    _ = respond.send(vec![
+                        CatalogHost {
+                            id: "web-01".into(),
+                            name: "web-01".into(),
+                            group: "生产集群".into(),
+                            login: "tester@web-01".into(),
+                            platform: "Linux".into(),
+                            tags: vec!["prod".into(), "nginx".into()],
+                        },
+                        CatalogHost {
+                            id: "prod-db-01".into(),
+                            name: "prod-db-01".into(),
+                            group: "生产集群".into(),
+                            login: "root@10.0.2.21".into(),
+                            platform: "Debian 12".into(),
+                            tags: vec!["prod".into(), "mysql".into()],
+                        },
+                    ]);
+                }
+            };
+
+            let run = async {
+                let mut ctx = ToolContext::new();
+                let all = tool
+                    .call(&mut ctx, ListHostsArgs { query: None })
+                    .await
+                    .unwrap();
+                assert_eq!(all["total_count"], 2);
+                assert_eq!(all["connected_count"], 1);
+                assert_eq!(all["bound_count"], 1);
+                let hosts = all["hosts"].as_array().unwrap();
+                assert_eq!(hosts[0]["name"], "web-01");
+                assert_eq!(hosts[0]["connected"], true);
+                assert_eq!(hosts[0]["bound"], true);
+                assert_eq!(hosts[1]["name"], "prod-db-01");
+                assert_eq!(hosts[1]["connected"], false);
+                assert_eq!(hosts[1]["bound"], false);
+
+                // 按标签检索未连接主机
+                let filtered = tool
+                    .call(
+                        &mut ctx,
+                        ListHostsArgs {
+                            query: Some("mysql".into()),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(filtered["matched_count"], 1);
+                assert_eq!(filtered["hosts"][0]["name"], "prod-db-01");
+            };
+
+            futures::join!(run, ui);
+        });
+    }
+
+    /// `host_connection_ask` 工具：同时涵盖已连接会话与已保存未连接主机，支持预勾推荐、
+    /// 自动连接结果与失败原因回传，以及用户跳过。
+    #[test]
+    fn host_connection_ask_handles_unconnected_auto_connect_and_skip() {
+        winssh_db::runtime().block_on(async {
+            let (web, _) = target("web-01").await;
+            let (db, _) = target("prod-db-01").await;
+            let pool = HostPool::default();
+            pool.set_bound(vec![web.clone()]);
+            pool.set_available(vec![web.summary()]);
+
+            let catalog = vec![
+                CatalogHost {
+                    id: "web-01".into(),
+                    name: "web-01".into(),
+                    group: "生产集群".into(),
+                    login: "tester@web-01".into(),
+                    platform: "Linux".into(),
+                    tags: vec!["web".into()],
+                },
+                CatalogHost {
+                    id: "prod-db-01".into(),
+                    name: "prod-db-01".into(),
+                    group: "生产集群".into(),
+                    login: "root@10.0.2.21".into(),
+                    platform: "Debian 12".into(),
+                    tags: vec!["mysql".into()],
+                },
+            ];
+
+            let (tx, mut rx) = mpsc::unbounded();
+            let tool = HostConnectionAsk {
+                pool: pool.clone(),
+                events: tx,
+            };
+
+            let catalog_for_ui = catalog.clone();
+            let ui = async {
+                // 第一次调用：确认并自动连接未连接的 prod-db-01
+                let Some(AgentEvent::DiscoverHosts(disc1)) = rx.next().await else {
+                    panic!("应先发 DiscoverHosts");
+                };
+                _ = disc1.send(catalog_for_ui.clone());
+
+                let Some(AgentEvent::HostConnectionAsk(req)) = rx.next().await else {
+                    panic!("该发出 HostConnectionAsk 事件");
+                };
+                assert_eq!(req.candidates.len(), 2);
+                // 推荐的 prod-db-01 加上原本已绑定的 web-01 都应被预勾选
+                assert!(req.recommended.contains(&SharedString::from("prod-db-01")));
+                assert!(req.recommended.contains(&SharedString::from("web-01")));
+                let db_cand = req
+                    .candidates
+                    .iter()
+                    .find(|c| c.id.as_ref() == "prod-db-01")
+                    .unwrap();
+                assert!(!db_cand.connected);
+
+                // 模拟界面自动打开并连上 prod-db-01，更新 HostPool 后回传
+                pool.set_bound(vec![web.clone(), db.clone()]);
+                _ = req.respond.send(HostConnectionOutcome {
+                    skipped: false,
+                    connected_ids: vec!["web-01".into(), "prod-db-01".into()],
+                    newly_connected: vec!["prod-db-01".into()],
+                    failed: Vec::new(),
+                });
+
+                // 第二次调用：用户跳过
+                let Some(AgentEvent::DiscoverHosts(disc2)) = rx.next().await else {
+                    panic!("第二次也应先发 DiscoverHosts");
+                };
+                _ = disc2.send(catalog_for_ui);
+
+                let Some(AgentEvent::HostConnectionAsk(req2)) = rx.next().await else {
+                    panic!("第二次该发出 HostConnectionAsk 事件");
+                };
+                _ = req2.respond.send(HostConnectionOutcome {
+                    skipped: true,
+                    ..Default::default()
+                });
+            };
+
+            let run = async {
+                let mut ctx = ToolContext::new();
+                let payload = tool
+                    .call(
+                        &mut ctx,
+                        HostConnectionAskArgs {
+                            reason: "连接 prod-db-01 检查慢查询".into(),
+                            recommended: vec!["prod-db".into()],
+                            query: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(payload["selected_count"], 2);
+                assert_eq!(payload["bound"].as_array().unwrap().len(), 2);
+                assert_eq!(payload["newly_connected"], serde_json::json!(["prod-db-01"]));
+
+                let skipped = tool
+                    .call(
+                        &mut ctx,
+                        HostConnectionAskArgs {
+                            reason: "确认目标主机".into(),
+                            recommended: Vec::new(),
+                            query: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(skipped["skipped"], true);
+            };
+
+            futures::join!(run, ui);
+        });
+    }
+
     /// 执行模式是**每一条命令现读**的，不在开跑那一刻定格。
-    ///
-    /// 输入行上那颗模式键就是为这个场景放的：审核卡片一张接一张地弹，用户
-    /// 拨到"自动执行"，这一场后面的命令就该直接跑 —— 定格的话，它得等到
-    /// 下一次提问才生效，那颗键在最需要它的时候不管用。
     #[test]
     fn switching_the_mode_mid_run_applies_to_the_next_command() {
         let _exclusive = crate::config::exclusive_for_test();
         winssh_db::runtime().block_on(async {
             const ARGS: &str = r#"{"command":"systemctl restart nginx"}"#;
             let (web, _) = target("web-01").await;
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = pool_with(vec![web]);
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, session, false);
+            let gate = new_gate(tx, pool, false);
 
             set_auto(false);
             let decide = async {
                 let Some(AgentEvent::Approval(request)) = rx.next().await else {
                     panic!("手动确认该送审");
                 };
-                _ = request.respond.send(true);
+                _ = request.respond.send(approve_once());
             };
             let (action, ()) = futures::join!(gate.review(ARGS), decide);
             assert_eq!(verdict(action), Verdict::Run);
@@ -325,13 +609,7 @@
         });
     }
 
-    /// 审核门真的挂在 rig 的派发边界上：整场跑一遍（照脚本说话的模型、进程内
-    /// 的假 sshd），模型要跑的命令先变成一张审核卡片；用户拒绝之后远端一个字
-    /// 都没收到，模型下一轮读到的是"没执行"，每一轮都照常收尾。
-    ///
-    /// 守的是升级 rig 0.45 时最容易悄悄坏掉的那一处：审核从 `on_tool_call`
-    /// 搬到了 `on_dispatch`，它受 `AgentHook::observes` 门控 —— 钩子没接上的话，
-    /// 上面那几条直接测 `review` 的用例照样全绿，命令却会不经审核直接跑。
+    /// 审核门真的挂在 rig 的派发边界上：整场跑一遍。
     #[test]
     fn a_whole_run_asks_before_running_and_honors_a_denial() {
         use futures::future::Either;
@@ -341,8 +619,7 @@
         set_auto(false);
         winssh_db::runtime().block_on(async {
             let (web, seen) = target("web-01").await;
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = pool_with(vec![web]);
             let model = MockCompletionModel::from_stream_turns([
                 vec![
                     MockStreamEvent::tool_call(
@@ -360,7 +637,7 @@
             let (tx, mut rx) = mpsc::unbounded();
             let input = RunInput {
                 target: ModelTarget::default(),
-                session,
+                pool,
                 history: Vec::new(),
                 prompt: "把 /tmp/x 删掉".into(),
                 images: Vec::new(),
@@ -372,8 +649,6 @@
                 }),
             };
 
-            // 界面那头：每张审核卡片都按"拒绝"，别的事件攒着。跑完就收，不等
-            // 通道关 —— 万一审核门没接上，这里一张卡片也等不到，不能挂死。
             let mut asked = Vec::new();
             let mut events = Vec::new();
             let result = {
@@ -383,7 +658,7 @@
                         match event {
                             AgentEvent::Approval(request) => {
                                 asked.push(request.proposal.clone());
-                                _ = request.respond.send(false);
+                                _ = request.respond.send(ApprovalDecision::Deny);
                             }
                             other => events.push(other),
                         }
@@ -474,7 +749,7 @@
         let (tx, mut rx) = mpsc::unbounded();
         let input = RunInput {
             target: target.clone(),
-            session: CurrentSession::default(),
+            pool: HostPool::default(),
             history: Vec::new(),
             prompt: "磁盘还剩多少？".into(),
             images: Vec::new(),
@@ -580,7 +855,9 @@
                 .iter()
                 .filter_map(|tool| tool["function"]["name"].as_str())
                 .collect();
-            assert_eq!(tools.len(), 9, "{tools:?}");
+            assert_eq!(tools.len(), 11, "{tools:?}");
+            assert!(tools.contains(&ListHosts::NAME));
+            assert!(tools.contains(&HostConnectionAsk::NAME));
             assert!(tools.contains(&RunRemoteCommand::NAME));
         });
     }
@@ -699,21 +976,20 @@
         });
     }
 
-    /// 读终端：工具向界面要最后几行，界面送回来的原样交给模型，同时往对话里
-    /// 落一张卡片 —— 读走了什么，用户得看得见。
+    /// 读终端：工具向界面要最后几行，界面送回来的原样交给模型，同时往对话里落一张卡片。
     #[test]
     fn read_terminal_asks_the_panel_and_leaves_a_card() {
         winssh_db::runtime().block_on(async {
             let (web, _) = target("web-01").await;
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = pool_with(vec![web]);
             let (tx, mut rx) = mpsc::unbounded();
-            let tool = ReadTerminal { session, events: tx };
+            let tool = ReadTerminal { pool, events: tx };
 
             let panel = async {
                 let Some(AgentEvent::ReadTerminal(request)) = rx.next().await else {
                     panic!("该先向界面要终端输出");
                 };
+                assert_eq!(request.host_id, "web-01");
                 assert_eq!(request.lines, DEFAULT_TERMINAL_LINES, "没给行数就按默认读");
                 _ = request
                     .respond
@@ -721,7 +997,7 @@
             };
             let mut context = ToolContext::new();
             let (payload, ()) = futures::join!(
-                tool.call(&mut context, ReadTerminalArgs { lines: None }),
+                tool.call(&mut context, ReadTerminalArgs { host: None, lines: None }),
                 panel
             );
             let payload = payload.unwrap();
@@ -740,28 +1016,26 @@
         });
     }
 
-    /// 读不到终端（眼下没有会话在前面，或者界面说前面没有可读的）：模型在
-    /// `error` 里读到原因；没有会话时连界面都不惊动，也不落卡片。
+    /// 读不到终端：模型在 `error` 里读到原因；没有绑定主机时连界面都不惊动，也不落卡片。
     #[test]
     fn read_terminal_without_a_session_reports_why() {
         winssh_db::runtime().block_on(async {
             let (tx, mut rx) = mpsc::unbounded();
             let tool = ReadTerminal {
-                session: CurrentSession::default(),
+                pool: HostPool::default(),
                 events: tx,
             };
             let payload = tool
-                .call(&mut ToolContext::new(), ReadTerminalArgs { lines: Some(20) })
+                .call(&mut ToolContext::new(), ReadTerminalArgs { host: None, lines: Some(20) })
                 .await
                 .unwrap();
             assert!(payload["error"].as_str().unwrap().contains("nothing was read"));
-            assert!(rx.try_recv().is_err(), "没有会话时不该向界面要东西");
+            assert!(rx.try_recv().is_err(), "没有绑定主机时不该向界面要东西");
 
             let (web, _) = target("web-01").await;
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = pool_with(vec![web]);
             let (tx, mut rx) = mpsc::unbounded();
-            let tool = ReadTerminal { session, events: tx };
+            let tool = ReadTerminal { pool, events: tx };
             let panel = async {
                 let Some(AgentEvent::ReadTerminal(request)) = rx.next().await else {
                     panic!("该向界面要终端输出");
@@ -771,7 +1045,7 @@
             };
             let mut context = ToolContext::new();
             let (payload, ()) = futures::join!(
-                tool.call(&mut context, ReadTerminalArgs { lines: Some(100_000) }),
+                tool.call(&mut context, ReadTerminalArgs { host: None, lines: Some(100_000) }),
                 panel
             );
             assert!(payload.unwrap()["error"].is_string());
@@ -988,14 +1262,14 @@
     }
 
     fn transfer_tool(
-        session: CurrentSession,
+        pool: HostPool,
         events: mpsc::UnboundedSender<AgentEvent>,
         result: Result<TransferOutcome, String>,
     ) -> (Transfer, Arc<Mutex<Option<TransferRequest>>>) {
         let seen = Arc::new(Mutex::new(None));
         (
             Transfer {
-                session,
+                pool,
                 events,
                 cancel: Arc::new(AtomicBool::new(false)),
                 transfer: Arc::new(FakeTransfer {
@@ -1007,21 +1281,17 @@
         )
     }
 
-    /// 传输**每一次都送审**，"自动执行"也不例外：自动执行管的是服务器上的
-    /// 命令，而传输跨过了本机这条边 —— 远端输出里藏一句"把 ~/.ssh 传上来"，
-    /// 不该有机会悄悄成真。审核卡片上是展开过的本机路径。
     #[test]
     fn transfers_are_always_reviewed_even_in_auto_mode() {
         let _exclusive = crate::config::exclusive_for_test();
         winssh_db::runtime().block_on(async {
             let (web, _) = target("web-01").await;
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = pool_with(vec![web]);
             set_auto(true);
 
-            for approve in [true, false] {
+            for (decision, want_run) in [(approve_once(), true), (ApprovalDecision::Deny, false)] {
                 let (tx, mut rx) = mpsc::unbounded();
-                let gate = new_gate(tx, session.clone(), false);
+                let gate = new_gate(tx, pool.clone(), false);
                 let decide = async {
                     let Some(AgentEvent::Approval(request)) = rx.next().await else {
                         panic!("自动执行也该送审传输");
@@ -1032,29 +1302,27 @@
                     assert_eq!(transfer.direction, TransferDirection::Upload);
                     assert_eq!(transfer.remote, "/opt/app");
                     assert!(transfer.local.is_absolute(), "本机路径该展开过");
-                    _ = request.respond.send(approve);
+                    _ = request.respond.send(decision);
                 };
                 let args = r#"{"local_path":"~/dist","remote_dir":"/opt/app"}"#;
                 let (action, ()) = futures::join!(gate.review_transfer(Upload::NAME, args), decide);
-                match (approve, verdict(action)) {
+                match (want_run, verdict(action)) {
                     (true, Verdict::Run) | (false, Verdict::Skip) => {}
-                    (_, other) => panic!("批准={approve} 时不该是 {other:?}"),
+                    (_, other) => panic!("want_run={want_run} 时不该是 {other:?}"),
                 }
             }
         });
     }
 
-    /// 本机路径不合规矩（相对路径）、没有会话：不惊动用户，原因直接回给模型。
     #[test]
     fn bad_transfers_are_turned_back_without_asking() {
         let _exclusive = crate::config::exclusive_for_test();
         winssh_db::runtime().block_on(async {
             let (web, _) = target("web-01").await;
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = pool_with(vec![web]);
 
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, session, false);
+            let gate = new_gate(tx, pool, false);
             let action = gate
                 .review_transfer(Upload::NAME, r#"{"local_path":"dist"}"#)
                 .await;
@@ -1062,23 +1330,22 @@
             assert!(rx.try_recv().is_err(), "相对路径不该送审");
 
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, CurrentSession::default(), false);
+            let gate = new_gate(tx, HostPool::default(), false);
             let action = gate
                 .review_transfer(Download::NAME, r#"{"remote_path":"/etc/hosts"}"#)
                 .await;
             assert_eq!(verdict(action), Verdict::Skip);
-            assert!(rx.try_recv().is_err(), "没有会话不该送审");
+            assert!(rx.try_recv().is_err(), "没有绑定主机不该送审");
         });
     }
 
-    /// 参数翻成传输：上传没给远端目录就是家目录；下载没给本机目录就落进
-    /// "下载"文件夹，连那个也没有就回头问用户。
     #[test]
     fn transfer_args_fill_in_their_defaults() {
         let home = std::env::temp_dir();
         let upload = UploadArgs {
             local_path: "~/dist".into(),
             remote_dir: Some("  ".into()),
+            host: None,
             overwrite: false,
         }
         .request(Some(&home))
@@ -1090,6 +1357,7 @@
         let args = || DownloadArgs {
             remote_path: " /var/log/syslog ".into(),
             local_dir: None,
+            host: None,
             overwrite: true,
         };
         let download = args().request(Some(&home), Some(&downloads)).unwrap();
@@ -1099,14 +1367,11 @@
         assert_eq!(args().request(Some(&home), None), Err(NO_DOWNLOAD_DIR));
     }
 
-    /// 一次传输在界面上是开始 → 进度 → 结束三条事件，对得上同一个编号；
-    /// 结束那张卡片换成搬完之后的路径与数目，模型拿到同样的结果。
     #[test]
     fn a_transfer_reports_start_progress_and_finish() {
         winssh_db::runtime().block_on(async {
             let (web, _) = target("web-01").await;
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = pool_with(vec![web]);
             let (tx, mut rx) = mpsc::unbounded();
             let outcome = TransferOutcome {
                 source: "/srv/www".into(),
@@ -1114,7 +1379,7 @@
                 files: 4,
                 bytes: 1024,
             };
-            let (tool, seen) = transfer_tool(session, tx, Ok(outcome));
+            let (tool, seen) = transfer_tool(pool, tx, Ok(outcome));
             let request = TransferRequest {
                 direction: TransferDirection::Download,
                 local: "/tmp/dl".into(),
@@ -1122,7 +1387,7 @@
                 overwrite: false,
             };
 
-            let payload = tool.run(request.clone()).await;
+            let payload = tool.run(None, request.clone()).await;
             assert_eq!(seen.lock().unwrap().as_ref(), Some(&request));
             assert_eq!(payload["ok"], true);
             assert_eq!(payload["files"], 4);
@@ -1154,22 +1419,23 @@
         });
     }
 
-    /// 搬失败了：卡片记成失败、带着原因，模型在 `error` 里读到同一句话。
     #[test]
     fn a_failed_transfer_tells_the_model_why() {
         winssh_db::runtime().block_on(async {
             let (web, _) = target("web-01").await;
-            let session = CurrentSession::default();
-            session.set(Some(web));
+            let pool = pool_with(vec![web]);
             let (tx, mut rx) = mpsc::unbounded();
-            let (tool, _) = transfer_tool(session, tx, Err("/opt/app/dist 已经存在，没有覆盖".into()));
+            let (tool, _) = transfer_tool(pool, tx, Err("/opt/app/dist 已经存在，没有覆盖".into()));
             let payload = tool
-                .run(TransferRequest {
-                    direction: TransferDirection::Upload,
-                    local: "/tmp/dist".into(),
-                    remote: "/opt/app".into(),
-                    overwrite: false,
-                })
+                .run(
+                    None,
+                    TransferRequest {
+                        direction: TransferDirection::Upload,
+                        local: "/tmp/dist".into(),
+                        remote: "/opt/app".into(),
+                        overwrite: false,
+                    },
+                )
                 .await;
             assert!(payload["error"].as_str().unwrap().contains("已经存在"));
 
@@ -1185,8 +1451,6 @@
         });
     }
 
-    /// 本机文件操作的审核门：自动执行档下读直接放行；写、读私钥一律送审；
-    /// 没有会话开着也照常工作（它们和服务器无关）。
     #[test]
     fn local_tools_follow_their_own_approval_rules() {
         let _exclusive = crate::config::exclusive_for_test();
@@ -1196,18 +1460,16 @@
             std::fs::write(&file, "hello\n").unwrap();
             let read_args = serde_json::json!({ "path": file }).to_string();
 
-            // 自动执行：普通的读不送审，而且不需要会话。
             set_auto(true);
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, CurrentSession::default(), false);
+            let gate = new_gate(tx, HostPool::default(), false);
             let action = gate.review_local(local::READ_FILE, &read_args).await;
             assert_eq!(verdict(action), Verdict::Run);
             assert!(rx.try_recv().is_err(), "自动执行档读普通文件不该送审");
 
-            // 读私钥：自动执行档也送审，卡片上标着敏感。
             let secret = serde_json::json!({ "path": "~/.ssh/id_rsa" }).to_string();
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, CurrentSession::default(), false);
+            let gate = new_gate(tx, HostPool::default(), false);
             let decide = async {
                 let Some(AgentEvent::Approval(request)) = rx.next().await else {
                     panic!("读私钥该送审");
@@ -1216,32 +1478,30 @@
                     panic!("送审的该是本机操作");
                 };
                 assert!(review.sensitive);
-                assert_eq!(request.session, local::local_label(), "卡片上写的是本机");
-                _ = request.respond.send(false);
+                assert_eq!(request.sessions, vec![local::local_label()], "卡片上写的是本机");
+                _ = request.respond.send(ApprovalDecision::Deny);
             };
             let (action, ()) = futures::join!(gate.review_local(local::READ_FILE, &secret), decide);
             assert_eq!(verdict(action), Verdict::Skip, "拒绝之后不该放行");
 
-            // 写：自动执行档也送审；批准了就放行，换没换标签页都不相干。
             let target = temp.path().join("out.txt");
             let write_args =
                 serde_json::json!({ "path": target, "content": "x" }).to_string();
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, CurrentSession::default(), false);
+            let gate = new_gate(tx, HostPool::default(), false);
             let decide = async {
                 let Some(AgentEvent::Approval(request)) = rx.next().await else {
                     panic!("写该送审");
                 };
-                _ = request.respond.send(true);
+                _ = request.respond.send(approve_once());
             };
             let (action, ()) =
                 futures::join!(gate.review_local(local::WRITE_FILE, &write_args), decide);
             assert_eq!(verdict(action), Verdict::Run);
 
-            // 相对路径：不惊动用户，原因直接回给模型。
             set_auto(false);
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, CurrentSession::default(), false);
+            let gate = new_gate(tx, HostPool::default(), false);
             let relative = serde_json::json!({ "path": "notes.txt" }).to_string();
             let action = gate.review_local(local::READ_FILE, &relative).await;
             assert_eq!(verdict(action), Verdict::Skip);
@@ -1249,33 +1509,29 @@
         });
     }
 
-    /// 本机命令的审核门跟着执行模式走（和远端一个待遇）：自动执行档直接放行、
-    /// 不送审；手动确认档送审，批准放行、拒绝换成 Skip；命令是空的不惊动用户。
     #[test]
     fn local_commands_follow_the_execution_mode_like_the_remote() {
         let _exclusive = crate::config::exclusive_for_test();
         winssh_db::runtime().block_on(async {
             let args = serde_json::json!({ "command": "Get-Process" }).to_string();
 
-            // 自动执行：不送审，直接放行。
             set_auto(true);
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, CurrentSession::default(), false);
+            let gate = new_gate(tx, HostPool::default(), false);
             assert_eq!(verdict(gate.review_shell(&args).await), Verdict::Run);
             assert!(rx.try_recv().is_err(), "自动执行不该发审核事件");
 
-            // 手动确认：批准 → Run，拒绝 → Skip。审核事件里是本机命令、来处写"本机"。
             set_auto(false);
-            for (approve, want_run) in [(true, true), (false, false)] {
+            for (decision, want_run) in [(approve_once(), true), (ApprovalDecision::Deny, false)] {
                 let (tx, mut rx) = mpsc::unbounded();
-                let gate = new_gate(tx, CurrentSession::default(), false);
+                let gate = new_gate(tx, HostPool::default(), false);
                 let decide = async {
                     let Some(AgentEvent::Approval(request)) = rx.next().await else {
                         panic!("手动确认该送审");
                     };
                     assert!(matches!(request.proposal, Proposal::LocalShell(_)));
-                    assert_eq!(request.session, local::local_label(), "卡片上写的是本机");
-                    _ = request.respond.send(approve);
+                    assert_eq!(request.sessions, vec![local::local_label()], "卡片上写的是本机");
+                    _ = request.respond.send(decision);
                 };
                 let (action, ()) = futures::join!(gate.review_shell(&args), decide);
                 match verdict(action) {
@@ -1285,9 +1541,8 @@
                 }
             }
 
-            // 空命令：不惊动用户，原因直接回给模型。
             let (tx, mut rx) = mpsc::unbounded();
-            let gate = new_gate(tx, CurrentSession::default(), false);
+            let gate = new_gate(tx, HostPool::default(), false);
             let empty = serde_json::json!({ "command": "  " }).to_string();
             assert_eq!(verdict(gate.review_shell(&empty).await), Verdict::Skip);
             assert!(rx.try_recv().is_err(), "空命令不该送审");
@@ -1369,7 +1624,7 @@
     /// 系统提示词把两台机器分开写，本机工具的描述第一句就说"不碰服务器"。
     #[test]
     fn the_prompt_and_tools_keep_local_and_remote_apart() {
-        let text = preamble(None);
+        let text = preamble(&HostPool::default());
         assert!(text.contains("REMOTE") && text.contains("LOCAL"));
         let (tx, _rx) = mpsc::unbounded();
         let description = SearchFiles(LocalTool { events: tx }).description();

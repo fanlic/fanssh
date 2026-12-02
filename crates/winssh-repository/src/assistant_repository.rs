@@ -1,29 +1,69 @@
-//! `ai_conversations`、`ai_messages` 与 `ai_images` 三张表的纯数据访问。
+//! `ai_conversations`、`ai_conversation_hosts`、`ai_messages` 与 `ai_images`
+//! 四张表的纯数据访问。
 
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect as _,
     QueryTrait as _, sea_query::Expr,
 };
 
-use winssh_db::entities::{ai_conversation, ai_image, ai_message};
+use winssh_db::entities::{ai_conversation, ai_conversation_host, ai_image, ai_message, host};
 
 /// 智能助手对话的数据操作。无状态，廉价克隆。
 #[derive(Clone, Default)]
 pub struct AssistantRepository;
 
 impl AssistantRepository {
-    /// 某台主机名下的对话，最近动过的在最前；同一秒的再按 id 兜一道，顺序稳定。
-    pub async fn load_conversations(
+    /// 全部对话：置顶在前，其次最近动过的在前，同一秒按 id 兜底保证顺序稳定。
+    pub async fn load_all_conversations(
         &self,
         conn: &impl ConnectionTrait,
-        host_id: &str,
     ) -> Result<Vec<ai_conversation::Model>, DbErr> {
         ai_conversation::Entity::find()
-            .filter(ai_conversation::Column::HostId.eq(host_id))
+            .order_by_desc(ai_conversation::Column::Pinned)
             .order_by_desc(ai_conversation::Column::UpdatedAt)
             .order_by_desc(ai_conversation::Column::Id)
             .all(conn)
             .await
+    }
+
+    /// 所有对话绑定的主机关联行，按对话与添加顺序排列。
+    pub async fn load_all_conversation_hosts(
+        &self,
+        conn: &impl ConnectionTrait,
+    ) -> Result<Vec<ai_conversation_host::Model>, DbErr> {
+        ai_conversation_host::Entity::find()
+            .order_by_asc(ai_conversation_host::Column::ConversationId)
+            .order_by_asc(ai_conversation_host::Column::Position)
+            .all(conn)
+            .await
+    }
+
+    /// 读一遍当前主机表里的 `(id, name)`，供展示层用最新主机名覆盖旧快照。
+    pub async fn load_host_names(
+        &self,
+        conn: &impl ConnectionTrait,
+    ) -> Result<Vec<(String, String)>, DbErr> {
+        let rows = host::Entity::find().all(conn).await?;
+        Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
+    }
+
+    /// 整批替换某段对话绑定的主机列表。
+    pub async fn replace_conversation_hosts(
+        &self,
+        conn: &impl ConnectionTrait,
+        conversation_id: &str,
+        hosts: Vec<ai_conversation_host::ActiveModel>,
+    ) -> Result<(), DbErr> {
+        ai_conversation_host::Entity::delete_many()
+            .filter(ai_conversation_host::Column::ConversationId.eq(conversation_id))
+            .exec(conn)
+            .await?;
+        if !hosts.is_empty() {
+            ai_conversation_host::Entity::insert_many(hosts)
+                .exec(conn)
+                .await?;
+        }
+        Ok(())
     }
 
     /// 插入一段对话，主键（id）必须已经填好。
@@ -92,7 +132,37 @@ impl AssistantRepository {
         Ok(result.rows_affected == 1)
     }
 
-    /// 删除一段对话，消息由外键连带删掉。返回是否真的删了一行。
+    /// 切换一段对话的置顶位。不动"最近动过"。返回是否真的改了一行。
+    pub async fn update_conversation_pinned(
+        &self,
+        conn: &impl ConnectionTrait,
+        id: &str,
+        pinned: bool,
+    ) -> Result<bool, DbErr> {
+        let result = ai_conversation::Entity::update_many()
+            .col_expr(
+                ai_conversation::Column::Pinned,
+                Expr::value(if pinned { 1 } else { 0 }),
+            )
+            .filter(ai_conversation::Column::Id.eq(id))
+            .exec(conn)
+            .await?;
+        Ok(result.rows_affected == 1)
+    }
+
+    /// 确认对话存在。
+    pub async fn conversation_exists(
+        &self,
+        conn: &impl ConnectionTrait,
+        id: &str,
+    ) -> Result<bool, DbErr> {
+        Ok(ai_conversation::Entity::find_by_id(id)
+            .one(conn)
+            .await?
+            .is_some())
+    }
+
+    /// 删除一段对话，消息与绑定主机由外键连带删掉。返回是否真的删了一行。
     pub async fn delete_conversation(
         &self,
         conn: &impl ConnectionTrait,
@@ -127,9 +197,6 @@ impl AssistantRepository {
     }
 
     /// 一段对话里所有消息贴着的图，按消息、再按消息内的先后排。
-    ///
-    /// 一条查询把整段对话的图都读出来（子查询按 `conversation_id` 圈消息），
-    /// 不按消息一条条查 —— 翻开一段聊了几十轮的对话不该打几十次库。
     pub async fn load_images(
         &self,
         conn: &impl ConnectionTrait,

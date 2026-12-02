@@ -12,10 +12,12 @@ pub struct Model {
     pub id: String,
     /// 标题，取自第一条提问的开头。
     pub title: String,
-    /// 这段对话绑定的主机 id（见 `crate::assistant::Conversation::host_id`）。
-    /// 空串是升级前的旧对话（没有归属），不在任何主机的列表里出现。
+    /// 历史单机绑定列（已迁移至 `ai_conversation_hosts`，保留列兼容老库结构）。
     #[sea_orm(default_value = "")]
     pub host_id: String,
+    /// 是否置顶在侧边会话栏顶部（0 = 否，1 = 是）。
+    #[sea_orm(default_value = 0)]
+    pub pinned: i32,
     /// 这段对话用的模型（助手配置里的模型 id）。空串是没挑过。
     #[sea_orm(default_value = "")]
     pub model_id: String,

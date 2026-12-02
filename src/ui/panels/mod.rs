@@ -49,9 +49,9 @@ pub use sftp_host::DockedSftpPanel;
 pub use sftp_editor::SftpEditorPanel;
 pub use sftp_editor::{CloseGoToLine, GoToLine, SaveFile};
 pub use terminal::{
-    ActiveCenterPanel, BackTab, CloseSearch, CopySelection, Find, PaneOrigin, PasteClipboard,
-    SessionEvent, SplitLayout, Tab, TerminalPane, TerminalPanel, ToggleForwards, ToggleHistory,
-    ToggleMonitor, ToggleSftp,
+    ActiveCenterPanel, BackTab, CloseSearch, CopySelection, Find, OpenTerminalSession, PaneOrigin,
+    PasteClipboard, SessionEvent, SplitLayout, Tab, TerminalPane, TerminalPanel, ToggleForwards,
+    ToggleHistory, ToggleMonitor, ToggleSftp,
 };
 pub use vnc::VncPanel;
 pub use webdav_host::DockedWebdavPanel;

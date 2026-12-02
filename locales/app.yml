@@ -6083,6 +6083,202 @@ assistant.copy_short:
 assistant.jump_to_latest:
   en: Jump to latest
   zh-CN: 回到最新
+# Agent V2：类 Gemini 侧边会话管理、多主机绑定与批量审批
+assistant.sidebar_title:
+  en: Chats
+  zh-CN: 会话
+assistant.sidebar_toggle:
+  en: Toggle chat sidebar
+  zh-CN: 展开/收起会话侧边栏
+assistant.sidebar_pin:
+  en: Toggle two-column / drawer layout
+  zh-CN: 切换宽屏双栏 / 窄栏抽屉
+assistant.sidebar_new_chat:
+  en: New chat
+  zh-CN: 发起新会话
+assistant.sidebar_search:
+  en: Search chats or hosts…
+  zh-CN: 搜索会话标题或主机名…
+assistant.filter_all:
+  en: All
+  zh-CN: 全部
+assistant.filter_active:
+  en: Running
+  zh-CN: 进行中
+assistant.filter_current_host:
+  en: Active tab
+  zh-CN: 当前终端
+assistant.group_running:
+  en: In progress
+  zh-CN: 进行中
+assistant.group_pinned:
+  en: Pinned
+  zh-CN: 置顶
+assistant.group_today:
+  en: Today
+  zh-CN: 今天
+assistant.group_earlier:
+  en: Earlier
+  zh-CN: 更早
+assistant.sidebar_empty_search:
+  en: No matching chats
+  zh-CN: 未找到匹配的会话
+assistant.sidebar_open_sessions:
+  en: "%{count} open sessions"
+  zh-CN: "%{count} 台活跃会话"
+assistant.sidebar_decoupled_hint:
+  en: Independent of tabs
+  zh-CN: 独立于终端 Tab
+assistant.pin_chat:
+  en: Pin chat
+  zh-CN: 置顶会话
+assistant.unpin_chat:
+  en: Unpin chat
+  zh-CN: 取消置顶
+assistant.badge_approval:
+  en: Approval
+  zh-CN: 待审批
+assistant.badge_select_hosts:
+  en: Pick hosts
+  zh-CN: 待选主机
+assistant.badge_running:
+  en: Running
+  zh-CN: 运行中
+assistant.no_bound_hosts_short:
+  en: No host · Pure chat
+  zh-CN: 无绑定主机 · 纯对话
+assistant.no_bound_hosts_ribbon:
+  en: No host · Pure chat / local
+  zh-CN: 无绑定主机 · 纯对话 / 本机
+assistant.waiting_host_selection:
+  en: Waiting for host selection…
+  zh-CN: 等待绑定主机…
+assistant.add_host:
+  en: Hosts
+  zh-CN: 主机
+assistant.add_host_tooltip:
+  en: Bind or unbind open SSH sessions
+  zh-CN: 勾选或解绑已打开的 SSH 会话
+assistant.unbind_host:
+  en: Unbind host
+  zh-CN: 解绑此主机
+assistant.picker_select_all:
+  en: "Select all (%{count})"
+  zh-CN: "全选活跃 (%{count})"
+assistant.picker_add_current:
+  en: "+ Active tab"
+  zh-CN: "＋ 当前终端"
+assistant.picker_clear:
+  en: Clear (Pure chat)
+  zh-CN: 清空（纯对话）
+assistant.picker_open_section:
+  en: Open SSH sessions
+  zh-CN: 已打开的活跃会话
+assistant.picker_empty:
+  en: No open SSH sessions. Connect a host from the left sidebar first.
+  zh-CN: 当前没有已打开的 SSH 会话，请先在左侧主机列表连接主机。
+assistant.picker_active_tab_tag:
+  en: Active tab
+  zh-CN: 当前终端
+assistant.picker_summary:
+  en: "%{count} bound · 0 for pure chat"
+  zh-CN: "已绑定 %{count} 台 · 0 台即纯对话"
+assistant.picker_pure_chat:
+  en: Pure chat / local tools only
+  zh-CN: 当前为纯对话模式（仅本机工具）
+assistant.composer_multi_host:
+  en: "Ask %{count} hosts (%{first}…)…"
+  zh-CN: "向 %{count} 台主机提问（%{first} 等）…"
+assistant.composer_pure_chat:
+  en: Ask anything, or name hosts for AI to select…
+  zh-CN: 自由提问，或直接说出要操作的主机由 AI 帮你挑选…
+assistant.approve_all_hosts:
+  en: "Approve all (%{count})"
+  zh-CN: "全部批准（%{count} 台）"
+assistant.approval_queue:
+  en: "Queue %{current} / %{total}"
+  zh-CN: "队列 %{current} / %{total}"
+assistant.approval_bg_hint:
+  en: Switch chats freely — this approval stays waiting
+  zh-CN: 可随时切换其他会话，此审批不会丢失
+assistant.select_hosts_title:
+  en: Select & connect target hosts
+  zh-CN: 选择并连接目标主机
+assistant.select_hosts_badge:
+  en: host_connection_ask
+  zh-CN: 主机连接询问
+assistant.select_hosts_recommended:
+  en: Recommended
+  zh-CN: AI 推荐
+assistant.select_hosts_skip:
+  en: Skip
+  zh-CN: 暂不连接
+assistant.select_hosts_confirm:
+  en: "Bind %{count} & continue"
+  zh-CN: "确认绑定（%{count} 台）"
+assistant.host_ask_confirm_connect:
+  en: "Connect & bind (%{count})"
+  zh-CN: "确认并连接（%{count} 台）"
+assistant.host_ask_status_connected:
+  en: Connected
+  zh-CN: 已连接
+assistant.host_ask_status_auto_connect:
+  en: Auto-connect
+  zh-CN: 自动连接
+assistant.host_ask_status_connecting:
+  en: Connecting…
+  zh-CN: 正在连接…
+assistant.host_ask_will_connect_hint:
+  en: "Will auto-open & connect %{count} host(s)"
+  zh-CN: "确定后将自动打开并连接 %{count} 台未连接主机"
+assistant.host_ask_connecting_title:
+  en: Opening & connecting selected hosts…
+  zh-CN: 正在自动打开并连接所选主机…
+assistant.host_ask_connecting_hint:
+  en: If prompted for a host key, confirm in the trust dialog
+  zh-CN: 若弹出首次主机密钥确认框，请完成信任确认
+assistant.host_ask_cancel_wait:
+  en: Skip pending
+  zh-CN: 取消等待
+assistant.host_ask_open_failed:
+  en: Host config unavailable
+  zh-CN: 未找到主机配置，无法打开
+assistant.host_ask_dial_failed:
+  en: Connection failed
+  zh-CN: 连接失败
+assistant.host_ask_tab_closed:
+  en: Session tab closed
+  zh-CN: 会话标签页已关闭
+assistant.host_ask_timeout:
+  en: Connection timed out
+  zh-CN: 连接超时
+assistant.host_ask_wait_cancelled:
+  en: Wait cancelled
+  zh-CN: 已取消等待
+assistant.host_binding_done:
+  en: "Bound %{count} host(s): %{hosts}"
+  zh-CN: "已绑定 %{count} 台主机：%{hosts}"
+assistant.host_binding_skipped:
+  en: Continuing in pure chat mode (no remote hosts bound)
+  zh-CN: 已选择纯对话回答，未绑定远端主机
+assistant.offline_hosts_notice:
+  en: "Closed / offline: %{hosts} (reconnect or click × to unbind)"
+  zh-CN: "以下绑定主机未打开：%{hosts}（可重连或点 × 解绑）"
+assistant.empty_multi_bound_hint:
+  en: "Bound to %{count} host(s). Switching terminal tabs won’t switch or interrupt this chat."
+  zh-CN: "当前会话已绑定 %{count} 台主机，切换中心区终端标签不会打断或切换本对话。"
+assistant.empty_pure_hint:
+  en: No remote hosts bound. Chat freely, use local tools, check open sessions above, or let AI ask which hosts to target.
+  zh-CN: 当前未绑定主机。你可以直接纯对话或操作本机，也可以点击上方勾选已打开的主机，或在提问时由 AI 主动询问目标主机。
+assistant.cta_bind_current:
+  en: "Bind active tab (%{host})"
+  zh-CN: "绑定当前终端 (%{host})"
+assistant.starter_multi_inspect:
+  en: Compare disk usage, load, and service status across bound hosts
+  zh-CN: 对比已绑定主机的磁盘水位、系统负载与服务状态
+assistant.starter_multi_tag:
+  en: multi-host
+  zh-CN: 多机协同
 # 图片：贴进输入行，以及把它们规整成模型收的样子（src/assistant/image.rs）
 assistant.remove_image:
   en: Remove image

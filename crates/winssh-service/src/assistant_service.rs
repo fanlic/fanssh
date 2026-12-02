@@ -1,4 +1,4 @@
-//! 智能助手对话服务：多会话（对话）与消息的增删查。
+//! 智能助手对话服务：多会话（对话）、多主机绑定与消息的增删查。
 //!
 //! 约定和 [`crate::SnippetService`] 一致：数据库是正本，界面持有
 //! 快照；错误一律 [`anyhow::Result`] 抛给调用方决定要不要弹通知；真正的库
@@ -10,7 +10,8 @@
 //! 消息上贴的图单独一张表（`ai_images`），这里负责两边对上：追加时和消息
 //! 同一个事务落下，读消息时一次把整段对话的图读回来、按消息挂好。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Result, anyhow};
 use gpui_kit::SharedString;
@@ -19,28 +20,25 @@ use sea_orm::{ActiveValue::Set, DatabaseConnection, TransactionTrait as _};
 
 use crate::{
     assistant::{
-        ChatImage, ChatMessage, ChatRole, CommandStatus, Conversation, MessageBody, ThinkingEffort,
-        TransferCard,
+        BoundHost, ChatImage, ChatMessage, ChatRole, CommandStatus, Conversation, MessageBody,
+        ThinkingEffort, TransferCard,
         transfer::{direction_from_str, direction_str},
     },
     db::{
         self,
-        entities::{ai_conversation, ai_image, ai_message},
+        entities::{ai_conversation, ai_conversation_host, ai_image, ai_message},
     },
     repository::AssistantRepository,
 };
 
-/// 消息 `kind` 列的四档。
+/// 消息 `kind` 列的五档。
 const KIND_TEXT: &str = "text";
 const KIND_REASONING: &str = "reasoning";
 const KIND_COMMAND: &str = "command";
 const KIND_TRANSFER: &str = "transfer";
+const KIND_HOST_BINDING: &str = "host_binding";
 
 /// 传输卡片在 `content` 列里的那一串 JSON。
-///
-/// 别的几样搭现成的列：方向进 `command`、会话进 `session`、状态进 `status`、
-/// 失败原因进 `output` —— 两端路径与搬了多少没有对口的列，与其为一种卡片
-/// 加四列，不如收进一串 JSON。坏了也只是这张卡片读回来缺路径。
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct TransferContent {
     #[serde(default)]
@@ -89,63 +87,156 @@ impl AssistantService {
             .expect("初始化内存数据库失败")
     }
 
-    /// 某台主机名下的全部对话，最近动过的在最前。
-    pub async fn conversations_for_host(&self, host_id: &str) -> Result<Vec<Conversation>> {
+    /// 为新会话生成唯一 id（供界面在落库前即挂入并发运行表，避免建档窗口期的 key 漂移）。
+    pub fn new_conversation_id() -> SharedString {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        format!("chat-{}-{seq}", nanos()).into()
+    }
+
+    /// 全部对话（含无主机纯对话与多主机对话），置顶在前、最近动过的在前，
+    /// 每条附带它绑定的 0..N 台主机列表。
+    pub async fn list_conversations(&self) -> Result<Vec<Conversation>> {
         let this = self.clone();
-        let host_id = host_id.to_owned();
         db::run(async move {
-            let rows = this.repo.load_conversations(&this.db, &host_id).await?;
+            let rows = this.repo.load_all_conversations(&this.db).await?;
+            let host_rows = this.repo.load_all_conversation_hosts(&this.db).await?;
+            let live_names: HashMap<String, String> = this
+                .repo
+                .load_host_names(&this.db)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
+
+            let mut bound_map: HashMap<String, Vec<BoundHost>> = HashMap::new();
+            for item in host_rows {
+                let display_name = live_names
+                    .get(&item.host_id)
+                    .filter(|name| !name.is_empty())
+                    .cloned()
+                    .or_else(|| (!item.host_name.is_empty()).then_some(item.host_name))
+                    .unwrap_or_else(|| item.host_id.clone());
+                bound_map
+                    .entry(item.conversation_id)
+                    .or_default()
+                    .push(BoundHost::new(item.host_id, display_name));
+            }
+
             Ok(rows
                 .into_iter()
-                .map(|row| Conversation {
-                    id: row.id.into(),
-                    title: row.title.into(),
-                    host_id: row.host_id.into(),
-                    model_id: row.model_id.into(),
-                    effort: ThinkingEffort::parse(&row.thinking_effort),
+                .map(|row| {
+                    let hosts = bound_map.remove(&row.id).unwrap_or_default();
+                    Conversation {
+                        id: row.id.into(),
+                        title: row.title.into(),
+                        hosts,
+                        pinned: row.pinned != 0,
+                        updated_at: row.updated_at.into(),
+                        model_id: row.model_id.into(),
+                        effort: ThinkingEffort::parse(&row.thinking_effort),
+                    }
                 })
                 .collect())
         })
         .await
     }
 
-    /// 新开一段对话并绑定到 `host_id`，标题取自第一条提问的开头；发起时输入框
-    /// 上挑着的模型与思考强度一并记下。返回带 id 的记录。
+    /// 新开一段对话并绑定 `hosts`（0..N 台），标题取自第一条提问的开头。
     pub async fn create_conversation(
         &self,
         first_prompt: &str,
-        host_id: &str,
+        hosts: &[BoundHost],
+        model_id: &str,
+        effort: Option<ThinkingEffort>,
+    ) -> Result<Conversation> {
+        let id = Self::new_conversation_id();
+        self.create_conversation_with_id(id, first_prompt, hosts, model_id, effort)
+            .await
+    }
+
+    /// 同 [`Self::create_conversation`]，但使用调用方预先分配的 `id`。
+    pub async fn create_conversation_with_id(
+        &self,
+        id: SharedString,
+        first_prompt: &str,
+        hosts: &[BoundHost],
         model_id: &str,
         effort: Option<ThinkingEffort>,
     ) -> Result<Conversation> {
         let this = self.clone();
         let title = conversation_title(first_prompt);
-        let host_id = host_id.to_owned();
+        let hosts = dedup_hosts(hosts);
         let model_id = model_id.to_owned();
         db::run(async move {
-            let id: SharedString = format!("chat-{}", nanos()).into();
             let now = timestamp();
+            let host_models = to_host_models(id.as_ref(), &hosts);
+            let txn = this.db.begin().await?;
             this.repo
                 .insert_conversation(
-                    &this.db,
+                    &txn,
                     ai_conversation::ActiveModel {
                         id: Set(id.to_string()),
                         title: Set(title.to_string()),
-                        host_id: Set(host_id.clone()),
+                        host_id: Set(String::new()),
+                        pinned: Set(0),
                         model_id: Set(model_id.clone()),
                         thinking_effort: Set(effort_str(effort).to_owned()),
                         created_at: Set(now.clone()),
-                        updated_at: Set(now),
+                        updated_at: Set(now.clone()),
                     },
                 )
                 .await?;
+            this.repo
+                .replace_conversation_hosts(&txn, id.as_ref(), host_models)
+                .await?;
+            txn.commit().await?;
             Ok(Conversation {
                 id,
                 title,
-                host_id: host_id.into(),
+                hosts,
+                pinned: false,
+                updated_at: now.into(),
                 model_id: model_id.into(),
                 effort,
             })
+        })
+        .await
+    }
+
+    /// 更新一段对话绑定的主机集合（0..N 台）。不改 `updated_at`，免得列表跳序。
+    pub async fn set_conversation_hosts(&self, id: &str, hosts: &[BoundHost]) -> Result<()> {
+        let this = self.clone();
+        let id = id.to_owned();
+        let hosts = dedup_hosts(hosts);
+        db::run(async move {
+            let txn = this.db.begin().await?;
+            if !this.repo.conversation_exists(&txn, &id).await? {
+                return Err(anyhow!("{}", t!("assistant.missing_conversation")));
+            }
+            let models = to_host_models(&id, &hosts);
+            this.repo
+                .replace_conversation_hosts(&txn, &id, models)
+                .await?;
+            txn.commit().await?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// 切换一段对话的置顶状态。
+    pub async fn set_conversation_pinned(&self, id: &str, pinned: bool) -> Result<()> {
+        let this = self.clone();
+        let id = id.to_owned();
+        db::run(async move {
+            if !this
+                .repo
+                .update_conversation_pinned(&this.db, &id, pinned)
+                .await?
+            {
+                return Err(anyhow!("{}", t!("assistant.missing_conversation")));
+            }
+            Ok(())
         })
         .await
     }
@@ -191,7 +282,7 @@ impl AssistantService {
         .await
     }
 
-    /// 删除一段对话，消息连带删掉。
+    /// 删除一段对话，消息与绑定主机连带删掉。
     pub async fn delete_conversation(&self, id: &str) -> Result<()> {
         let this = self.clone();
         let id = id.to_owned();
@@ -212,7 +303,6 @@ impl AssistantService {
             let rows = this.repo.load_messages(&this.db, &conversation_id).await?;
             let mut images: HashMap<String, Vec<ChatImage>> = HashMap::new();
             for row in this.repo.load_images(&this.db, &conversation_id).await? {
-                // 认不出的（别的版本写坏的）就当没有这张，别让整段对话打不开。
                 let Some(image) = ChatImage::from_stored(
                     &row.media_type,
                     row.data,
@@ -235,9 +325,6 @@ impl AssistantService {
     }
 
     /// 追加一条消息并把对话的"最近动过"推到现在。返回带 id 的完整记录。
-    ///
-    /// 消息和它贴着的图在同一个事务里落下：半截（有字没图、有图没字）的
-    /// 提问比没存下更糟 —— 重开应用看到的就和当时发出去的不是一回事了。
     pub async fn append_message(
         &self,
         conversation_id: &str,
@@ -317,6 +404,11 @@ impl AssistantService {
                         bytes: card.bytes,
                     })?);
                 }
+                MessageBody::HostBinding { hosts } => {
+                    model.kind = Set(KIND_HOST_BINDING.to_owned());
+                    let names: Vec<&str> = hosts.iter().map(SharedString::as_ref).collect();
+                    model.content = Set(serde_json::to_string(&names)?);
+                }
             }
             let txn = this.db.begin().await?;
             this.repo.insert_message(&txn, model).await?;
@@ -329,6 +421,40 @@ impl AssistantService {
         })
         .await
     }
+}
+
+/// 按 id 去重并保序，过滤空 id。
+fn dedup_hosts(hosts: &[BoundHost]) -> Vec<BoundHost> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(hosts.len());
+    for host in hosts {
+        if host.id.is_empty() || !seen.insert(host.id.clone()) {
+            continue;
+        }
+        let name = if host.name.is_empty() {
+            host.id.clone()
+        } else {
+            host.name.clone()
+        };
+        out.push(BoundHost::new(host.id.clone(), name));
+    }
+    out
+}
+
+fn to_host_models(
+    conversation_id: &str,
+    hosts: &[BoundHost],
+) -> Vec<ai_conversation_host::ActiveModel> {
+    hosts
+        .iter()
+        .enumerate()
+        .map(|(position, host)| ai_conversation_host::ActiveModel {
+            conversation_id: Set(conversation_id.to_owned()),
+            host_id: Set(host.id.to_string()),
+            host_name: Set(host.name.to_string()),
+            position: Set(position as i32),
+        })
+        .collect()
 }
 
 /// 一行数据（连同挂在它上面的图）翻成领域模型。
@@ -356,6 +482,12 @@ fn hydrate(row: ai_message::Model, images: Vec<ChatImage>) -> ChatMessage {
         KIND_REASONING => MessageBody::Reasoning {
             text: row.content.into(),
         },
+        KIND_HOST_BINDING => {
+            let names: Vec<String> = serde_json::from_str(&row.content).unwrap_or_default();
+            MessageBody::HostBinding {
+                hosts: names.into_iter().map(Into::into).collect(),
+            }
+        }
         // 认不出的档按一段话读回：别的版本多出来的东西，至少还看得见字。
         _ => MessageBody::Text {
             text: row.content.into(),
@@ -395,7 +527,6 @@ fn conversation_title(first_prompt: &str) -> SharedString {
 }
 
 /// 现在几点，`YYYY-MM-DD HH:MM:SS`，本地时区。
-/// 存成这个格式的理由见 [`crate::db::entities::snippet::Model::created_at`]。
 fn timestamp() -> String {
     chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }

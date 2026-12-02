@@ -907,6 +907,9 @@ pub enum MessageBody {
     },
     /// 一次上传或下载（见 [`crate::transfer`]）。和命令卡片一样不进历史。
     Transfer(TransferCard),
+    /// 对话中由大模型询问并经用户确认后的主机绑定留痕行（不进模型历史）。
+    /// 空列表代表用户选择了"仅纯对话"。
+    HostBinding { hosts: Vec<SharedString> },
 }
 
 impl MessageBody {
@@ -963,19 +966,49 @@ impl CommandStatus {
     }
 }
 
-/// 一段对话（多会话管理里的"一个会话"）。
+/// 对话绑定的一台主机快照：主机 id 与最近一次已知的显示名。
+///
+/// 记住显示名是为了在未打开该主机终端标签页（或重启应用后）依然能在侧边
+/// 会话栏的会话标题下方画出可读的主机名。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundHost {
+    pub id: SharedString,
+    pub name: SharedString,
+}
+
+impl BoundHost {
+    pub fn new(id: impl Into<SharedString>, name: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+}
+
+/// 一段对话（侧边会话管理里的"一个会话"）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Conversation {
     pub id: SharedString,
     pub title: SharedString,
-    /// 这段对话绑定的主机 id（发起时所处标签页的主机）。
-    /// 切换主机标签页时助手只加载这台主机名下的对话；空串是升级前的旧对话。
-    pub host_id: SharedString,
+    /// 这段对话绑定的主机列表（0..N 台，按绑定顺序）。
+    /// 空列表代表无主机纯对话（仍可使用本机工具）。
+    pub hosts: Vec<BoundHost>,
+    /// 是否置顶在侧边会话栏顶部。
+    pub pinned: bool,
+    /// 最近更新时间（`YYYY-MM-DD HH:MM:SS`），用于侧边栏时间分组与展示。
+    pub updated_at: SharedString,
     /// 这段对话用的模型（[`ModelConfig::id`]）。空串是还没挑过（升级前的旧
     /// 对话），按 [`AssistantConfig::resolve_model`] 的规矩退。
     pub model_id: SharedString,
     /// 这段对话用的思考强度。`None` 是还没挑过。
     pub effort: Option<ThinkingEffort>,
+}
+
+impl Conversation {
+    /// 这段对话是否绑定了 `host_id`。
+    pub fn has_host(&self, host_id: &str) -> bool {
+        self.hosts.iter().any(|host| host.id.as_ref() == host_id)
+    }
 }
 
 #[cfg(test)]

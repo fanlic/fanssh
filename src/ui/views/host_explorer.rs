@@ -644,6 +644,40 @@ impl HostExplorerView {
         let _ = self.open_host_returns(host, window, cx);
     }
 
+    /// 按主机 id 在中心区打开一台已保存的 SSH 主机，并返回新开的 [`TerminalPanel`] 实体，
+    /// 供智能助手的 `host_connection_ask` 确认后自动打开会话并订阅其连接就绪事件。
+    pub fn open_ssh_host_by_id(
+        &mut self,
+        host_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<TerminalPanel>> {
+        let host = self
+            .groups
+            .iter()
+            .flat_map(|group| group.hosts.iter())
+            .find(|host| host.id.as_ref() == host_id && host.kind == HostKind::Ssh)?
+            .clone();
+        self.select_host(&host, cx);
+        if let Some(network) = self.network_of(&host) {
+            self.join_network(&network, window, cx);
+        }
+        let panel = TerminalPanel::new(
+            host.clone(),
+            self.service.clone(),
+            self.dock_area.clone(),
+            window,
+            cx,
+        );
+        self.track_panel(host.id.clone(), &panel, TrackedPanel::Terminal, window, cx);
+        let handle = panel_handle(panel.clone());
+        _ = self.dock_area.update(cx, |area, cx| {
+            area.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.rebuild_rows(cx);
+        Some(panel)
+    }
+
     /// [`Self::open_host`] 的本体，把新开的那一扇的 id 交回来。
     ///
     /// 只有"复制会话"要它：新标签页得摆到源标签页右边，光有 `()` 认不出是哪一扇。
@@ -915,7 +949,7 @@ impl HostExplorerView {
                 .retain(|session| session.panel.entity_id() != closed),
             SessionEvent::HostChanged => self.reload(window, cx),
             SessionEvent::Duplicate => self.duplicate_session(closed, window, cx),
-            SessionEvent::LivenessChanged => {}
+            SessionEvent::LivenessChanged | SessionEvent::DialFailed => {}
         }
         // 顺手清掉已经被回收的那几条：窗口整个关掉时没有谁来报 `Ended`。
         self.sessions.retain(|session| session.panel.exists());

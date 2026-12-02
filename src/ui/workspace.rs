@@ -97,7 +97,7 @@ const SIDEBAR_WIDTH: gpui_kit::Pixels = px(300.);
 /// 记在 [`Workspace::right_resizable`] 里。下限跟监控面板原先的可拖下限一致。
 const RIGHT_SIDEBAR_WIDTH: gpui_kit::Pixels = px(380.);
 const RIGHT_SIDEBAR_MIN: gpui_kit::Pixels = px(280.);
-const RIGHT_SIDEBAR_MAX: gpui_kit::Pixels = px(700.);
+const RIGHT_SIDEBAR_MAX: gpui_kit::Pixels = px(860.);
 
 pub struct Workspace {
     dock_area: Entity<DockArea>,
@@ -546,6 +546,69 @@ impl Workspace {
             return;
         };
         workspace.update(cx, |this, cx| this.collapse_tools(window, cx));
+    }
+
+    /// 调整右侧边栏宽度（供智能助手在「380px 抽屉 ↔ 640px Gemini 双栏」之间切换）。
+    pub(crate) fn set_right_sidebar_width(
+        width: gpui_kit::Pixels,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(workspace) = Self::in_window(window, cx) else {
+            return;
+        };
+        workspace.update(cx, |this, cx| {
+            this.right_open = true;
+            let state = this.right_resizable.clone();
+            state.update(cx, |state, cx| state.resize_panel(1, width, window, cx));
+            cx.notify();
+        });
+    }
+
+    /// 读取当前窗口主机目录里全部已保存的 SSH 主机只读摘要（绝不含密码/私钥），
+    /// 供智能助手的 `list_hosts` 与 `host_connection_ask` 使用。
+    pub(crate) fn ssh_catalog(window: &Window, cx: &App) -> Vec<crate::assistant::CatalogHost> {
+        let Some(workspace) = Self::in_window(window, cx) else {
+            return Vec::new();
+        };
+        let explorer = workspace.read(cx).host_explorer.clone();
+        let groups = explorer.read(cx).groups();
+        let mut out = Vec::new();
+        for group in groups {
+            for host in &group.hosts {
+                if host.kind != crate::host::HostKind::Ssh {
+                    continue;
+                }
+                let login: gpui_kit::SharedString = if host.user.is_empty() {
+                    host.address().into()
+                } else {
+                    format!("{}@{}", host.user, host.address()).into()
+                };
+                out.push(crate::assistant::CatalogHost {
+                    id: host.id.clone(),
+                    name: host.name.clone(),
+                    group: group.name.clone(),
+                    login,
+                    platform: host.platform.clone(),
+                    tags: host.tags.clone(),
+                });
+            }
+        }
+        out
+    }
+
+    /// 按主机 id 在中心区自动打开一台已保存的 SSH 主机会话，返回新开的终端面板实体
+    /// 供智能助手等待连接就绪并绑定。
+    pub(crate) fn open_ssh_host(
+        host_id: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Entity<TerminalPanel>> {
+        let workspace = Self::in_window(window, cx)?;
+        let explorer = workspace.read(cx).host_explorer.clone();
+        explorer.update(cx, |explorer, cx| {
+            explorer.open_ssh_host_by_id(host_id, window, cx)
+        })
     }
 
     fn on_toggle_command_palette(

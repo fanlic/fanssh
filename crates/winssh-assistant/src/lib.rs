@@ -30,11 +30,12 @@ pub mod title;
 pub mod transfer;
 
 pub use agent::{
-    AgentEvent, ApprovalRequest, CurrentSession, Proposal, RunInput, SessionTarget,
-    TerminalRequest, TransferUpdate, Turn, TurnOutput, run, test_provider,
+    AgentEvent, ApprovalDecision, ApprovalRequest, CatalogHost, HostConnectionAskRequest,
+    HostConnectionCandidate, HostConnectionOutcome, HostPool, HostSummary, Proposal, RunInput,
+    SessionTarget, TerminalRequest, TransferUpdate, Turn, TurnOutput, run, test_provider,
 };
 pub use config::{
-    AssistantConfig, ChatMessage, ChatRole, CommandStatus, Conversation, MessageBody,
+    AssistantConfig, BoundHost, ChatMessage, ChatRole, CommandStatus, Conversation, MessageBody,
     ModelConfig, ModelTarget, PRESETS, Provider, ProviderPreset, ProviderProtocol, ProviderProxy,
     ProviderProxyMode, ProviderProxyScheme, matching_preset, preset,
 };

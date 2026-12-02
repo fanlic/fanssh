@@ -32,7 +32,7 @@ const _: &str = include_str!("../../../locales/app.yml");
 
 /// 建表语句。`CREATE TABLE IF NOT EXISTS` 是幂等的，每次启动都跑一遍；
 /// 老用户的库文件已存在时原样保留，新字段通过 [`MIGRATIONS`] 补齐。
-const SCHEMA: [&str; 13] = [
+const SCHEMA: [&str; 15] = [
     "CREATE TABLE IF NOT EXISTS host_groups (
         id         INTEGER PRIMARY KEY,
         name       TEXT    NOT NULL UNIQUE,
@@ -109,11 +109,23 @@ const SCHEMA: [&str; 13] = [
         id           TEXT    PRIMARY KEY,
         title        TEXT    NOT NULL,
         host_id      TEXT    NOT NULL DEFAULT '',
+        pinned       INTEGER NOT NULL DEFAULT 0,
         model_id     TEXT    NOT NULL DEFAULT '',
         thinking_effort TEXT NOT NULL DEFAULT '',
         created_at   TEXT    NOT NULL DEFAULT '',
         updated_at   TEXT    NOT NULL DEFAULT ''
     )",
+    // 智能助手对话与主机的多对多绑定关系（0..N 台）。
+    // 空集代表无绑定主机的纯对话；删对话时外键级联清除。
+    "CREATE TABLE IF NOT EXISTS ai_conversation_hosts (
+        conversation_id TEXT    NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+        host_id         TEXT    NOT NULL,
+        host_name       TEXT    NOT NULL DEFAULT '',
+        position        INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (conversation_id, host_id)
+    )",
+    "CREATE INDEX IF NOT EXISTS idx_ai_conversation_hosts_conv
+        ON ai_conversation_hosts (conversation_id, position)",
     // 对话里的每一条消息。`kind` 分三档：`text` 是一段话，`reasoning` 是模型
     // 开口之前的那段思考（都只用 content 一列），`command` 是一次服务器命令的
     // 执行卡片（command / output / session / status 四列才有值）。
@@ -221,7 +233,7 @@ const SCHEMA: [&str; 13] = [
 
 /// 针对已存在的库文件的增量迁移。每条都是 `ADD COLUMN`，已存在时 SQLite
 /// 会报 `duplicate column name`，那是幂等的成功，不算错误。
-const MIGRATIONS: [&str; 36] = [
+const MIGRATIONS: [&str; 37] = [
     // 连接类型（见 [`crate::host::HostKind`]）。老库补出来的是 `ssh` ——
     // 这一列出现之前存的每一台主机都是 SSH，出厂值不改变任何人的行为。
     "ALTER TABLE hosts ADD COLUMN kind TEXT NOT NULL DEFAULT 'ssh'",
@@ -323,6 +335,22 @@ const MIGRATIONS: [&str; 36] = [
     // 方案 id 一个词，空串是出厂档"跟随全局"（设置里挑的那一套）—— 这一列
     // 出现之前每台主机的终端都跟着全局走，老库补出来不改变任何人的观感。
     "ALTER TABLE hosts ADD COLUMN terminal_scheme TEXT NOT NULL DEFAULT ''",
+    // ── 智能助手：会话置顶 ──
+    "ALTER TABLE ai_conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+];
+
+/// 建表与补列之后跑的一次性幂等数据迁移。
+///
+/// 把旧版单机列 `ai_conversations.host_id` 回填到多主机关联表
+/// `ai_conversation_hosts`，并清空旧列，确保用户后续主动解绑成"纯对话"后
+/// 不会在下次启动时被重新回填复活。
+const DATA_MIGRATIONS: &[&str] = &[
+    "INSERT OR IGNORE INTO ai_conversation_hosts (conversation_id, host_id, host_name, position)
+     SELECT c.id, c.host_id, COALESCE(h.name, c.host_id), 0
+     FROM ai_conversations c
+     LEFT JOIN hosts h ON h.id = c.host_id
+     WHERE c.host_id != ''",
+    "UPDATE ai_conversations SET host_id = '' WHERE host_id != ''",
 ];
 
 /// 数据层专用的 tokio runtime，进程生命周期内只建一次。
@@ -474,6 +502,11 @@ pub async fn connect(path: Option<&Path>) -> Result<DatabaseConnection> {
                 return Err(error).with_context(|| t!("db.migrate_failed").to_string())?;
             }
         }
+    }
+    for statement in DATA_MIGRATIONS {
+        conn.execute_unprepared(statement)
+            .await
+            .with_context(|| t!("db.migrate_failed").to_string())?;
     }
     Ok(conn)
 }

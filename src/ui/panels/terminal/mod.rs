@@ -110,8 +110,11 @@ actions!(
 pub enum SessionEvent {
     /// 会话连上了，或者断了（对端退出、连接掉了）。
     ///
-    /// 只在真的翻面时来一次，见 [`TerminalPanel::sync_liveness`]。
+    /// 只在真的翻面或首次挂上 SSH 连接句柄时来一次，见 [`TerminalPanel::sync_liveness`]。
     LivenessChanged,
+    /// 首次拨号或重连收场但未能建立 SSH 连接（网络失败、认证失败、拒绝信任主机密钥等）。
+    /// 供智能助手的自动连接等待逻辑立刻收口报错，而不必苦等超时。
+    DialFailed,
     /// 这个标签页离开了 Dock：这条会话到此结束。
     ///
     /// 和"断开"分开说，因为两者的证据不同：断开能从窗格上读出来，而关掉之后
@@ -304,7 +307,60 @@ pub enum ActiveCenterPanel {
     Container(WeakEntity<TerminalPanel>),
 }
 
+/// 本窗口中心区一条已打开且存活的 SSH 会话（供智能助手多主机选择与读终端使用）。
+#[derive(Clone)]
+pub struct OpenTerminalSession {
+    pub target: SessionTarget,
+    /// 对应的终端面板实体（若是独立 SFTP 编辑器页则为 `None`）。
+    pub panel: Option<Entity<TerminalPanel>>,
+}
+
 impl ActiveCenterPanel {
+    /// 列出中心区所有已打开且存活的远端 SSH 会话（按主机 id 去重保序），
+    /// 以及全部终端面板实体（供助手订存活事件，哪怕某台眼下还在连接中或刚断开）。
+    pub fn all_open_sessions(
+        dock_area: &Entity<DockArea>,
+        cx: &App,
+    ) -> (Vec<OpenTerminalSession>, Vec<Entity<TerminalPanel>>) {
+        let area = dock_area.read(cx);
+        let Some(tree) = area.layout(DockPlacement::Center) else {
+            return (Vec::new(), Vec::new());
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut sessions = Vec::new();
+        let mut terminals = Vec::new();
+
+        for panel_id in tree.panels() {
+            let Some(panel) = area.panel(panel_id) else {
+                continue;
+            };
+            let view = panel.view();
+            if let Ok(terminal) = view.clone().downcast::<TerminalPanel>() {
+                terminals.push(terminal.clone());
+                if let Some(target) = terminal.read(cx).session_target(cx)
+                    && seen.insert(target.id.clone())
+                {
+                    sessions.push(OpenTerminalSession {
+                        target,
+                        panel: Some(terminal),
+                    });
+                }
+            } else if let Ok(editor) = view.downcast::<SftpEditorPanel>()
+                && let Some(target) = editor
+                    .read(cx)
+                    .session_target()
+                    .filter(|target| !target.handle.is_closed())
+                && seen.insert(target.id.clone())
+            {
+                sessions.push(OpenTerminalSession {
+                    target,
+                    panel: None,
+                });
+            }
+        }
+        (sessions, terminals)
+    }
+
     /// 中心区里当前那个标签页：焦点落在哪个标签组的活动标签上就是哪一个；
     /// 焦点不在中心区里（刚在侧边栏里点完东西）就取头一个。
     ///
@@ -864,20 +920,29 @@ impl TerminalPanel {
         }
         match event {
             TerminalPaneEvent::Connected(session) => {
-                // 又有一个窗格连上了：主机列表上那颗点要跟着亮。这一步在下面
-                // 那个提前返回之前 —— 第一个窗格死了、再分屏连上第二个的时候，
-                // 走到这儿的正是"报的是同一条连接"那一档。
-                self.sync_liveness(cx);
                 if self.source.can_reconnect() {
                     self.reconnecting = false;
+                }
+                // 先挂好 `self.ssh` 再同步存活与发事件，避免订阅者（如智能助手）
+                // 收到 `LivenessChanged` 时 `session_target()` 仍看到 `None`。
+                let attached_first = self.ssh.is_none();
+                if attached_first {
+                    self.ssh = Some(session.clone());
+                }
+                // 又有一个窗格连上了：主机列表上那颗点要跟着亮。若 `Changed` 更早
+                // 已经把 `self.alive` 翻成 true，这里在首次拿到 `self.ssh` 时也补发
+                // 一次 `LivenessChanged`，确保智能助手能即时取到 SSH 句柄。
+                let was_alive = self.alive;
+                self.sync_liveness(cx);
+                if attached_first && was_alive {
+                    cx.emit(SessionEvent::LivenessChanged);
                 }
                 // 第一个连上的窗格提供这条会话的连接。第二个窗格是在同一条上
                 // 开出来的，报的是同一条连接，接不接都一样 —— 但监控与 SFTP
                 // 已经挂好了，不能再挂一遍。
-                if self.ssh.is_some() {
+                if !attached_first {
                     return;
                 }
-                self.ssh = Some(session.clone());
                 let service = crate::service::MonitorService::new(session.handle.clone());
                 let expanded = self.shown_tool == Some(SessionTool::Monitor);
                 self.monitor_panel.update(cx, |monitor, cx| {
@@ -904,6 +969,9 @@ impl TerminalPanel {
                 if self.reconnecting {
                     self.reconnecting = false;
                     cx.notify();
+                }
+                if self.ssh.is_none() {
+                    cx.emit(SessionEvent::DialFailed);
                 }
             }
             TerminalPaneEvent::Changed => {

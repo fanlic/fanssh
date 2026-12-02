@@ -1,0 +1,2693 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WinSSH Pro · Agent 面板 V2 重设计视觉稿（多主机 · 解耦会话 · Gemini 侧栏）</title>
+<style>
+  :root {
+    /* 严格对齐 gpui-kit shadcn neutral dark + src/ui/theme/palette.rs */
+    --page-bg: #080809;
+    --page-card: #111113;
+    --win-bg: #0e0e10;            /* Agent 主对话区底色 */
+    --rail-bg: #0a0a0c;           /* Gemini 侧边会话栏底色（深半档） */
+    --chrome: #0a0a0c;            /* 活动栏 / 终端壳底色 */
+    --recessed: #0a0a0c;          /* 代码块 / 命令输出凹陷底 */
+    --surface: #151518;           /* 卡片 / 输入框 / 胶囊底 */
+    --surface-hover: #1a1a1f;     /* 悬停实色 */
+    --surface-selected: #1e2028;  /* 选中行实色 */
+    --surface-elevated: #141418;  /* 弹层 / 抽屉浮层 */
+    --border: #232328;
+    --border-strong: #2f2f37;
+    --border-subtle: #1c1c21;
+    --hairline: rgba(255, 255, 255, 0.065);
+    --fg: #f4f4f5;
+    --soft: #d4d4d8;
+    --idle: #8e8e96;
+    --faint: #62626b;
+    --rail: #2a2a32;
+
+    /* src/ui/theme/palette.rs 固定语义色 */
+    --blue: #0c64c0;              /* 位置与主操作 */
+    --blue-bright: #1a73e8;
+    --teal: #43c1a0;              /* 助手 / 手动确认 / 运行中 */
+    --coral: #c27e65;             /* 失败 / 离线 / 高危 */
+    --sky: #4c8dc0;               /* 本机 / 纯对话 / 辅助强调 */
+    --magenta: #e42b87;           /* 活跃在线主机点 / 传输中 */
+    --green: #29c231;             /* 成功 / 已完成 */
+    --amber: #d9a03c;             /* 待审批 / 自动执行 / 拒绝 */
+    --red: #d0605e;               /* 删除 / 危险 */
+    --violet: #9b82f3;            /* 多主机区分色（极克制点缀） */
+
+    --radius: 6px;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  body.light {
+    --page-bg: #eceef2;
+    --page-card: #ffffff;
+    --win-bg: #ffffff;
+    --rail-bg: #f5f6f8;
+    --chrome: #f3f4f6;
+    --recessed: #f5f6f8;
+    --surface: #f4f5f7;
+    --surface-hover: #eaecef;
+    --surface-selected: #e5ebf5;
+    --surface-elevated: #ffffff;
+    --border: #e1e3e8;
+    --border-strong: #cfd3dc;
+    --border-subtle: #eceef2;
+    --hairline: rgba(0, 0, 0, 0.065);
+    --fg: #18181b;
+    --soft: #3f3f46;
+    --idle: #71717a;
+    --faint: #9ca3af;
+    --rail: #dcdde4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--page-bg);
+    color: var(--soft);
+    font-family: var(--sans);
+    padding: 32px 28px 80px;
+    -webkit-font-smoothing: antialiased;
+    transition: background .16s ease, color .16s ease;
+  }
+  .page { max-width: 1480px; margin: 0 auto; }
+
+  .ic { fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+  .ic-fill { fill: currentColor; stroke: none; flex: none; display: block; }
+
+  /* ── 页头与控制台 ── */
+  .top-row {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 20px; flex-wrap: wrap;
+  }
+  h1 { font-size: 20px; font-weight: 600; color: var(--fg); letter-spacing: -.015em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ver-badge {
+    font-size: 11px; font-weight: 600; font-family: var(--mono);
+    padding: 2px 7px; border-radius: 99px;
+    color: var(--teal); background: rgba(67, 193, 160, 0.12); border: 1px solid rgba(67, 193, 160, 0.35);
+  }
+  .sub { font-size: 13px; color: var(--idle); margin-top: 7px; line-height: 1.72; max-width: 840px; }
+  .sub b { color: var(--soft); font-weight: 500; }
+  .sub code {
+    font-family: var(--mono); font-size: 11px; color: var(--sky);
+    background: var(--surface); border-radius: 4px; padding: 1px 5px;
+  }
+
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    background: var(--page-card); border: 1px solid var(--border);
+    border-radius: 9px; padding: 6px 10px; font-size: 12px;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 3px; }
+  .ctrl-label { color: var(--faint); font-size: 11px; margin-right: 4px; }
+  .ctrl-sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+  .cbtn {
+    height: 25px; padding: 0 9px; border-radius: 5px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--idle); font-size: 11.5px; font-family: var(--sans);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    transition: all .1s ease; white-space: nowrap;
+  }
+  .cbtn:hover { background: var(--surface-hover); color: var(--fg); }
+  .cbtn.on { background: var(--surface-selected); border-color: var(--blue); color: var(--fg); }
+  .cbtn.amber.on { border-color: var(--amber); color: var(--amber); background: rgba(217, 160, 60, 0.12); }
+
+  /* ── 架构演进对比条 ── */
+  .summary-card {
+    margin: 18px 0 28px; padding: 14px 16px;
+    background: var(--page-card); border: 1px solid var(--border); border-radius: 10px;
+  }
+  .summary-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
+  }
+  .diff-box {
+    background: var(--surface); border: 1px solid var(--border-subtle);
+    border-radius: 7px; padding: 9px 11px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .diff-box .k { font-size: 11px; color: var(--idle); display: flex; align-items: center; gap: 5px; font-weight: 500; }
+  .diff-box .v { font-size: 12px; color: var(--fg); line-height: 1.45; }
+  .diff-box .v s { color: var(--faint); font-size: 11px; margin-right: 6px; }
+  .diff-box .v em { font-style: normal; color: var(--teal); font-weight: 600; }
+
+  /* ── 分节标题 ── */
+  .section-head {
+    margin: 34px 0 14px; display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border); padding-bottom: 9px;
+  }
+  .section-head h2 { font-size: 15.5px; font-weight: 600; color: var(--fg); display: flex; align-items: center; gap: 8px; }
+  .section-head .hint { font-size: 12px; color: var(--idle); }
+
+  .pill-tag {
+    font-size: 10.5px; font-weight: 500; border-radius: 4px; padding: 1px 6px;
+    border: 1px solid; display: inline-flex; align-items: center; gap: 3px;
+  }
+  .pill-tag.rec { color: var(--teal); border-color: rgba(67,193,160,.4); background: rgba(67,193,160,.1); }
+  .pill-tag.alt { color: var(--sky); border-color: rgba(76,141,192,.4); background: rgba(76,141,192,.1); }
+  .pill-tag.warn { color: var(--amber); border-color: rgba(217,160,60,.4); background: rgba(217,160,60,.1); }
+  .pill-tag.muted { color: var(--idle); border-color: var(--border); background: var(--surface); }
+
+  /* ════════════════════════════════════════════════════════════════════
+     一、全景交互沙箱（左侧终端标签页 + 右侧全新 Agent 面板 + 右活动栏）
+     ════════════════════════════════════════════════════════════════════ */
+  .workspace-shell {
+    display: flex; align-items: stretch;
+    height: 760px;
+    background: var(--chrome);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
+  }
+  body.light .workspace-shell { box-shadow: 0 16px 42px rgba(0, 0, 0, 0.08); }
+
+  /* 左侧模拟中心终端工作区 */
+  .center-dock {
+    flex: 1; min-width: 260px;
+    display: flex; flex-direction: column;
+    background: #0b0b0d;
+    border-right: 1px solid var(--border);
+  }
+  body.light .center-dock { background: #fafafa; }
+
+  .dock-tabs {
+    height: 36px; flex: none;
+    display: flex; align-items: center; gap: 2px;
+    padding: 0 8px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .dock-tabs::-webkit-scrollbar { display: none; }
+  .d-tab {
+    height: 26px; padding: 0 10px; border-radius: 6px;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: var(--idle); cursor: pointer;
+    border: 1px solid transparent; background: transparent;
+    white-space: nowrap; flex: none; font-family: var(--sans);
+    transition: all .1s ease;
+  }
+  .d-tab:hover { background: var(--surface-hover); color: var(--fg); }
+  .d-tab.active {
+    background: var(--surface-selected);
+    border-color: var(--border-strong);
+    color: var(--fg); font-weight: 500;
+  }
+  .d-tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--magenta); flex: none; }
+  .d-tab.active .dot { box-shadow: 0 0 0 2px rgba(228, 43, 135, 0.25); }
+
+  .decouple-banner {
+    flex: none; padding: 7px 12px;
+    background: rgba(67, 193, 160, 0.07);
+    border-bottom: 1px solid rgba(67, 193, 160, 0.22);
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 11.5px; color: var(--soft);
+  }
+  .decouple-banner .badge {
+    font-size: 10px; font-weight: 600; color: var(--teal);
+    background: rgba(67, 193, 160, 0.14); border: 1px solid rgba(67, 193, 160, 0.35);
+    padding: 1px 6px; border-radius: 4px; flex: none;
+  }
+  .decouple-banner code { font-family: var(--mono); font-size: 11px; color: var(--fg); }
+  .decouple-banner .quick-pull {
+    margin-left: auto; height: 22px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid rgba(67, 193, 160, 0.4); background: rgba(67, 193, 160, 0.12);
+    color: var(--teal); font-size: 11px; font-weight: 500; font-family: var(--sans);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .decouple-banner .quick-pull:hover { background: rgba(67, 193, 160, 0.22); }
+  .decouple-banner .quick-pull.bound {
+    border-color: var(--border); background: var(--surface); color: var(--idle); cursor: default;
+  }
+
+  .term-body {
+    flex: 1; min-height: 0; padding: 14px 16px;
+    font-family: var(--mono); font-size: 12px; line-height: 1.65;
+    color: #c8ccd4; overflow-y: auto;
+  }
+  body.light .term-body { color: #27272a; }
+  .term-prompt { color: var(--teal); }
+  .term-host { color: var(--sky); }
+  .term-dim { color: var(--faint); }
+  .term-ok { color: var(--green); }
+  .term-err { color: var(--coral); }
+  .term-warn { color: var(--amber); }
+  .term-cursor {
+    display: inline-block; width: 7px; height: 14px; background: var(--teal);
+    vertical-align: middle; margin-left: 4px; animation: blink 1.1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .term-footer {
+    height: 26px; flex: none; padding: 0 12px;
+    border-top: 1px solid var(--border);
+    background: var(--chrome);
+    display: flex; align-items: center; gap: 12px;
+    font-family: var(--mono); font-size: 10.5px; color: var(--idle);
+  }
+  .term-footer .ok { color: var(--green); }
+
+  /* ════════════════════════════════════════════════════════════════════
+     右侧全新 AGENT 面板本体（自适应 Gemini 双栏 / 窄栏抽屉）
+     ════════════════════════════════════════════════════════════════════ */
+  .agent-host {
+    flex: none;
+    width: 640px;
+    height: 100%;
+    display: flex;
+    position: relative;
+    background: var(--win-bg);
+    overflow: hidden;
+    transition: width .2s cubic-bezier(.22, 1, .36, 1);
+  }
+  .agent-host.mode-wide { width: 640px; }
+  .agent-host.mode-default { width: 380px; }
+  .agent-host.mode-narrow { width: 280px; }
+
+  /* ── Gemini 左侧会话管理栏（宽屏 Docked / 窄屏 Slide-over Drawer） ── */
+  .session-drawer {
+    width: 232px;
+    flex: none;
+    height: 100%;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    z-index: 25;
+    transition: transform .18s cubic-bezier(.22, 1, .36, 1), margin-left .18s cubic-bezier(.22, 1, .36, 1), opacity .15s ease;
+  }
+  /* 宽屏模式：推挤双栏 */
+  .agent-host.mode-wide.drawer-closed .session-drawer {
+    margin-left: -232px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* 窄屏模式（380px / 280px）：滑出式悬浮抽屉，绝不挤压聊天正文！ */
+  .agent-host.mode-default .session-drawer,
+  .agent-host.mode-narrow .session-drawer {
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 256px;
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.55);
+  }
+  .agent-host.mode-narrow .session-drawer { width: 244px; }
+  .agent-host.mode-default.drawer-closed .session-drawer,
+  .agent-host.mode-narrow.drawer-closed .session-drawer {
+    transform: translateX(-104%);
+    pointer-events: none;
+  }
+  .drawer-scrim {
+    display: none;
+    position: absolute; inset: 0;
+    background: rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(1px);
+    z-index: 20;
+    cursor: pointer;
+  }
+  .agent-host.mode-default:not(.drawer-closed) .drawer-scrim,
+  .agent-host.mode-narrow:not(.drawer-closed) .drawer-scrim {
+    display: block;
+  }
+
+  /* 会话栏顶部（36px 与主对话顶栏严格对齐） */
+  .sd-head {
+    height: 36px; flex: none;
+    padding: 0 8px 0 10px;
+    display: flex; align-items: center; gap: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .sd-head .title {
+    font-size: 12px; font-weight: 600; color: var(--fg); flex: 1;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .sd-head .cnt {
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+    background: var(--surface); border-radius: 4px; padding: 0 5px; height: 16px;
+    display: inline-flex; align-items: center;
+  }
+
+  /* Gemini 标志性「发起新会话」胶囊按钮 + 搜索过滤区 */
+  .sd-top-actions {
+    flex: none; padding: 8px 8px 6px;
+    display: flex; flex-direction: column; gap: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .new-chat-btn {
+    height: 30px; width: 100%; padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--fg); font-size: 12px; font-weight: 500; font-family: var(--sans);
+    display: flex; align-items: center; gap: 7px; cursor: pointer;
+    transition: all .12s ease;
+  }
+  .new-chat-btn:hover {
+    background: var(--surface-hover); border-color: var(--blue);
+  }
+  .new-chat-btn .ic { color: var(--teal); }
+  .new-chat-btn .kbd {
+    margin-left: auto; font-family: var(--mono); font-size: 9.5px; color: var(--faint);
+    background: var(--rail-bg); border: 1px solid var(--border);
+    padding: 0 4px; border-radius: 3px; height: 16px; display: inline-flex; align-items: center;
+  }
+
+  .sd-search {
+    height: 26px; width: 100%;
+    background: var(--surface); border: 1px solid var(--border-subtle);
+    border-radius: 6px; padding: 0 7px;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .sd-search:focus-within { border-color: var(--blue); }
+  .sd-search .ic { color: var(--faint); }
+  .sd-search input {
+    flex: 1; min-width: 0; border: none; outline: none; background: transparent;
+    color: var(--fg); font-size: 11.5px; font-family: var(--sans);
+  }
+  .sd-search input::placeholder { color: var(--faint); }
+
+  .sd-filters {
+    display: flex; gap: 4px;
+  }
+  .sf-pill {
+    flex: 1; height: 20px; border-radius: 4px; padding: 0 5px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--idle); font-size: 10.5px; font-family: var(--sans);
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    white-space: nowrap;
+  }
+  .sf-pill:hover { background: var(--surface); color: var(--soft); }
+  .sf-pill.on { background: var(--surface-selected); border-color: var(--border-strong); color: var(--fg); font-weight: 500; }
+  .sf-pill .dot-run { width: 5px; height: 5px; border-radius: 50%; background: var(--teal); }
+
+  /* 会话分组滚动列表 */
+  .sd-list {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 6px 6px 10px;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  .sd-list::-webkit-scrollbar { width: 4px; }
+  .sd-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .sd-group-lbl {
+    padding: 6px 6px 4px;
+    font-size: 10px; font-weight: 600; color: var(--faint);
+    letter-spacing: .03em; text-transform: uppercase;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sd-group-lbl:first-child { padding-top: 2px; }
+
+  /* ── 核心：类 Gemini 会话条目 + 下方绑定主机胶囊行 ── */
+  .conv-item {
+    position: relative;
+    padding: 7px 8px 7px 10px;
+    margin-bottom: 2px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    display: flex; flex-direction: column; gap: 5px;
+    transition: background .1s ease, border-color .1s ease;
+  }
+  .conv-item:hover { background: var(--surface-hover); }
+  .conv-item.active {
+    background: var(--surface-selected);
+    border-color: var(--border);
+  }
+  .conv-item.active::before {
+    content: ""; position: absolute; left: 0; top: 7px; bottom: 7px;
+    width: 2.5px; border-radius: 0 2px 2px 0; background: var(--blue);
+  }
+
+  .ci-row1 {
+    display: flex; align-items: center; gap: 5px; min-width: 0;
+  }
+  .ci-status { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .ci-status.run { background: var(--teal); animation: pulse 1.4s infinite; }
+  .ci-status.appr { background: var(--amber); box-shadow: 0 0 0 2px rgba(217,160,60,.28); animation: pulse 1.4s infinite; }
+  .ci-status.ask { background: var(--sky); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .32; } }
+
+  .ci-title {
+    flex: 1; min-width: 0;
+    font-size: 12px; font-weight: 500; color: var(--soft);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .conv-item.active .ci-title { color: var(--fg); font-weight: 600; }
+
+  .ci-badge {
+    flex: none; font-size: 9.5px; font-weight: 500;
+    padding: 0 5px; height: 15px; border-radius: 3px;
+    display: inline-flex; align-items: center; gap: 3px;
+  }
+  .ci-badge.appr { color: var(--amber); background: rgba(217,160,60,.14); border: 1px solid rgba(217,160,60,.38); }
+  .ci-badge.ask { color: var(--sky); background: rgba(76,141,192,.14); border: 1px solid rgba(76,141,192,.38); }
+  .ci-time { flex: none; font-family: var(--mono); font-size: 9.5px; color: var(--faint); }
+
+  /* 悬停快捷操作浮层（替代常驻时间） */
+  .ci-acts {
+    display: none; position: absolute; right: 5px; top: 5px;
+    background: var(--surface-hover); padding-left: 4px; gap: 2px; align-items: center;
+    border-radius: 4px;
+  }
+  .conv-item.active .ci-acts { background: var(--surface-selected); }
+  .conv-item:hover .ci-acts { display: flex; }
+  .conv-item:hover .ci-time { opacity: 0; }
+  .ci-act {
+    width: 18px; height: 18px; border-radius: 4px; border: none; background: transparent;
+    color: var(--idle); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .ci-act:hover { background: var(--border); color: var(--fg); }
+  .ci-act.del:hover { color: var(--red); background: rgba(208,96,94,.16); }
+  .ci-act.pinned { color: var(--sky); }
+
+  /* 会话标题正下方：绑定的主机标签行！ */
+  .ci-hosts {
+    display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
+    overflow: hidden; min-width: 0;
+  }
+  .h-chip-xs {
+    height: 16px; padding: 0 5px; border-radius: 3.5px;
+    background: var(--surface); border: 1px solid var(--border-subtle);
+    display: inline-flex; align-items: center; gap: 3.5px;
+    font-family: var(--mono); font-size: 9.5px; color: var(--idle);
+    max-width: 96px; flex-shrink: 1; min-width: 0;
+  }
+  .conv-item.active .h-chip-xs {
+    background: var(--rail-bg); border-color: var(--border); color: var(--soft);
+  }
+  .h-chip-xs .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .h-chip-xs .d { width: 4.5px; height: 4.5px; border-radius: 50%; flex: none; }
+  .h-chip-xs .d.on { background: var(--magenta); }
+  .h-chip-xs .d.off { background: var(--faint); }
+  .h-chip-xs.offline { opacity: .68; border-style: dashed; }
+  .h-chip-xs.more {
+    flex: none; padding: 0 4px; color: var(--sky);
+    background: rgba(76,141,192,.1); border-color: rgba(76,141,192,.28);
+  }
+  .h-chip-xs.none {
+    max-width: none; background: transparent; border: 1px dashed var(--border);
+    color: var(--faint); font-family: var(--sans); font-size: 9.5px;
+  }
+
+  .sd-foot {
+    flex: none; height: 30px; padding: 0 10px;
+    border-top: 1px solid var(--border-subtle);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--faint);
+  }
+  .sd-foot .online-cnt { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 10px; }
+  .sd-foot .online-cnt .d { width: 5px; height: 5px; border-radius: 50%; background: var(--magenta); }
+
+  /* ── 主对话工作区 ── */
+  .chat-main {
+    flex: 1; min-width: 0; height: 100%;
+    display: flex; flex-direction: column;
+    position: relative;
+    background: var(--win-bg);
+  }
+
+  /* 顶栏 36px */
+  .phead {
+    height: 36px; flex: none;
+    display: flex; align-items: center; gap: 5px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--border);
+    background: var(--win-bg);
+  }
+  .iconbtn {
+    position: relative;
+    width: 24px; height: 24px; border-radius: 5px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--idle); cursor: pointer; border: none; background: transparent;
+    transition: all .1s ease;
+  }
+  .iconbtn:hover { background: var(--surface-hover); color: var(--fg); }
+  .iconbtn.on { background: var(--surface-selected); color: var(--fg); }
+  .iconbtn .notif-dot {
+    position: absolute; top: 3px; right: 3px;
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--amber); box-shadow: 0 0 0 1.5px var(--win-bg);
+  }
+
+  .chat-title-wrap {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  }
+  .chat-title-wrap .brand { color: var(--teal); flex: none; }
+  .chat-title {
+    font-size: 12.5px; font-weight: 600; color: var(--fg);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* ── 多主机上下文绑定条（28px，取代旧单机 ctx-bar） ── */
+  .host-bar {
+    position: relative;
+    min-height: 28px; flex: none;
+    display: flex; align-items: center; gap: 5px;
+    padding: 3px 8px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+  }
+  .host-bar.auto-tint {
+    background: linear-gradient(90deg, var(--surface) 45%, rgba(217,160,60,.1) 100%);
+    border-bottom-color: rgba(217,160,60,.3);
+  }
+  .host-bar-chips {
+    flex: 1; min-width: 0;
+    display: flex; align-items: center; gap: 4px;
+    overflow: hidden;
+  }
+  .hb-chip {
+    height: 20px; padding: 0 5px 0 6px; border-radius: 4px;
+    background: var(--win-bg); border: 1px solid var(--border);
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10.5px; color: var(--fg); cursor: pointer;
+    max-width: 122px; min-width: 0; flex-shrink: 1;
+    transition: border-color .1s ease;
+  }
+  .hb-chip:hover { border-color: var(--border-strong); }
+  .hb-chip .d { width: 5.5px; height: 5.5px; border-radius: 50%; flex: none; }
+  .hb-chip .d.on { background: var(--magenta); }
+  .hb-chip .d.run { background: var(--teal); animation: pulse 1.3s infinite; }
+  .hb-chip .d.off { background: var(--coral); }
+  .hb-chip .name {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 500;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .hb-chip .rm {
+    width: 13px; height: 13px; border-radius: 3px; border: none; background: transparent;
+    color: var(--faint); cursor: pointer; flex: none;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1;
+  }
+  .hb-chip .rm:hover { background: var(--surface-hover); color: var(--fg); }
+  .hb-chip.offline {
+    border-color: rgba(194,126,101,.4); background: rgba(194,126,101,.08); color: var(--coral);
+  }
+  .hb-chip.more-btn {
+    flex: none; padding: 0 6px; font-family: var(--mono); font-size: 10px;
+    color: var(--sky); border-color: rgba(76,141,192,.38); background: rgba(76,141,192,.1);
+  }
+
+  .hb-zero {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; color: var(--idle); cursor: pointer;
+    padding: 1px 4px; border-radius: 4px;
+  }
+  .hb-zero:hover { color: var(--fg); }
+  .hb-zero .d { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--sky); }
+
+  .hb-add-btn {
+    flex: none; height: 20px; padding: 0 6px; border-radius: 4px;
+    border: 1px dashed var(--border-strong); background: transparent;
+    color: var(--idle); font-size: 10.5px; font-family: var(--sans);
+    display: inline-flex; align-items: center; gap: 3px; cursor: pointer;
+    white-space: nowrap;
+  }
+  .hb-add-btn:hover { border-color: var(--teal); color: var(--teal); background: rgba(67,193,160,.08); }
+  .hb-add-btn.open { border-style: solid; border-color: var(--blue); color: var(--fg); background: var(--surface-selected); }
+
+  .ctx-pill {
+    flex: none; height: 17px; padding: 0 5px; border-radius: 3.5px;
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 9.5px; font-weight: 500; white-space: nowrap;
+  }
+  .ctx-pill.auto { color: var(--amber); background: rgba(217,160,60,.14); border: 1px solid rgba(217,160,60,.38); }
+  .ctx-pill.run { color: var(--teal); background: rgba(67,193,160,.13); border: 1px solid rgba(67,193,160,.36); }
+
+  /* ── 绑定方式 ①：主动勾选多主机弹层（Host Picker Popover） ── */
+  .host-popover {
+    display: none;
+    position: absolute; left: 8px; right: 8px; top: 31px;
+    max-width: 340px;
+    z-index: 40;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.58);
+    overflow: hidden;
+  }
+  .host-popover.open { display: flex; flex-direction: column; }
+  .hp-top {
+    padding: 7px 8px; border-bottom: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .hp-search {
+    height: 26px; padding: 0 7px; border-radius: 5px;
+    background: var(--win-bg); border: 1px solid var(--border);
+    display: flex; align-items: center; gap: 5px;
+  }
+  .hp-search:focus-within { border-color: var(--blue); }
+  .hp-search input {
+    flex: 1; min-width: 0; border: none; outline: none; background: transparent;
+    color: var(--fg); font-size: 11.5px; font-family: var(--sans);
+  }
+  .hp-search input::placeholder { color: var(--faint); }
+  .hp-quick {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  }
+  .hp-qbtn {
+    height: 19px; padding: 0 6px; border-radius: 4px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--soft); font-size: 10px; font-family: var(--sans); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 3px;
+  }
+  .hp-qbtn:hover { border-color: var(--border-strong); color: var(--fg); background: var(--surface-hover); }
+  .hp-qbtn.teal { border-color: rgba(67,193,160,.38); color: var(--teal); background: rgba(67,193,160,.08); }
+
+  .hp-list { max-height: 250px; overflow-y: auto; padding: 5px 6px; }
+  .hp-sec {
+    font-size: 10px; font-weight: 600; color: var(--faint);
+    padding: 4px 5px 3px; display: flex; justify-content: space-between;
+  }
+  .hp-row {
+    height: 30px; padding: 0 6px; border-radius: 5px;
+    display: flex; align-items: center; gap: 7px; cursor: pointer;
+    font-size: 11.5px; color: var(--soft);
+  }
+  .hp-row:hover { background: var(--surface-hover); color: var(--fg); }
+  .hp-row.checked { background: rgba(12, 100, 192, 0.13); color: var(--fg); }
+  .chk {
+    width: 14px; height: 14px; border-radius: 3.5px; flex: none;
+    border: 1.5px solid var(--border-strong); background: var(--win-bg);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; transition: all .1s ease;
+  }
+  .chk.on { background: var(--blue); border-color: var(--blue); }
+  .hp-row .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .hp-row .dot.on { background: var(--magenta); }
+  .hp-row .dot.off { background: var(--faint); }
+  .hp-row .hname { font-family: var(--mono); font-size: 11px; font-weight: 500; flex: none; }
+  .hp-row .hlogin {
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0;
+  }
+  .hp-tag {
+    flex: none; font-size: 9px; padding: 0 4px; height: 15px; border-radius: 3px;
+    display: inline-flex; align-items: center;
+  }
+  .hp-tag.cur { color: var(--teal); background: rgba(67,193,160,.12); border: 1px solid rgba(67,193,160,.35); }
+  .hp-tag.off { color: var(--coral); background: rgba(194,126,101,.1); border: 1px solid rgba(194,126,101,.3); }
+
+  .hp-foot {
+    padding: 6px 8px; border-top: 1px solid var(--border-subtle);
+    background: var(--rail-bg);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 10.5px; color: var(--faint);
+  }
+  .hp-done {
+    height: 22px; padding: 0 9px; border-radius: 4px; border: none;
+    background: var(--blue); color: #fff; font-size: 11px; font-weight: 500;
+    cursor: pointer; font-family: var(--sans);
+  }
+  .hp-done:hover { background: var(--blue-bright); }
+
+  /* ── 消息滚动区（沿用已落地的高密度运维流水线 + 多主机归属徽标） ── */
+  .transcript {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 10px 11px 14px;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  .transcript::-webkit-scrollbar { width: 5px; }
+  .transcript::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .turn { margin-top: 13px; }
+  .turn:first-child { margin-top: 0; }
+
+  .u-block {
+    position: relative;
+    background: var(--surface);
+    border-left: 2px solid var(--blue);
+    border-radius: 0 6px 6px 0;
+    padding: 6px 9px;
+    font-size: 12.5px; line-height: 1.48; color: var(--fg);
+  }
+  .u-block code {
+    font-family: var(--mono); font-size: 11px;
+    background: var(--surface-hover); color: var(--soft);
+    padding: 0 4px; border-radius: 3px;
+  }
+
+  .trace {
+    margin-top: 5px; padding-left: 8px;
+    border-left: 1px solid var(--rail);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+
+  /* 思考折叠行 */
+  .think-head {
+    height: 21px; display: flex; align-items: center; gap: 5px;
+    font-size: 11px; color: var(--idle); cursor: pointer; user-select: none;
+  }
+  .think-head:hover { color: var(--soft); }
+  .think-head .meta { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+  .think-body {
+    display: none; margin: 2px 0 3px 14px; padding: 4px 7px;
+    border-left: 1.5px solid var(--border);
+    font-size: 11.5px; line-height: 1.48; color: var(--idle);
+  }
+  .think.open .think-body { display: block; }
+  .think .chev { transition: transform .12s ease; }
+  .think.open .chev { transform: rotate(90deg); }
+
+  .shimmer {
+    background: linear-gradient(90deg, var(--idle) 20%, var(--fg) 50%, var(--idle) 80%);
+    background-size: 220% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: shimmer 1.8s linear infinite; font-weight: 500;
+  }
+  @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+
+  /* 命令卡片：多主机归属徽标升级！ */
+  .cmd {
+    background: var(--surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 5px; overflow: hidden;
+  }
+  .cmd:hover { border-color: var(--border); }
+  .cmd.failed { border-color: rgba(194,126,101,.38); }
+  .cmd.denied { border-color: rgba(217,160,60,.38); }
+  .cmd-head {
+    height: 26px; padding: 0 7px;
+    display: flex; align-items: center; gap: 6px;
+    cursor: pointer; user-select: none;
+  }
+  .cmd-st { flex: none; }
+  .cmd-st.ok { color: var(--green); }
+  .cmd-st.fail { color: var(--coral); }
+  .cmd-st.deny { color: var(--amber); }
+
+  /* 多主机归属小标（仅当多机或非当前单机时展示） */
+  .host-badge {
+    flex: none; height: 16px; padding: 0 5px; border-radius: 3.5px;
+    font-family: var(--mono); font-size: 9.5px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 3.5px;
+    background: var(--win-bg); border: 1px solid var(--border); color: var(--soft);
+  }
+  .host-badge .hd { width: 4.5px; height: 4.5px; border-radius: 50%; flex: none; }
+  .host-badge.h0 .hd { background: var(--teal); }
+  .host-badge.h1 .hd { background: var(--sky); }
+  .host-badge.h2 .hd { background: var(--violet); }
+  .host-badge.h3 .hd { background: var(--amber); }
+  .host-badge.local {
+    font-family: var(--sans); color: var(--sky);
+    background: rgba(76,141,192,.12); border-color: rgba(76,141,192,.32);
+  }
+
+  .cmd-line {
+    flex: 1; min-width: 0; font-family: var(--mono); font-size: 11px; color: var(--soft);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .cmd-line .pr { color: var(--faint); margin-right: 3px; }
+  .cmd-meta { flex: none; font-family: var(--mono); font-size: 10px; color: var(--faint); }
+  .cmd-meta.fail { color: var(--coral); }
+  .cmd-meta.deny { color: var(--amber); }
+  .cmd .chev { color: var(--faint); transition: transform .12s ease; }
+  .cmd.open .chev { transform: rotate(90deg); }
+  .cmd-detail {
+    display: none; border-top: 1px solid var(--border-subtle);
+    background: var(--recessed); padding: 6px 8px;
+  }
+  .cmd.open .cmd-detail { display: block; }
+  .cmd-full {
+    font-family: var(--mono); font-size: 10.5px; line-height: 1.44;
+    color: var(--fg); word-break: break-all; margin-bottom: 5px;
+    padding-bottom: 5px; border-bottom: 1px dashed var(--border);
+  }
+  .cmd-out {
+    font-family: var(--mono); font-size: 10.5px; line-height: 1.42;
+    color: var(--idle); white-space: pre-wrap; word-break: break-all;
+    max-height: 120px; overflow-y: auto;
+  }
+  .cmd-out .hl-err { color: var(--coral); }
+  .cmd-out .hl-ok { color: var(--green); }
+
+  /* 绑定留痕小行（AI 询问并绑定后折叠为此行） */
+  .bind-trace {
+    height: 24px; padding: 0 8px; border-radius: 5px;
+    background: rgba(67,193,160,.08); border: 1px solid rgba(67,193,160,.28);
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--teal);
+  }
+  .bind-trace .names {
+    font-family: var(--mono); font-size: 10.5px; color: var(--fg);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* ── 绑定方式 ②：AI 对话内联主机询问卡片（复用 gpui-kit Questionnaire） ── */
+  .ask-hosts-card {
+    margin-top: 6px;
+    background: var(--surface);
+    border: 1px solid rgba(76, 141, 192, 0.42);
+    border-left: 2.5px solid var(--sky);
+    border-radius: 7px;
+    padding: 9px 10px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .ah-head {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 600; color: var(--fg);
+  }
+  .ah-head .ic { color: var(--sky); }
+  .ah-head .sub-pill {
+    margin-left: auto; font-size: 10px; font-weight: 500; color: var(--sky);
+    background: rgba(76,141,192,.14); border: 1px solid rgba(76,141,192,.32);
+    padding: 0 5px; height: 17px; border-radius: 4px; display: inline-flex; align-items: center;
+  }
+  .ah-desc { font-size: 11.5px; color: var(--idle); line-height: 1.48; }
+  .ah-list { display: flex; flex-direction: column; gap: 4px; }
+  .ah-opt {
+    padding: 6px 8px; border-radius: 5px;
+    background: var(--win-bg); border: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; cursor: pointer;
+    transition: all .1s ease;
+  }
+  .ah-opt:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+  .ah-opt.sel { border-color: rgba(12,100,192,.7); background: rgba(12,100,192,.12); }
+  .ah-opt .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .ah-opt .r1 { display: flex; align-items: center; gap: 5px; }
+  .ah-opt .hname { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--fg); }
+  .ah-opt .haddr { font-family: var(--mono); font-size: 10px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ah-opt .reason { font-size: 10px; color: var(--idle); }
+  .ah-rec {
+    flex: none; font-size: 9.5px; color: var(--teal);
+    background: rgba(67,193,160,.12); border: 1px solid rgba(67,193,160,.3);
+    padding: 0 4px; height: 15px; border-radius: 3px; display: inline-flex; align-items: center;
+  }
+  .ah-foot {
+    display: flex; align-items: center; gap: 6px; padding-top: 2px;
+  }
+  .ah-foot .note { font-size: 10px; color: var(--faint); flex: 1; }
+  .abtn {
+    height: 24px; padding: 0 9px; border-radius: 5px; font-size: 11px; font-weight: 500;
+    font-family: var(--sans); cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    border: 1px solid var(--border); background: var(--win-bg); color: var(--soft);
+  }
+  .abtn:hover { background: var(--surface-hover); color: var(--fg); }
+  .abtn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .abtn.primary:hover { background: var(--blue-bright); }
+  .abtn:disabled { opacity: .4; cursor: default; }
+
+  /* 助手回复与多主机对比表格 */
+  .reply {
+    margin-top: 6px; font-size: 12.5px; line-height: 1.52; color: var(--fg);
+  }
+  .reply p { margin-bottom: 5px; }
+  .reply p:last-child { margin-bottom: 0; }
+  .reply strong { font-weight: 600; color: var(--fg); }
+  .reply ul { padding-left: 16px; margin: 4px 0 6px; }
+  .reply li { margin-bottom: 2px; }
+  .reply code {
+    font-family: var(--mono); font-size: 11px;
+    background: var(--surface-hover); color: var(--soft);
+    padding: 0 4px; border-radius: 3px;
+  }
+  .mini-tbl {
+    width: 100%; border-collapse: collapse; margin: 6px 0;
+    font-size: 11px; border: 1px solid var(--border); border-radius: 5px; overflow: hidden;
+  }
+  .mini-tbl th, .mini-tbl td {
+    padding: 4px 7px; text-align: left; border-bottom: 1px solid var(--border-subtle);
+  }
+  .mini-tbl th { background: var(--surface); color: var(--idle); font-weight: 500; font-size: 10px; }
+  .mini-tbl td { font-family: var(--mono); font-size: 10.5px; color: var(--soft); }
+  .mini-tbl tr:last-child td { border-bottom: none; }
+  .mini-tbl .ok { color: var(--green); }
+  .mini-tbl .err { color: var(--coral); }
+  .mini-tbl .warn { color: var(--amber); }
+
+  .codebox {
+    margin: 5px 0 6px; border: 1px solid var(--border); border-radius: 5px;
+    overflow: hidden; background: var(--recessed);
+  }
+  .codebox-bar {
+    height: 22px; padding: 0 7px; background: var(--surface);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+  }
+  .codebox pre {
+    padding: 6px 8px; font-family: var(--mono); font-size: 11px;
+    line-height: 1.44; color: var(--soft); overflow-x: auto;
+  }
+
+  .rfoot {
+    margin-top: 4px; height: 18px;
+    display: flex; align-items: center; gap: 6px;
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+  }
+
+  /* ── 吸底审批卡片（多主机标注） ── */
+  .approval {
+    flex: none; margin: 0 9px 7px; padding: 8px 9px;
+    border-radius: 6px;
+    background: rgba(217,160,60,.07);
+    border: 1px solid rgba(217,160,60,.38);
+    border-left: 2.5px solid var(--amber);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .appr-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; min-width: 0; }
+  .appr-head .ttl { color: var(--amber); font-weight: 600; flex: none; }
+  .appr-head .q-cnt {
+    margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--amber);
+    background: rgba(217,160,60,.15); padding: 0 5px; height: 16px; border-radius: 3px;
+    display: inline-flex; align-items: center; flex: none;
+  }
+  .appr-box {
+    background: var(--recessed); border: 1px solid var(--border-subtle);
+    border-radius: 4px; padding: 5px 7px;
+    font-family: var(--mono); font-size: 10.5px; line-height: 1.44;
+    color: var(--fg); word-break: break-all;
+  }
+  .appr-foot { display: flex; align-items: center; gap: 6px; }
+  .appr-hint { font-size: 10px; color: var(--idle); flex: 1; }
+
+  /* 部分主机离线轻提示 */
+  .offline-banner {
+    flex: none; margin: 0 9px 6px; padding: 6px 8px;
+    border-radius: 5px;
+    background: rgba(194,126,101,.08);
+    border: 1px solid rgba(194,126,101,.32);
+    display: flex; align-items: center; gap: 7px;
+    font-size: 11px; color: var(--soft);
+  }
+  .offline-banner .ic { color: var(--coral); }
+  .offline-banner .reconn-btn {
+    margin-left: auto; height: 20px; padding: 0 7px; border-radius: 4px;
+    border: 1px solid rgba(194,126,101,.48); background: rgba(194,126,101,.14);
+    color: var(--coral); font-size: 10.5px; font-weight: 500; cursor: pointer;
+    font-family: var(--sans); flex: none;
+  }
+  .offline-banner .reconn-btn:hover { background: rgba(194,126,101,.24); }
+
+  /* ── 紧凑输入卡 ── */
+  .composer-wrap { flex: none; padding: 0 9px 9px; }
+  .composer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 7px 5px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .composer:focus-within { border-color: var(--blue); box-shadow: 0 0 0 1px rgba(12,100,192,.35); }
+  .c-input {
+    min-height: 34px; padding: 2px 3px;
+    font-size: 12.5px; line-height: 1.44; color: var(--faint);
+  }
+  .c-bar { height: 24px; display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .c-pill {
+    height: 22px; padding: 0 5px; border-radius: 4px;
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 11px; color: var(--idle); cursor: pointer;
+    border: none; background: transparent; white-space: nowrap; min-width: 0;
+    font-family: var(--sans);
+  }
+  .c-pill:hover { background: var(--surface-hover); color: var(--fg); }
+  .c-pill.manual .ic { color: var(--teal); }
+  .c-pill.auto { color: var(--amber); background: rgba(217,160,60,.14); }
+  .c-pill.auto .ic { color: var(--amber); }
+  .c-pill.model { flex: 1; max-width: 165px; min-width: 48px; justify-content: flex-start; }
+  .c-pill.model .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-pill.effort { flex: none; font-family: var(--mono); font-size: 10.5px; }
+  .c-div { width: 1px; height: 12px; background: var(--border); flex: none; margin: 0 2px; }
+  .send-btn {
+    margin-left: auto; flex: none;
+    width: 22px; height: 22px; border-radius: 50%; border: none;
+    background: var(--blue); color: #fff; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .send-btn:hover { background: var(--blue-bright); }
+  .send-btn.stop { background: var(--surface-hover); color: var(--fg); border: 1px solid var(--border-strong); }
+
+  /* 空态（无主机 / 多主机起手面板） */
+  .empty-wrap {
+    flex: 1; min-height: 0; padding: 14px 12px;
+    display: flex; flex-direction: column; justify-content: flex-end; gap: 11px;
+  }
+  .empty-hero .r1 { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--fg); }
+  .empty-hero .r2 { font-size: 11.5px; color: var(--idle); line-height: 1.55; margin-top: 4px; }
+  .empty-host-cta {
+    display: flex; gap: 6px; flex-wrap: wrap;
+  }
+  .cta-chip {
+    height: 27px; padding: 0 9px; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--surface);
+    color: var(--fg); font-size: 11.5px; font-weight: 500; font-family: var(--sans);
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .cta-chip:hover { border-color: var(--teal); background: var(--surface-hover); }
+  .cta-chip.primary { border-color: rgba(67,193,160,.45); background: rgba(67,193,160,.1); color: var(--teal); }
+  .starters { display: flex; flex-direction: column; gap: 4px; }
+  .starters-lbl { font-size: 10.5px; color: var(--faint); font-weight: 500; padding-left: 2px; }
+  .s-row {
+    height: 28px; padding: 0 8px; border-radius: 5px;
+    background: var(--surface); border: 1px solid var(--border-subtle);
+    display: flex; align-items: center; gap: 7px;
+    font-size: 11.5px; color: var(--soft); cursor: pointer;
+  }
+  .s-row:hover { background: var(--surface-hover); border-color: var(--border); color: var(--fg); }
+  .s-row .ic { color: var(--teal); }
+  .s-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .s-row .k { font-family: var(--mono); font-size: 9.5px; color: var(--faint); flex: none; }
+
+  /* 48px 右活动栏 */
+  .abar {
+    width: 48px; flex: none;
+    background: var(--chrome);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0;
+  }
+  .abar .pill {
+    position: relative; width: 36px; height: 36px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; color: var(--idle);
+  }
+  .abar .pill.on { background: var(--surface-selected); color: var(--teal); }
+  .abar .pill.on::after {
+    content: ""; position: absolute; right: -6px; top: 10px;
+    width: 3px; height: 16px; border-radius: 2px; background: var(--blue);
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     二、核心场景静态精拆画板（一目了然评审每个交互状态）
+     ════════════════════════════════════════════════════════════════════ */
+  .boards { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .board { flex: none; }
+  .board-head { margin-bottom: 11px; max-width: 428px; }
+  .board-title { font-size: 14px; font-weight: 600; color: var(--fg); margin-bottom: 3px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .board-sub { font-size: 12px; color: var(--idle); line-height: 1.55; }
+
+  .static-panel {
+    width: 380px; height: 620px;
+    background: var(--win-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px; overflow: hidden;
+    display: flex; flex-direction: column;
+    position: relative;
+  }
+  .static-panel.w-420 { width: 420px; }
+
+  /* 备选对比：40px 图标窄轨示意 */
+  .mini-rail {
+    width: 40px; flex: none;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: 7px 0;
+  }
+  .mini-rail .r-ic {
+    width: 28px; height: 28px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--idle);
+  }
+  .mini-rail .r-ic.on { background: var(--surface-selected); color: var(--fg); }
+  .mini-rail .r-ic.new { background: var(--surface); border: 1px solid var(--border); color: var(--teal); }
+  .mini-rail .r-sep { width: 18px; height: 1px; background: var(--border); margin: 2px 0; }
+  .mini-rail .r-dot {
+    width: 26px; height: 26px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 10px; color: var(--idle);
+    background: var(--surface); position: relative;
+  }
+  .mini-rail .r-dot.active { background: var(--surface-selected); color: var(--fg); border: 1px solid var(--blue); }
+  .mini-rail .r-dot .s { position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; }
+
+  /* 标注图例 */
+  .mark {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--blue); color: #fff;
+    font-size: 9.5px; font-weight: 600; font-family: var(--mono); flex: none;
+  }
+  .mark.teal { background: var(--teal); color: #0a0a0c; }
+  .mark.amber { background: var(--amber); color: #0a0a0c; }
+  .mark.sky { background: var(--sky); color: #fff; }
+  .legend { margin-top: 12px; font-size: 12px; line-height: 1.62; color: var(--idle); max-width: 420px; }
+  .legend li { list-style: none; display: flex; gap: 8px; margin-bottom: 6px; align-items: flex-start; }
+  .legend .mark { margin-top: 2px; }
+  .legend b { color: var(--soft); font-weight: 500; }
+  .legend code { font-family: var(--mono); font-size: 10.5px; color: var(--sky); }
+
+  /* ── 底部工程落地与拍板项 ── */
+  .final { margin-top: 42px; padding-top: 20px; border-top: 1px solid var(--border); }
+  .final h2 { font-size: 15.5px; font-weight: 600; color: var(--fg); margin-bottom: 13px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+  .col {
+    background: var(--page-card); border: 1px solid var(--border); border-radius: 9px;
+    padding: 14px 16px; font-size: 12px; line-height: 1.82; color: var(--idle);
+  }
+  .col h3 { font-size: 13px; font-weight: 600; color: var(--fg); margin-bottom: 7px; display: flex; align-items: center; gap: 7px; }
+  .col b { color: var(--soft); font-weight: 500; }
+  .col code { font-family: var(--mono); font-size: 10.5px; color: var(--sky); background: var(--surface); padding: 0 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- 通用 Lucide / AppIcon SVG 符号库 -->
+<svg style="display:none">
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/><path d="M19 3v3M20.5 4.5h-3M5 17v3M6.5 18.5h-3"/></symbol>
+  <symbol id="i-panel-l" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+  <symbol id="i-check-c" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9.5"/></symbol>
+  <symbol id="i-x-c" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.6L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v.5A2.5 2.5 0 0 0 4.5 7.5c0 .7.3 1.4.8 1.8A2.5 2.5 0 0 0 4 11.5c0 1.1.7 2 1.7 2.4A2.5 2.5 0 0 0 7 18.5 2.5 2.5 0 0 0 9.5 21H11V2H9.5z"/><path d="M14.5 2A2.5 2.5 0 0 1 17 4.5v.5A2.5 2.5 0 0 1 19.5 7.5c0 .7-.3 1.4-.8 1.8a2.5 2.5 0 0 1 1.3 2.2c0 1.1-.7 2-1.7 2.4a2.5 2.5 0 0 1-1.3 4.6A2.5 2.5 0 0 1 14.5 21H13V2h1.5z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.3 7 12 12 20.7 7"/><line x1="12" y1="22" x2="12" y2="12"/></symbol>
+  <symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><line x1="12" y1="7.5" x2="12" y2="12"/><line x1="12" y1="12" x2="6.5" y2="17"/><line x1="12" y1="12" x2="17.5" y2="17"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+</svg>
+
+<div class="page">
+  <!-- 页头与全局交互控制条 -->
+  <div class="top-row">
+    <div>
+      <h1>
+        Agent 面板重设计视觉稿
+        <span class="ver-badge">V2 · 多主机 × Gemini 侧栏</span>
+      </h1>
+      <div class="sub">
+        彻底解除「切换主机 Tab = 强制切换对话」与「运行中锁死切换」的操作束缚：单个会话可自由绑定 <b>0 / 1 / N 台主机</b>（支持<b>主动多选勾选</b>与<b>对话时 AI 主动询问绑定</b>，也支持<b>无主机纯对话</b>），并将顶部难用的下拉菜单重构为<b>类 Gemini 侧边会话管理</b>，每条会话标题正下方直观展示绑定的主机与在线状态。
+        <b>下方工作区为完整可交互原型，可直接点击切换终端 Tab、切换/搜索/新建会话、勾选主机、体验 AI 动态询问绑定卡片。</b>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="ctrl-group">
+        <span class="ctrl-label">面板形态</span>
+        <button class="cbtn on" data-mode="wide">640px Gemini 双栏</button>
+        <button class="cbtn" data-mode="default">380px 窄栏抽屉</button>
+        <button class="cbtn" data-mode="narrow">280px 极窄</button>
+      </div>
+      <span class="ctrl-sep"></span>
+      <div class="ctrl-group">
+        <button class="cbtn on" id="ctrl-drawer">侧边会话栏</button>
+      </div>
+      <span class="ctrl-sep"></span>
+      <div class="ctrl-group">
+        <span class="ctrl-label">模式</span>
+        <button class="cbtn on" id="ctrl-manual">手动确认</button>
+        <button class="cbtn amber" id="ctrl-auto">⚡ 自动</button>
+      </div>
+      <span class="ctrl-sep"></span>
+      <button class="cbtn" id="ctrl-theme">浅色模式</button>
+    </div>
+  </div>
+
+  <!-- 核心痛点与方案总览 -->
+  <div class="summary-card">
+    <div class="summary-grid">
+      <div class="diff-box">
+        <div class="k"><span class="mark">1</span> 会话 ↔ 主机数据关系</div>
+        <div class="v"><s>仅绑 1 台主机</s><em>0..N 台自由多绑</em>（纯对话 / 单机 / 多机集群协同）</div>
+      </div>
+      <div class="diff-box">
+        <div class="k"><span class="mark teal">2</span> 切终端 Tab 与运行态</div>
+        <div class="v"><s>切 Tab 强切对话、运行锁死</s><em>彻底解耦 + 后台并发运行</em>，选谁就是谁</div>
+      </div>
+      <div class="diff-box">
+        <div class="k"><span class="mark sky">3</span> 两种主机绑定方式</div>
+        <div class="v"><s>被动跟随活动标签</s><em>① 顶部弹层主动勾选 ② 对话中 AI 内联反问勾选</em></div>
+      </div>
+      <div class="diff-box">
+        <div class="k"><span class="mark amber">4</span> 类 Gemini 侧边会话管理</div>
+        <div class="v"><s>顶栏下拉、无主机预览</s><em>左侧抽屉/双栏 + 搜索筛选 + 标题下直出主机胶囊</em></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ 一、全景工作区交互沙箱 ═══════════════════ -->
+  <div class="section-head">
+    <h2>一、全景交互原型：终端区 × 新版 Agent 面板 <span class="pill-tag rec">全部可点击交互</span></h2>
+    <span class="hint">试试：① 点左侧不同终端 Tab 观察右侧会话不跳走 ② 点「检查 Redis 慢查询」体验 AI 询问主机 ③ 点「＋ 主机」实时多选</span>
+  </div>
+
+  <div class="workspace-shell">
+    <!-- 左：模拟中心区多主机终端标签页 -->
+    <div class="center-dock">
+      <div class="dock-tabs" id="term-tabs"></div>
+
+      <div class="decouple-banner" id="decouple-banner">
+        <!-- JS 动态渲染解耦提示 + 快捷拉入当前主机按钮 -->
+      </div>
+
+      <div class="term-body" id="term-body">
+        <!-- JS 动态渲染不同主机的模拟终端输出 -->
+      </div>
+
+      <div class="term-footer" id="term-footer">
+        <!-- JS 动态渲染终端状态栏 -->
+      </div>
+    </div>
+
+    <!-- 中：全新 Agent 面板（左 Gemini 会话栏 + 右主对话区） -->
+    <div class="agent-host mode-wide" id="agent-host">
+      <div class="drawer-scrim" id="drawer-scrim"></div>
+
+      <!-- Gemini 风格侧边会话管理栏 -->
+      <aside class="session-drawer" id="session-drawer">
+        <div class="sd-head">
+          <button class="iconbtn" id="sd-close-btn" title="收起侧边会话栏">
+            <svg class="ic" width="14" height="14"><use href="#i-panel-l"/></svg>
+          </button>
+          <div class="title">
+            <span>会话</span>
+            <span class="cnt" id="sd-total-cnt">5</span>
+          </div>
+          <button class="iconbtn" id="sd-pin-btn" title="切换宽屏常驻双栏 / 窄屏抽屉">
+            <svg class="ic" width="13" height="13"><use href="#i-pin"/></svg>
+          </button>
+        </div>
+
+        <div class="sd-top-actions">
+          <button class="new-chat-btn" id="btn-new-chat">
+            <svg class="ic" width="14" height="14"><use href="#i-plus"/></svg>
+            <span>发起新会话</span>
+            <span class="kbd">⌘N</span>
+          </button>
+
+          <div class="sd-search">
+            <svg class="ic" width="12" height="12"><use href="#i-search"/></svg>
+            <input type="text" id="sd-search-input" placeholder="搜索会话标题或主机名…" autocomplete="off">
+          </div>
+
+          <div class="sd-filters" id="sd-filters">
+            <button class="sf-pill on" data-f="all">全部</button>
+            <button class="sf-pill" data-f="active"><span class="dot-run"></span>进行中</button>
+            <button class="sf-pill" data-f="current_host">当前终端</button>
+          </div>
+        </div>
+
+        <div class="sd-list" id="sd-list">
+          <!-- JS 动态渲染分组会话列表，每条下方带主机胶囊 -->
+        </div>
+
+        <div class="sd-foot">
+          <span class="online-cnt"><span class="d"></span>4 台活跃会话</span>
+          <span>独立于终端 Tab</span>
+        </div>
+      </aside>
+
+      <!-- 主对话区 -->
+      <main class="chat-main">
+        <!-- 顶栏 36px -->
+        <div class="phead">
+          <button class="iconbtn" id="btn-toggle-drawer" title="展开/收起会话侧边栏">
+            <svg class="ic" width="15" height="15"><use href="#i-panel-l"/></svg>
+            <span class="notif-dot" id="drawer-notif-dot" title="后台会话有待审批项"></span>
+          </button>
+          <div class="chat-title-wrap">
+            <svg class="ic brand" width="14" height="14"><use href="#i-sparkles"/></svg>
+            <span class="chat-title" id="chat-title">排查生产 Web 集群 502 超时</span>
+          </div>
+          <button class="iconbtn" id="btn-quick-new" title="发起新会话">
+            <svg class="ic" width="14" height="14"><use href="#i-plus"/></svg>
+          </button>
+          <button class="iconbtn" title="收起右侧边栏">
+            <svg class="ic" width="14" height="14"><use href="#i-chev-r"/></svg>
+          </button>
+        </div>
+
+        <!-- 多主机上下文绑定条（28px） -->
+        <div class="host-bar" id="host-bar">
+          <div class="host-bar-chips" id="host-bar-chips">
+            <!-- JS 渲染当前会话绑定的多台主机胶囊或纯对话标识 -->
+          </div>
+          <button class="hb-add-btn" id="btn-host-picker" title="主动勾选或解绑目标主机">
+            <svg class="ic" width="11" height="11"><use href="#i-plus"/></svg>
+            <span>主机</span>
+          </button>
+          <span class="ctx-pill auto" id="ribbon-auto-pill" style="display:none">
+            <svg class="ic" width="9" height="9"><use href="#i-zap"/></svg>自动
+          </span>
+          <span class="ctx-pill run" id="ribbon-run-pill" style="display:none">执行中</span>
+
+          <!-- 方式 ①：主动多选主机弹层（Popover） -->
+          <div class="host-popover" id="host-popover">
+            <div class="hp-top">
+              <div class="hp-search">
+                <svg class="ic" width="12" height="12" style="color:var(--faint)"><use href="#i-search"/></svg>
+                <input type="text" id="hp-search-input" placeholder="搜索已打开或已保存的主机…" autocomplete="off">
+              </div>
+              <div class="hp-quick" id="hp-quick">
+                <!-- JS 填充快捷按钮：全选已连接 / 加入当前终端 / 清空（纯对话） -->
+              </div>
+            </div>
+            <div class="hp-list" id="hp-list">
+              <!-- JS 填充 Checkbox 主机分组列表 -->
+            </div>
+            <div class="hp-foot">
+              <span id="hp-foot-summary">已选 3 台 · 0 台即纯对话</span>
+              <button class="hp-done" id="hp-done-btn">完成</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 消息流 / 空态 -->
+        <div class="transcript" id="chat-transcript"></div>
+
+        <!-- 可选：离线主机提示 / 吸底多主机审批卡片 -->
+        <div id="chat-overlay-slot"></div>
+
+        <!-- 紧凑输入卡 -->
+        <div class="composer-wrap">
+          <div class="composer">
+            <div class="c-input" id="composer-placeholder">向 3 台主机提问…（⌘V 贴图 · ⏎ 发送）</div>
+            <div class="c-bar">
+              <button class="c-pill manual" id="composer-mode-btn" title="命令执行模式">
+                <svg class="ic" width="12" height="12"><use href="#i-shield"/></svg>
+                <span id="composer-mode-lbl">手动</span>
+                <svg class="ic" width="10" height="10"><use href="#i-chev-d"/></svg>
+              </button>
+              <span class="c-div"></span>
+              <button class="c-pill model" title="claude-sonnet-4.5">
+                <span class="t">claude-sonnet-4.5</span>
+                <svg class="ic" width="10" height="10"><use href="#i-chev-d"/></svg>
+              </button>
+              <button class="c-pill effort" title="思考强度：medium">
+                <svg class="ic" width="11" height="11"><use href="#i-brain"/></svg>
+                <span>med</span>
+                <svg class="ic" width="10" height="10"><use href="#i-chev-d"/></svg>
+              </button>
+              <button class="send-btn" id="composer-send-btn" title="发送">
+                <svg class="ic" width="12" height="12"><use href="#i-up"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- 右：48px 固定右活动栏 -->
+    <div class="abar">
+      <span class="pill" title="资源监控"><svg class="ic" width="17" height="17"><use href="#i-activity"/></svg></span>
+      <span class="pill" title="Docker"><svg class="ic" width="17" height="17"><use href="#i-box"/></svg></span>
+      <span class="pill" title="端口转发"><svg class="ic" width="17" height="17"><use href="#i-net"/></svg></span>
+      <span class="pill" title="命令历史"><svg class="ic" width="17" height="17"><use href="#i-hist"/></svg></span>
+      <span class="pill on" title="Agent 智能助手"><svg class="ic" width="17" height="17"><use href="#i-sparkles"/></svg></span>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ 二、三大核心状态静态精拆画板 ═══════════════════ -->
+  <div class="section-head">
+    <h2>二、关键形态与边界场景精拆对比</h2>
+    <span class="hint">聚焦评审：380px 窄栏抽屉体验 · AI 对话动态询问主机 · 无主机纯对话 · 收起态侧栏方案对比</span>
+  </div>
+
+  <div class="boards">
+
+    <!-- 画板 1：380px 默认窄栏 · Gemini 滑出抽屉展开态 -->
+    <div class="board">
+      <div class="board-head">
+        <div class="board-title">形态 A · 380px 默认宽度的滑出抽屉 <span class="pill-tag rec">推荐默认</span></div>
+        <div class="board-sub">不改变现有 380px 默认右栏宽度；点 <code>☰</code> 从左侧滑出 256px Gemini 会话栏＋柔和遮罩，标题正下方直出绑定主机，选完即收起，正文零挤压。</div>
+      </div>
+
+      <div class="static-panel" style="width:380px">
+        <!-- 底层被半遮罩的主对话预览 -->
+        <div class="phead">
+          <span class="iconbtn"><svg class="ic" width="15" height="15"><use href="#i-panel-l"/></svg></span>
+          <div class="chat-title-wrap"><svg class="ic brand" width="14" height="14"><use href="#i-sparkles"/></svg><span class="chat-title">排查生产 Web 集群 502 超时</span></div>
+          <span class="iconbtn"><svg class="ic" width="14" height="14"><use href="#i-plus"/></svg></span>
+        </div>
+        <div class="host-bar">
+          <div class="host-bar-chips">
+            <span class="hb-chip"><span class="d on"></span><span class="name">web-prod-01</span></span>
+            <span class="hb-chip"><span class="d on"></span><span class="name">web-prod-02</span></span>
+            <span class="hb-chip more-btn">+1</span>
+          </div>
+        </div>
+        <div class="transcript" style="opacity:.42">
+          <div class="u-block">同时查下 web-prod-01、web-prod-02 的 nginx 错误日志和 db-prod-01 活跃连接数</div>
+          <div class="trace" style="margin-top:8px">
+            <div class="cmd"><div class="cmd-head"><svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg><span class="host-badge h0"><span class="hd"></span>web-01</span><span class="cmd-line">$ tail -n 20 /var/log/nginx/error.log</span></div></div>
+            <div class="cmd"><div class="cmd-head"><svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg><span class="host-badge h1"><span class="hd"></span>web-02</span><span class="cmd-line">$ tail -n 20 /var/log/nginx/error.log</span></div></div>
+          </div>
+        </div>
+
+        <!-- 遮罩 -->
+        <div style="position:absolute;inset:0;background:rgba(0,0,0,.46);z-index:5"></div>
+
+        <!-- 256px 滑出抽屉 -->
+        <div style="position:absolute;left:0;top:0;bottom:0;width:262px;background:var(--rail-bg);border-right:1px solid var(--border-strong);box-shadow:14px 0 36px rgba(0,0,0,.55);z-index:10;display:flex;flex-direction:column">
+          <div class="sd-head">
+            <span class="iconbtn on"><svg class="ic" width="14" height="14"><use href="#i-panel-l"/></svg></span>
+            <div class="title"><span>会话</span><span class="cnt">5</span></div>
+            <span class="iconbtn" title="钉住为宽屏双栏"><svg class="ic" width="13" height="13"><use href="#i-pin"/></svg></span>
+          </div>
+          <div class="sd-top-actions">
+            <div class="new-chat-btn"><svg class="ic" width="14" height="14"><use href="#i-plus"/></svg><span>发起新会话</span><span class="kbd">⌘N</span></div>
+            <div class="sd-search"><svg class="ic" width="12" height="12"><use href="#i-search"/></svg><input readonly value="" placeholder="搜索会话或主机名…"></div>
+          </div>
+          <div class="sd-list">
+            <div class="sd-group-lbl"><span>进行中</span><span>1</span></div>
+            <div class="conv-item">
+              <div class="ci-row1">
+                <span class="ci-status appr"></span>
+                <span class="ci-title">批量轮换 Nginx SSL 证书</span>
+                <span class="ci-badge appr">待审批</span>
+              </div>
+              <div class="ci-hosts">
+                <span class="h-chip-xs"><span class="d on"></span><span class="t">web-prod-01</span></span>
+                <span class="h-chip-xs"><span class="d on"></span><span class="t">web-prod-02</span></span>
+              </div>
+            </div>
+
+            <div class="sd-group-lbl"><span>置顶</span><span>1</span></div>
+            <div class="conv-item active">
+              <div class="ci-row1">
+                <span class="ci-title">排查生产 Web 集群 502 超时</span>
+                <span class="ci-time">14:32</span>
+              </div>
+              <div class="ci-hosts">
+                <span class="h-chip-xs"><span class="d on"></span><span class="t">web-prod-01</span></span>
+                <span class="h-chip-xs"><span class="d on"></span><span class="t">web-prod-02</span></span>
+                <span class="h-chip-xs more">+1</span>
+              </div>
+            </div>
+
+            <div class="sd-group-lbl"><span>今天</span><span>2</span></div>
+            <div class="conv-item">
+              <div class="ci-row1">
+                <span class="ci-status ask"></span>
+                <span class="ci-title">检查 Redis 慢查询与磁盘水位</span>
+                <span class="ci-badge ask">待选主机</span>
+              </div>
+              <div class="ci-hosts">
+                <span class="h-chip-xs none">等待绑定主机…</span>
+              </div>
+            </div>
+            <div class="conv-item">
+              <div class="ci-row1">
+                <span class="ci-title">编写 Docker Compose 多阶段构建</span>
+                <span class="ci-time">11:05</span>
+              </div>
+              <div class="ci-hosts">
+                <span class="h-chip-xs none">无绑定主机 · 纯对话</span>
+              </div>
+            </div>
+
+            <div class="sd-group-lbl"><span>更早</span><span>1</span></div>
+            <div class="conv-item">
+              <div class="ci-row1">
+                <span class="ci-title">核对灾备库主从复制延迟</span>
+                <span class="ci-time">昨日</span>
+              </div>
+              <div class="ci-hosts">
+                <span class="h-chip-xs"><span class="d on"></span><span class="t">db-prod-01</span></span>
+                <span class="h-chip-xs offline"><span class="d off"></span><span class="t">db-backup-02</span></span>
+              </div>
+            </div>
+          </div>
+          <div class="sd-foot">
+            <span class="online-cnt"><span class="d"></span>4 台活跃会话</span>
+            <span>点击即切 · 不锁运行</span>
+          </div>
+        </div>
+      </div>
+
+      <ul class="legend">
+        <li><span class="mark">a</span><span><b>每个会话标签下直出绑定主机</b>：品红点＝活跃连接、虚线灰点＝未连/离线、超 2 台收为 <code>+N</code>（悬停看全量）、零台标 <code>无绑定主机 · 纯对话</code>。</span></li>
+        <li><span class="mark teal">b</span><span><b>后台待审批/待选主机不遗漏</b>：切到别的会话后，原运行会话置顶到「进行中」分组并挂 <code>待审批</code> 琥珀标，顶栏 <code>☰</code> 按钮同步亮微点。</span></li>
+      </ul>
+    </div>
+
+    <!-- 画板 2：绑定方式 ②「AI 对话动态询问主机」＋无主机纯对话起手 -->
+    <div class="board">
+      <div class="board-head">
+        <div class="board-title">绑定方式 ② · AI 对话动态询问目标主机 <span class="pill-tag alt">内联多选卡</span></div>
+        <div class="board-sub">用户未提前勾选主机、直接说“查下生产集群”时，AI 发起内联勾选卡（智能预勾推荐节点），确认后自动写入该会话并继续执行。</div>
+      </div>
+
+      <div class="static-panel w-420">
+        <div class="phead">
+          <span class="iconbtn"><svg class="ic" width="15" height="15"><use href="#i-panel-l"/></svg></span>
+          <div class="chat-title-wrap"><svg class="ic brand" width="14" height="14"><use href="#i-sparkles"/></svg><span class="chat-title">检查 Redis 慢查询与磁盘水位</span></div>
+          <span class="iconbtn"><svg class="ic" width="14" height="14"><use href="#i-plus"/></svg></span>
+        </div>
+        <div class="host-bar">
+          <div class="host-bar-chips">
+            <span class="hb-zero"><span class="d"></span><span>无绑定主机 · 纯对话 / 本机</span></span>
+          </div>
+          <span class="hb-add-btn"><svg class="ic" width="11" height="11"><use href="#i-plus"/></svg><span>主机</span></span>
+        </div>
+
+        <div class="transcript">
+          <div class="turn">
+            <div class="u-block">帮我查下生产 Web 和数据库节点的磁盘水位，顺便看下有没有高负载进程</div>
+
+            <div class="trace">
+              <div class="think-head">
+                <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+                <span>思考过程</span>
+                <span class="meta">· 当前会话未绑定远端主机，先请用户确认目标节点</span>
+              </div>
+            </div>
+
+            <!-- 内联 AI 询问主机卡片（复用 gpui-kit Questionnaire 样式） -->
+            <div class="ask-hosts-card">
+              <div class="ah-head">
+                <svg class="ic" width="14" height="14"><use href="#i-server"/></svg>
+                <span>请选择本次要操作的主机</span>
+                <span class="sub-pill">多选 · 可随时增减</span>
+              </div>
+              <div class="ah-desc">
+                当前会话尚未绑定服务器。根据你的描述，已从活跃 SSH 会话中预选了 <b>3 台生产节点</b>，确认后将绑定到本会话并立即开始巡检：
+              </div>
+              <div class="ah-list">
+                <div class="ah-opt sel">
+                  <span class="chk on"><svg class="ic" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span class="meta">
+                    <span class="r1">
+                      <span class="sdot" style="width:5.5px;height:5.5px;border-radius:50%;background:var(--magenta)"></span>
+                      <span class="hname">web-prod-01</span>
+                      <span class="haddr">root@10.0.1.11</span>
+                      <span class="ah-rec">AI 推荐</span>
+                    </span>
+                    <span class="reason">活跃会话 · Ubuntu 24.04 · 匹配“生产 Web”</span>
+                  </span>
+                </div>
+                <div class="ah-opt sel">
+                  <span class="chk on"><svg class="ic" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span class="meta">
+                    <span class="r1">
+                      <span class="sdot" style="width:5.5px;height:5.5px;border-radius:50%;background:var(--magenta)"></span>
+                      <span class="hname">web-prod-02</span>
+                      <span class="haddr">root@10.0.1.12</span>
+                      <span class="ah-rec">AI 推荐</span>
+                    </span>
+                    <span class="reason">活跃会话 · Ubuntu 24.04 · 匹配“生产 Web”</span>
+                  </span>
+                </div>
+                <div class="ah-opt sel">
+                  <span class="chk on"><svg class="ic" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span class="meta">
+                    <span class="r1">
+                      <span class="sdot" style="width:5.5px;height:5.5px;border-radius:50%;background:var(--magenta)"></span>
+                      <span class="hname">db-prod-01</span>
+                      <span class="haddr">postgres@10.0.2.10</span>
+                      <span class="ah-rec">AI 推荐</span>
+                    </span>
+                    <span class="reason">活跃会话 · Debian 12 · 匹配“数据库”</span>
+                  </span>
+                </div>
+                <div class="ah-opt">
+                  <span class="chk"></span>
+                  <span class="meta">
+                    <span class="r1">
+                      <span class="sdot" style="width:5.5px;height:5.5px;border-radius:50%;background:var(--magenta)"></span>
+                      <span class="hname">staging-api</span>
+                      <span class="haddr">deploy@10.0.9.5</span>
+                    </span>
+                    <span class="reason">活跃会话 · 测试环境（未预选）</span>
+                  </span>
+                </div>
+              </div>
+              <div class="ah-foot">
+                <span class="note">仅暴露主机名与登录地址，不含凭据</span>
+                <button class="abtn">仅纯对话回答</button>
+                <button class="abtn primary">确认绑定 3 台</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <div class="c-input">等待确认上方目标主机，或补充说明…</div>
+            <div class="c-bar">
+              <span class="c-pill manual"><svg class="ic" width="12" height="12"><use href="#i-shield"/></svg>手动</span>
+              <span class="c-div"></span>
+              <span class="c-pill model"><span class="t">claude-sonnet-4.5</span></span>
+              <span class="c-pill effort"><svg class="ic" width="11" height="11"><use href="#i-brain"/></svg>med</span>
+              <span class="send-btn stop"><svg class="ic-fill" width="9" height="9"><use href="#i-stop"/></svg></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ul class="legend">
+        <li><span class="mark sky">1</span><span><b>零门槛起手</b>：新会话默认就是无主机状态，用户不用先去点选机器，直接自然语言开口，需要执行命令时 AI 自动弹窗式内联反问。</span></li>
+        <li><span class="mark sky">2</span><span><b>确认即沉淀为会话绑定</b>：点「确认绑定 3 台」后，卡片收拢为 24px 绿青色留痕条，顶部主机栏和左侧会话列表同步挂上这 3 台主机，后续追问不再重复问！</span></li>
+      </ul>
+    </div>
+
+    <!-- 画板 3：备选形态对比（40px Gemini 图标窄轨） -->
+    <div class="board">
+      <div class="board-head">
+        <div class="board-title">形态 B · 备选：常驻 40px 图标窄轨 <span class="pill-tag muted">备选对比</span></div>
+        <div class="board-sub">更接近 Gemini 网页端收起后的左侧图标窄轨；但请留意在 380px 右侧边栏下会常驻吃掉 40px，且与窗口最右 48px 活动栏形成“双窄轨夹心”。</div>
+      </div>
+
+      <div class="static-panel" style="width:380px;flex-direction:row">
+        <!-- 40px 常驻图标轨 -->
+        <div class="mini-rail">
+          <div class="r-ic on" title="展开会话侧栏"><svg class="ic" width="15" height="15"><use href="#i-menu"/></svg></div>
+          <div class="r-ic new" title="发起新会话"><svg class="ic" width="14" height="14"><use href="#i-plus"/></svg></div>
+          <div class="r-ic" title="搜索会话"><svg class="ic" width="14" height="14"><use href="#i-search"/></svg></div>
+          <div class="r-sep"></div>
+          <div class="r-dot active" title="排查生产 Web 集群 502">W5<span class="s" style="background:var(--magenta)"></span></div>
+          <div class="r-dot" title="批量轮换 SSL（待审批）">SS<span class="s" style="background:var(--amber)"></span></div>
+          <div class="r-dot" title="检查 Redis 慢查询">RD<span class="s" style="background:var(--sky)"></span></div>
+          <div class="r-dot" title="Docker Compose 纯对话">DC</div>
+        </div>
+
+        <!-- 剩余 340px 对话区（无主机纯对话起手态演示） -->
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+          <div class="phead">
+            <div class="chat-title-wrap"><svg class="ic brand" width="14" height="14"><use href="#i-sparkles"/></svg><span class="chat-title">新会话</span></div>
+            <span class="iconbtn"><svg class="ic" width="14" height="14"><use href="#i-chev-r"/></svg></span>
+          </div>
+          <div class="host-bar">
+            <div class="host-bar-chips">
+              <span class="hb-zero"><span class="d"></span><span>无绑定主机 · 纯对话</span></span>
+            </div>
+            <span class="hb-add-btn"><svg class="ic" width="11" height="11"><use href="#i-plus"/></svg><span>主机</span></span>
+          </div>
+
+          <div class="empty-wrap">
+            <div class="empty-hero">
+              <div class="r1"><svg class="ic" width="15" height="15" style="color:var(--teal)"><use href="#i-sparkles"/></svg><span>新会话已就绪</span></div>
+              <div class="r2">当前未绑定任何主机，你可以直接纯对话或操作本机，也可以主动勾选多台主机，或在提问时让 AI 询问你要操作哪些节点。</div>
+            </div>
+            <div class="empty-host-cta">
+              <span class="cta-chip primary"><svg class="ic" width="12" height="12"><use href="#i-server"/></svg>勾选目标主机 (4 在线)</span>
+              <span class="cta-chip"><svg class="ic" width="12" height="12"><use href="#i-link"/></svg>绑定当前终端</span>
+            </div>
+            <div class="starters">
+              <div class="starters-lbl">快捷起手</div>
+              <div class="s-row"><svg class="ic" width="12" height="12"><use href="#i-server"/></svg><span class="t">对比多台 Web 节点的 Nginx 配置差异</span><span class="k">多机</span></div>
+              <div class="s-row"><svg class="ic" width="12" height="12"><use href="#i-term"/></svg><span class="t">帮我写一份带健康检查的 systemd unit</span><span class="k">纯对话</span></div>
+              <div class="s-row"><svg class="ic" width="12" height="12"><use href="#i-activity"/></svg><span class="t">巡检所有已打开主机的负载与磁盘</span><span class="k">巡检</span></div>
+            </div>
+          </div>
+
+          <div class="composer-wrap">
+            <div class="composer">
+              <div class="c-input">自由提问，或说出要操作的主机…</div>
+              <div class="c-bar">
+                <span class="c-pill manual"><svg class="ic" width="12" height="12"><use href="#i-shield"/></svg>手动</span>
+                <span class="c-div"></span>
+                <span class="c-pill model"><span class="t">claude-sonnet-4.5</span></span>
+                <span class="send-btn"><svg class="ic" width="12" height="12"><use href="#i-up"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ul class="legend">
+        <li><span class="mark">vs</span><span><b>形态 A vs 形态 B 取舍</b>：形态 A 在 380px 窄栏把 <code>☰</code> 收入顶栏、正文 100% 吃满，拉宽到 ≥560px 自动变双栏；形态 B 常驻 40px 图标轨更像网页 Gemini，但在 380px 下会吃掉 10.5% 宽度且看不到完整主机名。<b>建议优先采用形态 A（自适应抽屉 ↔ 宽屏双栏）</b>。</span></li>
+      </ul>
+    </div>
+
+  </div>
+
+  <!-- ═══════════════════ 三、工程落地架构与组件复用清单 ═══════════════════ -->
+  <div class="final">
+    <h2>三、工程落地架构、gpui-kit 组件复用与需确认的设计点</h2>
+    <div class="cols">
+      <div class="col">
+        <h3><span class="mark">1</span> gpui-kit 组件复用（零改 refs/）</h3>
+        • <b>侧边会话管理栏</b>：复用 <code>gpui_kit::component::sidebar</code> 布局语义 + <code>ListState</code> 虚拟列表渲染定高会话项（保 120fps，避免嵌套内容尺寸 flex）；窄栏（&lt;560px）用绝对定位抽屉＋点击遮罩关闭，宽栏（≥560px）用 <code>h_resizable</code> 常驻双栏。<br>
+        • <b>主动勾选主机弹层</b>：复用 <code>Popover</code> + <code>Input</code> 搜索框 + <code>Checkbox</code>。<br>
+        • <b>AI 动态询问主机卡片</b>：复用 <code>gpui_kit::component::questionnaire</code>（多选 <code>QuestionnaireChoices</code> + 提交操作条），与现有 <code>render_approval</code> 共享同一套 <code>oneshot</code> 暂停-恢复机制。<br>
+        • <b>右栏宽度上限</b>：建议将 <code>workspace.rs</code> 的 <code>RIGHT_SIDEBAR_MAX</code> 从 <code>700px</code> 放宽到 <code>860px</code>，宽屏拖出 Gemini 双栏时聊天区依然宽敞。
+      </div>
+      <div class="col">
+        <h3><span class="mark teal">2</span> 数据层与多主机 Agent 引擎演进</h3>
+        • <b>多对多绑定持久化（winssh-db）</b>：新增 <code>ai_conversation_hosts(conversation_id, host_id, sort_order)</code>，兼容平滑迁移原 <code>ai_conversations.host_id</code>；空集合即代表「无主机纯对话」。<br>
+        • <b>解耦终端切换 + 会话并发运行</b>：移除 <code>AssistantPanel</code> 中监听 <code>DockEvent::LayoutChanged</code> 强制换会话的逻辑；把单一 <code>running / streaming / pending</code> 改为按 <code>ConversationId</code> 索引的运行态表，后台跑着 A 会话时可以无缝切到 B 会话或新开会话。<br>
+        • <b>多主机工具集（winssh-assistant）</b>：<code>CurrentSession</code> 升级为多主机目标池 <code>HostPool</code>（0..N 台）；远端工具（<code>run_remote_command</code> / <code>read_terminal</code> / <code>upload</code> / <code>download</code>）增加目标 <code>host</code> 参数；新增内置 <code>select_hosts</code> 工具供大模型主动拉起主机勾选卡片。
+      </div>
+      <div class="col">
+        <h3><span class="mark amber">3</span> 请你拍板的 4 个产品细节</h3>
+        <b>① 侧边栏形态</b>：偏向<b>形态 A（380px 滑出抽屉 ↔ ≥560px 常驻双栏）</b>，还是<b>形态 B（常驻 40px 图标窄轨）</b>？<br>
+        <b>② 新建会话的默认主机</b>：点「＋ 发起新会话」时默认<b>0 台（无主机，按需勾选或 AI 反问）</b>，还是默认预勾「当前激活终端」再允许取消？<br>
+        <b>③ 离线/未连接主机的处理</b>：允许把「已保存但尚未打开终端的主机」也绑进会话并在执行时自动连接，还是第一版<b>仅限勾选当前已打开的 SSH 会话</b>？<br>
+        <b>④ 多主机批量命令审批</b>：手动确认模式下，AI 对 3 台主机执行同一条只读/运维命令时，是否需要「<b>全部批准（3 台）</b>」快捷按钮，还是逐台确认更安全？
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// 交互式原型数据模型（完全本地运行，真实演示多主机绑定、解耦切换、AI 反问）
+// ═══════════════════════════════════════════════════════════════════════
+const HOSTS = [
+  { id: 'web-prod-01', name: 'web-prod-01', login: 'root@10.0.1.11', os: 'Ubuntu 24.04', online: true, badgeCls: 'h0',
+    term: [
+      '<span class="term-prompt">root@web-prod-01</span>:<span class="term-host">~</span># tail -n 4 /var/log/nginx/error.log',
+      '2026/12/02 14:28:01 <span class="term-err">[error]</span> 1842#0: *9210 connect() failed (111: Connection refused) upstream: "http://127.0.0.1:8080/v1/jobs"',
+      '2026/12/02 14:28:03 <span class="term-err">[error]</span> 1842#0: *9214 no live upstreams while connecting to upstream',
+      '<span class="term-prompt">root@web-prod-01</span>:<span class="term-host">~</span># systemctl status nginx --no-pager -l | head -n 3',
+      '● nginx.service - A high performance web server',
+      '     Active: <span class="term-ok">active (running)</span> since Tue 2026-12-01 09:12:40 CST',
+      '<span class="term-prompt">root@web-prod-01</span>:<span class="term-host">~</span>#<span class="term-cursor"></span>'
+    ], latency: '11ms', load: '0.42' },
+  { id: 'web-prod-02', name: 'web-prod-02', login: 'root@10.0.1.12', os: 'Ubuntu 24.04', online: true, badgeCls: 'h1',
+    term: [
+      '<span class="term-prompt">root@web-prod-02</span>:<span class="term-host">~</span># ss -tlnp | grep -E "8080|8081"',
+      'LISTEN 0 4096 127.0.0.1:<span class="term-ok">8081</span> 0.0.0.0:* users:(("api-server",pid=3104,fd=7))',
+      '<span class="term-prompt">root@web-prod-02</span>:<span class="term-host">~</span># uptime',
+      ' 14:31:22 up 48 days,  5:12,  1 user,  load average: 0.35, 0.29, 0.24',
+      '<span class="term-prompt">root@web-prod-02</span>:<span class="term-host">~</span>#<span class="term-cursor"></span>'
+    ], latency: '13ms', load: '0.35' },
+  { id: 'db-prod-01', name: 'db-prod-01', login: 'postgres@10.0.2.10', os: 'Debian 12', online: true, badgeCls: 'h2',
+    term: [
+      '<span class="term-prompt">postgres@db-prod-01</span>:<span class="term-host">~</span>$ psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY 1;"',
+      '        state        | count',
+      '---------------------+-------',
+      ' active              |    18',
+      ' idle                |    <span class="term-ok">64</span>',
+      ' idle in transaction |     <span class="term-warn">2</span>',
+      '<span class="term-prompt">postgres@db-prod-01</span>:<span class="term-host">~</span>$<span class="term-cursor"></span>'
+    ], latency: '9ms', load: '1.14' },
+  { id: 'staging-api', name: 'staging-api', login: 'deploy@10.0.9.5', os: 'Alpine 3.20', online: true, badgeCls: 'h3',
+    term: [
+      '<span class="term-prompt">deploy@staging-api</span>:<span class="term-host">~/app</span>$ git log -n 2 --oneline',
+      '<span class="term-warn">a83c19f</span> feat: bump api listen port to 8081',
+      '<span class="term-dim">9f012bc</span> chore: update docker compose healthcheck',
+      '<span class="term-prompt">deploy@staging-api</span>:<span class="term-host">~/app</span>$ <span class="term-dim"># 切到这个 Tab 不会影响右侧 Agent 当前对话！</span><span class="term-cursor"></span>'
+    ], latency: '18ms', load: '0.12' },
+  { id: 'db-backup-02', name: 'db-backup-02', login: 'postgres@10.0.2.11', os: 'Debian 12', online: false, badgeCls: 'h2' },
+  { id: 'edge-hk-01', name: 'edge-hk-01', login: 'ops@43.132.18.9', os: 'Ubuntu 22.04', online: false, badgeCls: 'h3' }
+];
+
+const state = {
+  activeTerminalId: 'web-prod-01',
+  activeConvId: 'c1',
+  panelMode: 'wide',      // 'wide' | 'default' | 'narrow'
+  drawerOpen: true,
+  autoMode: false,
+  sidebarFilter: 'all',   // 'all' | 'active' | 'current_host'
+  sidebarSearch: '',
+  hostPickerOpen: false,
+  hostPickerSearch: '',
+  // AI 询问主机卡片选中暂存
+  askSelected: new Set(['web-prod-01', 'web-prod-02', 'db-prod-01']),
+  askResolved: false,
+  askSkipped: false,
+  // 会话 2 审批演示状态
+  c2ApprovalDone: false,
+  c2ApprovalApproved: false,
+  conversations: [
+    {
+      id: 'c2',
+      title: '批量轮换 Nginx SSL 证书',
+      group: 'running',
+      pinned: false,
+      time: '运行中',
+      status: 'approval', // 'idle' | 'running' | 'approval' | 'ask_hosts'
+      hosts: ['web-prod-01', 'web-prod-02']
+    },
+    {
+      id: 'c1',
+      title: '排查生产 Web 集群 502 超时',
+      group: 'pinned',
+      pinned: true,
+      time: '14:32',
+      status: 'idle',
+      hosts: ['web-prod-01', 'web-prod-02', 'db-prod-01']
+    },
+    {
+      id: 'c3',
+      title: '检查生产节点磁盘与慢查询',
+      group: 'today',
+      pinned: false,
+      time: '13:48',
+      status: 'ask_hosts',
+      hosts: []
+    },
+    {
+      id: 'c4',
+      title: '编写 Docker Compose 多阶段构建',
+      group: 'today',
+      pinned: false,
+      time: '11:05',
+      status: 'idle',
+      hosts: []
+    },
+    {
+      id: 'c5',
+      title: '核对灾备库主从复制延迟',
+      group: 'earlier',
+      pinned: false,
+      time: '昨日',
+      status: 'idle',
+      hosts: ['db-prod-01', 'db-backup-02']
+    }
+  ]
+};
+
+function getHost(id) { return HOSTS.find(h => h.id === id); }
+function getConv(id) { return state.conversations.find(c => c.id === id); }
+
+// ── 1. 渲染左侧中心终端区 ──
+function renderTerminalDock() {
+  const tabsEl = document.getElementById('term-tabs');
+  const onlineHosts = HOSTS.filter(h => h.online);
+  tabsEl.innerHTML = onlineHosts.map(h => `
+    <button class="d-tab ${h.id === state.activeTerminalId ? 'active' : ''}" data-tid="${h.id}">
+      <span class="dot"></span>
+      <span>${h.name}</span>
+    </button>
+  `).join('');
+
+  tabsEl.querySelectorAll('.d-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeTerminalId = btn.dataset.tid;
+      // 关键：切换终端 Tab 绝对不改 state.activeConvId！
+      renderAll();
+    });
+  });
+
+  const termHost = getHost(state.activeTerminalId);
+  const conv = getConv(state.activeConvId);
+  const isBound = conv && conv.hosts.includes(termHost.id);
+
+  document.getElementById('decouple-banner').innerHTML = `
+    <span class="badge">会话已解耦</span>
+    <span>当前终端：<code>${termHost.name}</code>，切 Tab 不会切走右侧会话「<b>${conv ? conv.title : ''}</b>」</span>
+    <button class="quick-pull ${isBound ? 'bound' : ''}" id="btn-pull-current-host">
+      ${isBound ? '✓ 已在当前会话中' : '＋ 拉入当前 Agent 会话'}
+    </button>
+  `;
+  const pullBtn = document.getElementById('btn-pull-current-host');
+  if (pullBtn && !isBound && conv) {
+    pullBtn.addEventListener('click', () => {
+      conv.hosts.push(termHost.id);
+      if (conv.status === 'ask_hosts') conv.status = 'idle';
+      renderAll();
+    });
+  }
+
+  document.getElementById('term-body').innerHTML = termHost.term.join('<br>');
+  document.getElementById('term-footer').innerHTML = `
+    <span class="ok">● SSH 已连接</span>
+    <span>${termHost.login}</span>
+    <span>${termHost.os}</span>
+    <span style="margin-left:auto">RTT ${termHost.latency} · Load ${termHost.load}</span>
+  `;
+}
+
+// ── 2. 渲染类 Gemini 侧边会话管理栏 ──
+function renderSessionDrawer() {
+  const hostEl = document.getElementById('agent-host');
+  hostEl.classList.remove('mode-wide', 'mode-default', 'mode-narrow');
+  hostEl.classList.add('mode-' + state.panelMode);
+  hostEl.classList.toggle('drawer-closed', !state.drawerOpen);
+
+  document.getElementById('ctrl-drawer').classList.toggle('on', state.drawerOpen);
+  document.getElementById('btn-toggle-drawer').classList.toggle('on', state.drawerOpen);
+  document.getElementById('sd-pin-btn').classList.toggle('on', state.panelMode === 'wide');
+
+  const activeCnt = state.conversations.filter(c => c.status !== 'idle').length;
+  const activeFilterBtn = document.querySelector('#sd-filters [data-f="active"]');
+  if (activeFilterBtn) {
+    activeFilterBtn.innerHTML = `<span class="dot-run"></span>进行中${activeCnt ? ' (' + activeCnt + ')' : ''}`;
+  }
+  const curFilterBtn = document.querySelector('#sd-filters [data-f="current_host"]');
+  if (curFilterBtn) {
+    curFilterBtn.title = `筛选绑定了当前终端 ${state.activeTerminalId} 的会话`;
+  }
+
+  // 如果有其他后台会话在等审批/等选主机，收起侧栏时在按钮右上角亮微点
+  const hasBgAttention = state.conversations.some(
+    c => c.id !== state.activeConvId && (c.status === 'approval' || c.status === 'ask_hosts')
+  );
+  document.getElementById('drawer-notif-dot').style.display = (!state.drawerOpen && hasBgAttention) ? 'block' : 'none';
+
+  const q = state.sidebarSearch.trim().toLowerCase();
+  const filtered = state.conversations.filter(c => {
+    if (state.sidebarFilter === 'active' && c.status === 'idle') return false;
+    if (state.sidebarFilter === 'current_host' && !c.hosts.includes(state.activeTerminalId)) return false;
+    if (q) {
+      const titleHit = c.title.toLowerCase().includes(q);
+      const hostHit = c.hosts.some(hid => hid.toLowerCase().includes(q));
+      if (!titleHit && !hostHit) return false;
+    }
+    return true;
+  });
+
+  document.getElementById('sd-total-cnt').textContent = state.conversations.length;
+
+  const groups = [
+    { key: 'running', label: '进行中', items: filtered.filter(c => c.status !== 'idle') },
+    { key: 'pinned', label: '置顶', items: filtered.filter(c => c.status === 'idle' && c.pinned) },
+    { key: 'today', label: '今天', items: filtered.filter(c => c.status === 'idle' && !c.pinned && c.group !== 'earlier') },
+    { key: 'earlier', label: '更早', items: filtered.filter(c => c.status === 'idle' && !c.pinned && c.group === 'earlier') }
+  ].filter(g => g.items.length > 0);
+
+  const listEl = document.getElementById('sd-list');
+  if (groups.length === 0) {
+    listEl.innerHTML = `<div style="padding:24px 10px;text-align:center;font-size:11.5px;color:var(--faint)">未找到匹配的会话</div>`;
+    return;
+  }
+
+  listEl.innerHTML = groups.map(g => `
+    <div class="sd-group-lbl"><span>${g.label}</span><span>${g.items.length}</span></div>
+    ${g.items.map(c => renderConvItemHtml(c)).join('')}
+  `).join('');
+
+  listEl.querySelectorAll('.conv-item').forEach(el => {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('.ci-act')) return;
+      state.activeConvId = el.dataset.cid;
+      state.hostPickerOpen = false;
+      // 窄屏抽屉模式下点选会话后自动收起抽屉，像 Gemini 移动端/窄窗一样顺滑
+      if (state.panelMode !== 'wide') state.drawerOpen = false;
+      renderAll();
+    });
+  });
+
+  listEl.querySelectorAll('[data-act="pin"]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const c = getConv(btn.dataset.cid);
+      if (c) { c.pinned = !c.pinned; renderAll(); }
+    });
+  });
+  listEl.querySelectorAll('[data-act="del"]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.conversations.length <= 1) return;
+      state.conversations = state.conversations.filter(c => c.id !== btn.dataset.cid);
+      if (state.activeConvId === btn.dataset.cid) state.activeConvId = state.conversations[0].id;
+      renderAll();
+    });
+  });
+}
+
+function renderConvItemHtml(c) {
+  const statusDot = c.status === 'approval' ? '<span class="ci-status appr"></span>'
+    : c.status === 'ask_hosts' ? '<span class="ci-status ask"></span>'
+    : c.status === 'running' ? '<span class="ci-status run"></span>' : '';
+
+  const rightTag = c.status === 'approval' ? '<span class="ci-badge appr">待审批</span>'
+    : c.status === 'ask_hosts' ? '<span class="ci-badge ask">待选主机</span>'
+    : `<span class="ci-time">${c.time}</span>`;
+
+  // 每个会话标题正下方：绑定的主机标签行！
+  let hostsHtml = '';
+  if (c.hosts.length === 0) {
+    hostsHtml = c.status === 'ask_hosts'
+      ? '<span class="h-chip-xs none">等待绑定主机…</span>'
+      : '<span class="h-chip-xs none">无绑定主机 · 纯对话</span>';
+  } else {
+    const shown = c.hosts.slice(0, 2);
+    const rest = c.hosts.length - shown.length;
+    hostsHtml = shown.map(hid => {
+      const h = getHost(hid);
+      const on = h ? h.online : false;
+      return `<span class="h-chip-xs ${on ? '' : 'offline'}" title="${hid}${on ? '（活跃）' : '（未连接）'}">
+        <span class="d ${on ? 'on' : 'off'}"></span><span class="t">${hid}</span>
+      </span>`;
+    }).join('');
+    if (rest > 0) {
+      hostsHtml += `<span class="h-chip-xs more" title="${c.hosts.join(', ')}">+${rest}</span>`;
+    }
+  }
+
+  return `
+    <div class="conv-item ${c.id === state.activeConvId ? 'active' : ''}" data-cid="${c.id}">
+      <div class="ci-row1">
+        ${statusDot}
+        <span class="ci-title">${c.title}</span>
+        ${rightTag}
+      </div>
+      <div class="ci-hosts">${hostsHtml}</div>
+      <div class="ci-acts">
+        <button class="ci-act ${c.pinned ? 'pinned' : ''}" data-act="pin" data-cid="${c.id}" title="${c.pinned ? '取消置顶' : '置顶'}">
+          <svg class="ic" width="11" height="11"><use href="#i-pin"/></svg>
+        </button>
+        <button class="ci-act del" data-act="del" data-cid="${c.id}" title="删除会话">
+          <svg class="ic" width="11" height="11"><use href="#i-trash"/></svg>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+// ── 3. 渲染顶栏 + 多主机上下文绑定条 + 主动勾选弹层 ──
+function renderHostBarAndPicker() {
+  const conv = getConv(state.activeConvId);
+  if (!conv) return;
+
+  document.getElementById('chat-title').textContent = conv.title;
+
+  const hostBar = document.getElementById('host-bar');
+  hostBar.classList.toggle('auto-tint', state.autoMode);
+  document.getElementById('ribbon-auto-pill').style.display = state.autoMode ? 'inline-flex' : 'none';
+  document.getElementById('ribbon-run-pill').style.display = (conv.status === 'approval' || conv.status === 'running') ? 'inline-flex' : 'none';
+
+  const chipsEl = document.getElementById('host-bar-chips');
+  const maxChips = state.panelMode === 'narrow' ? 1 : (state.panelMode === 'default' ? 2 : 3);
+
+  if (conv.hosts.length === 0) {
+    chipsEl.innerHTML = `<span class="hb-zero" id="hb-zero-trigger"><span class="d"></span><span>无绑定主机 · 纯对话 / 本机</span></span>`;
+    document.getElementById('hb-zero-trigger').addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.hostPickerOpen = !state.hostPickerOpen;
+      renderHostBarAndPicker();
+    });
+  } else {
+    const shown = conv.hosts.slice(0, maxChips);
+    const rest = conv.hosts.length - shown.length;
+    chipsEl.innerHTML = shown.map(hid => {
+      const h = getHost(hid);
+      const on = h ? h.online : false;
+      const dotCls = conv.status === 'approval' ? 'run' : (on ? 'on' : 'off');
+      return `<span class="hb-chip ${on ? '' : 'offline'}" data-open-picker="1" title="${h ? h.login : hid}">
+        <span class="d ${dotCls}"></span>
+        <span class="name">${hid}</span>
+        <button class="rm" data-rm-host="${hid}" title="解绑此主机">×</button>
+      </span>`;
+    }).join('') + (rest > 0 ? `<span class="hb-chip more-btn" data-open-picker="1" title="查看全部 ${conv.hosts.length} 台主机">+${rest}</span>` : '');
+
+    chipsEl.querySelectorAll('[data-rm-host]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        conv.hosts = conv.hosts.filter(id => id !== btn.dataset.rmHost);
+        renderAll();
+      });
+    });
+    chipsEl.querySelectorAll('[data-open-picker]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('[data-rm-host]')) return;
+        e.stopPropagation();
+        state.hostPickerOpen = !state.hostPickerOpen;
+        renderHostBarAndPicker();
+      });
+    });
+  }
+
+  document.getElementById('btn-host-picker').classList.toggle('open', state.hostPickerOpen);
+
+  // 渲染主动勾选弹层
+  const pop = document.getElementById('host-popover');
+  pop.classList.toggle('open', state.hostPickerOpen);
+  if (!state.hostPickerOpen) return;
+
+  const termHost = getHost(state.activeTerminalId);
+  document.getElementById('hp-quick').innerHTML = `
+    <button class="hp-qbtn teal" id="hp-all-online">全选活跃 (4)</button>
+    <button class="hp-qbtn" id="hp-add-cur">＋ 当前终端 (${termHost.name})</button>
+    <button class="hp-qbtn" id="hp-clear-all">清空（纯对话）</button>
+  `;
+  document.getElementById('hp-all-online').onclick = (e) => {
+    e.stopPropagation();
+    conv.hosts = HOSTS.filter(h => h.online).map(h => h.id);
+    if (conv.status === 'ask_hosts') conv.status = 'idle';
+    renderAll();
+  };
+  document.getElementById('hp-add-cur').onclick = (e) => {
+    e.stopPropagation();
+    if (!conv.hosts.includes(termHost.id)) conv.hosts.push(termHost.id);
+    if (conv.status === 'ask_hosts') conv.status = 'idle';
+    renderAll();
+  };
+  document.getElementById('hp-clear-all').onclick = (e) => {
+    e.stopPropagation();
+    conv.hosts = [];
+    renderAll();
+  };
+
+  const q = state.hostPickerSearch.trim().toLowerCase();
+  const match = h => !q || h.name.toLowerCase().includes(q) || h.login.toLowerCase().includes(q);
+  const onList = HOSTS.filter(h => h.online && match(h));
+
+  const rowHtml = h => {
+    const checked = conv.hosts.includes(h.id);
+    const isCur = h.id === state.activeTerminalId;
+    return `
+      <div class="hp-row ${checked ? 'checked' : ''}" data-toggle-host="${h.id}">
+        <span class="chk ${checked ? 'on' : ''}">${checked ? '<svg class="ic" width="10" height="10"><use href="#i-check"/></svg>' : ''}</span>
+        <span class="dot on"></span>
+        <span class="hname">${h.name}</span>
+        <span class="hlogin">${h.login}</span>
+        ${isCur ? '<span class="hp-tag cur">当前终端</span>' : ''}
+      </div>
+    `;
+  };
+
+  document.getElementById('hp-list').innerHTML = onList.length
+    ? `<div class="hp-sec"><span>已打开的活跃会话（仅限勾选已打开会话）</span><span>${onList.length} 台</span></div>${onList.map(rowHtml).join('')}`
+    : `<div style="padding:14px 8px;text-align:center;font-size:11px;color:var(--faint)">当前没有已打开的 SSH 会话</div>`;
+  document.getElementById('hp-list').querySelectorAll('[data-toggle-host]').forEach(row => {
+    row.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hid = row.dataset.toggleHost;
+      if (conv.hosts.includes(hid)) conv.hosts = conv.hosts.filter(x => x !== hid);
+      else conv.hosts.push(hid);
+      if (conv.hosts.length > 0 && conv.status === 'ask_hosts') conv.status = 'idle';
+      renderAll();
+    });
+  });
+
+  document.getElementById('hp-foot-summary').textContent = conv.hosts.length
+    ? `已绑定 ${conv.hosts.length} 台主机`
+    : '当前为纯对话模式（仅本机工具）';
+}
+
+// ── 4. 渲染当前会话消息流与吸底交互区 ──
+function renderTranscriptAndComposer() {
+  const conv = getConv(state.activeConvId);
+  if (!conv) return;
+
+  const el = document.getElementById('chat-transcript');
+  const overlay = document.getElementById('chat-overlay-slot');
+  overlay.innerHTML = '';
+
+  // 输入框提示词随绑定主机数动态变化，且零主机时依然可发送！
+  const ph = document.getElementById('composer-placeholder');
+  const sendBtn = document.getElementById('composer-send-btn');
+  const isRunning = conv.status === 'approval' || conv.status === 'running';
+
+  if (conv.hosts.length === 0) {
+    ph.textContent = '自由提问，或说出要操作的主机由 AI 帮你挑选…';
+  } else if (conv.hosts.length === 1) {
+    ph.textContent = `向 ${conv.hosts[0]} 提问…（⌘V 贴图 · ⏎ 发送）`;
+  } else {
+    ph.textContent = `向 ${conv.hosts.length} 台主机提问（${conv.hosts[0]} 等）…`;
+  }
+
+  sendBtn.className = isRunning ? 'send-btn stop' : 'send-btn';
+  sendBtn.innerHTML = isRunning
+    ? '<svg class="ic-fill" width="9" height="9"><use href="#i-stop"/></svg>'
+    : '<svg class="ic" width="12" height="12"><use href="#i-up"/></svg>';
+
+  // 按会话渲染不同代表性内容
+  if (conv.id === 'c1') {
+    el.innerHTML = `
+      <div class="turn">
+        <div class="u-block">同时查下 <code>web-prod-01</code>、<code>web-prod-02</code> 的 Nginx 502 错误日志和 <code>db-prod-01</code> 活跃连接数，顺便对照下本机 <code>deploy/nginx.conf</code></div>
+        <div class="trace">
+          <div class="think">
+            <div class="think-head"><svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg><span>思考过程</span><span class="meta">· 跨 3 台主机并行采集</span></div>
+            <div class="think-body">会话已绑定 web-prod-01、web-prod-02、db-prod-01 三台在线节点。分别在两台 Web 机检查 Nginx error.log 与上游监听端口，在数据库节点统计 pg_stat_activity，同时读取本机配置比对。</div>
+          </div>
+
+          <div class="cmd open">
+            <div class="cmd-head">
+              <svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg>
+              <span class="host-badge h0"><span class="hd"></span>web-prod-01</span>
+              <span class="cmd-line"><span class="pr">$</span>tail -n 20 /var/log/nginx/error.log &amp;&amp; ss -tlnp | grep 808</span>
+              <span class="cmd-meta">14L</span>
+              <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+            </div>
+            <div class="cmd-detail">
+              <div class="cmd-full">@web-prod-01 $ tail -n 20 /var/log/nginx/error.log &amp;&amp; ss -tlnp | grep 808</div>
+              <div class="cmd-out">14:28:01 <span class="hl-err">[error]</span> connect() failed (111: Connection refused) upstream: "http://127.0.0.1:8080/v1/jobs"
+LISTEN 0 4096 127.0.0.1:<span class="hl-ok">8081</span> users:(("api-server",pid=2840))</div>
+            </div>
+          </div>
+
+          <div class="cmd">
+            <div class="cmd-head">
+              <svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg>
+              <span class="host-badge h1"><span class="hd"></span>web-prod-02</span>
+              <span class="cmd-line"><span class="pr">$</span>tail -n 20 /var/log/nginx/error.log &amp;&amp; ss -tlnp | grep 808</span>
+              <span class="cmd-meta">3L</span>
+              <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+            </div>
+            <div class="cmd-detail">
+              <div class="cmd-full">@web-prod-02 $ tail -n 20 /var/log/nginx/error.log &amp;&amp; ss -tlnp | grep 808</div>
+              <div class="cmd-out"><span class="hl-ok">0 errors in last 30m</span> · upstream 127.0.0.1:8081 healthy</div>
+            </div>
+          </div>
+
+          <div class="cmd">
+            <div class="cmd-head">
+              <svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg>
+              <span class="host-badge h2"><span class="hd"></span>db-prod-01</span>
+              <span class="cmd-line"><span class="pr">$</span>psql -tAc "SELECT state, count(*) FROM pg_stat_activity GROUP BY 1"</span>
+              <span class="cmd-meta">3L</span>
+              <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+            </div>
+            <div class="cmd-detail">
+              <div class="cmd-out">active|18
+idle|64
+idle in transaction|2</div>
+            </div>
+          </div>
+
+          <div class="cmd">
+            <div class="cmd-head">
+              <svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg>
+              <span class="host-badge local">本机</span>
+              <span class="cmd-line">读取 ./deploy/nginx.conf（upstream 配置）</span>
+              <span class="cmd-meta">32L</span>
+              <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+            </div>
+            <div class="cmd-detail">
+              <div class="cmd-out">upstream api_backend { server 127.0.0.1:8081; keepalive 32; }</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="reply">
+          <p><strong>多机对比定位完成：</strong>仅 <code>web-prod-01</code> 发生配置漂移，数据库与 <code>web-prod-02</code> 均健康。</p>
+          <table class="mini-tbl">
+            <thead><tr><th>主机</th><th>上游端口</th><th>Nginx 报错</th><th>结论</th></tr></thead>
+            <tbody>
+              <tr><td>web-prod-01</td><td>8080 (旧)</td><td class="err">111 拒连</td><td class="err">需同步配置</td></tr>
+              <tr><td>web-prod-02</td><td>8081</td><td class="ok">0</td><td class="ok">正常</td></tr>
+              <tr><td>db-prod-01</td><td>active 18</td><td class="ok">连接充裕</td><td class="ok">正常</td></tr>
+            </tbody>
+          </table>
+          <p>需要我把本机 <code>deploy/nginx.conf</code> 上传覆盖到 <code>web-prod-01</code> 并重载 Nginx 吗？</p>
+        </div>
+        <div class="rfoot"><span>claude-sonnet-4.5</span><span>·</span><span>58.4 tok/s</span></div>
+      </div>
+    `;
+  } else if (conv.id === 'c2') {
+    el.innerHTML = `
+      <div class="turn">
+        <div class="u-block">把新的通配符证书分发到 <code>web-prod-01</code> 和 <code>web-prod-02</code>，测试通过后一起 reload</div>
+        <div class="trace">
+          <div class="cmd">
+            <div class="cmd-head">
+              <svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg>
+              <span class="host-badge h0"><span class="hd"></span>web-prod-01</span>
+              <span class="cmd-line"><span class="pr">$</span>nginx -t &amp;&amp; systemctl reload nginx</span>
+              <span class="cmd-meta">2L</span>
+              <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+            </div>
+            <div class="cmd-detail"><div class="cmd-out"><span class="hl-ok">nginx: configuration file test is successful</span></div></div>
+          </div>
+          ${state.c2ApprovalDone ? `
+            <div class="cmd ${state.c2ApprovalApproved ? '' : 'denied'}">
+              <div class="cmd-head">
+                <svg class="ic cmd-st ${state.c2ApprovalApproved ? 'ok' : 'deny'}" width="12" height="12"><use href="#i-${state.c2ApprovalApproved ? 'check-c' : 'alert'}"/></svg>
+                <span class="host-badge h1"><span class="hd"></span>web-prod-02</span>
+                <span class="cmd-line"><span class="pr">$</span>nginx -t &amp;&amp; systemctl reload nginx</span>
+                <span class="cmd-meta ${state.c2ApprovalApproved ? '' : 'deny'}">${state.c2ApprovalApproved ? '2L' : '已拒绝'}</span>
+                <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+              </div>
+              <div class="cmd-detail"><div class="cmd-out">${state.c2ApprovalApproved ? '<span class="hl-ok">nginx: configuration file test is successful</span>' : '用户已拒绝在 web-prod-02 执行重载。'}</div></div>
+            </div>
+          ` : `
+            <div class="think-head">
+              <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+              <span class="shimmer">等待批准在 web-prod-02 执行重载…（切去其他会话不会打断）</span>
+            </div>
+          `}
+        </div>
+        ${state.c2ApprovalDone ? `
+          <div class="reply">
+            <p>${state.c2ApprovalApproved ? '两台 Web 节点均已成功加载新证书，HTTPS 握手验证通过。' : '已按你的指示跳过 <code>web-prod-02</code> 重载，仅 <code>web-prod-01</code> 生效。'}</p>
+          </div>
+        ` : ''}
+      </div>
+    `;
+    if (!state.c2ApprovalDone) {
+      overlay.innerHTML = `
+        <div class="approval">
+          <div class="appr-head">
+            <svg class="ic" width="13" height="13" style="color:var(--amber)"><use href="#i-alert"/></svg>
+            <span class="ttl">待审批 · 远端命令</span>
+            <span class="host-badge h1"><span class="hd"></span>web-prod-02</span>
+            <span class="q-cnt">队列 2 / 2</span>
+          </div>
+          <div class="appr-box">$ nginx -t &amp;&amp; systemctl reload nginx</div>
+          <div class="appr-foot">
+            <span class="appr-hint">可随时切去左侧其他会话，此审批不会丢失</span>
+            <button class="abtn" id="btn-c2-deny">拒绝</button>
+            <button class="abtn" id="btn-c2-approve-one">批准</button>
+            <button class="abtn primary" id="btn-c2-approve">全部批准（2 台）</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('btn-c2-approve').onclick = () => {
+        state.c2ApprovalDone = true; state.c2ApprovalApproved = true; conv.status = 'idle'; conv.time = '刚刚';
+        renderAll();
+      };
+      document.getElementById('btn-c2-approve-one').onclick = () => {
+        state.c2ApprovalDone = true; state.c2ApprovalApproved = true; conv.status = 'idle'; conv.time = '刚刚';
+        renderAll();
+      };
+      document.getElementById('btn-c2-deny').onclick = () => {
+        state.c2ApprovalDone = true; state.c2ApprovalApproved = false; conv.status = 'idle'; conv.time = '刚刚';
+        renderAll();
+      };
+    }
+  } else if (conv.id === 'c3') {
+    const chosen = Array.from(state.askSelected);
+    el.innerHTML = `
+      <div class="turn">
+        <div class="u-block">帮我查下生产 Web 和数据库节点的磁盘水位，顺便看下有没有高负载进程</div>
+        <div class="trace">
+          <div class="think-head">
+            <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+            <span>思考过程</span>
+            <span class="meta">· ${state.askResolved ? '已绑定目标主机并完成巡检' : '当前无绑定主机，先向用户确认目标节点'}</span>
+          </div>
+          ${state.askResolved ? (
+            state.askSkipped
+              ? `<div class="bind-trace" style="color:var(--sky);border-color:rgba(76,141,192,.35);background:rgba(76,141,192,.08)"><svg class="ic" width="12" height="12"><use href="#i-msg"/></svg><span>已选择纯对话回答，未绑定远端主机</span><button class="hp-qbtn" id="btn-replay-ask" style="margin-left:auto">↺ 重演询问</button></div>`
+              : `<div class="bind-trace"><svg class="ic" width="12" height="12"><use href="#i-check-c"/></svg><span>已绑定 ${conv.hosts.length} 台主机：</span><span class="names">${conv.hosts.join(' · ')}</span><button class="hp-qbtn" id="btn-replay-ask" style="margin-left:auto">↺ 重演</button></div>`
+                + conv.hosts.map(hid => {
+                  const h = getHost(hid);
+                  return `<div class="cmd"><div class="cmd-head"><svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg><span class="host-badge ${h ? h.badgeCls : 'h0'}"><span class="hd"></span>${hid}</span><span class="cmd-line"><span class="pr">$</span>df -hT / &amp;&amp; ps -eo pid,pcpu,comm --sort=-pcpu | head -n 4</span><span class="cmd-meta">5L</span><svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg></div><div class="cmd-detail"><div class="cmd-out">/dev/vda1 ext4 100G  62G  38G 62% /
+PID  %CPU COMMAND
+2840  8.4 api-server</div></div></div>`;
+                }).join('')
+          ) : ''}
+        </div>
+
+        ${!state.askResolved ? `
+          <div class="ask-hosts-card" id="live-ask-card">
+            <div class="ah-head">
+              <svg class="ic" width="14" height="14"><use href="#i-server"/></svg>
+              <span>请选择本次要操作的主机</span>
+              <span class="sub-pill">AI 动态询问</span>
+            </div>
+            <div class="ah-desc">
+              当前会话未绑定服务器。已根据你的提问从活跃会话中预选 <b>${chosen.length} 台节点</b>，点击确认即绑定到本会话（左侧会话列表同步显示）并继续执行：
+            </div>
+            <div class="ah-list">
+              ${HOSTS.filter(h => h.online).map(h => {
+                const isSel = state.askSelected.has(h.id);
+                const isRec = h.id !== 'staging-api';
+                return `
+                  <div class="ah-opt ${isSel ? 'sel' : ''}" data-ask-hid="${h.id}">
+                    <span class="chk ${isSel ? 'on' : ''}">${isSel ? '<svg class="ic" width="10" height="10"><use href="#i-check"/></svg>' : ''}</span>
+                    <span class="meta">
+                      <span class="r1">
+                        <span style="width:5.5px;height:5.5px;border-radius:50%;background:var(--magenta);flex:none"></span>
+                        <span class="hname">${h.name}</span>
+                        <span class="haddr">${h.login}</span>
+                        ${isRec ? '<span class="ah-rec">AI 推荐</span>' : ''}
+                      </span>
+                      <span class="reason">活跃会话 · ${h.os}${isRec ? ' · 匹配生产环境' : ' · 测试环境'}</span>
+                    </span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div class="ah-foot">
+              <span class="note">可点选任意行调整</span>
+              <button class="abtn" id="ask-skip-btn">仅纯对话</button>
+              <button class="abtn primary" id="ask-confirm-btn" ${chosen.length === 0 ? 'disabled' : ''}>确认绑定 ${chosen.length} 台并继续</button>
+            </div>
+          </div>
+        ` : `
+          <div class="reply">
+            ${state.askSkipped
+              ? '<p>好的，我先给你一套可直接贴进终端的通用巡检命令，后续随时点上方「＋ 主机」让我代为执行：</p><div class="codebox"><div class="codebox-bar"><span>bash</span></div><pre>df -hT / &amp;&amp; ps -eo pid,pcpu,pmem,comm --sort=-pcpu | head -n 6</pre></div>'
+              : `<p>已对 <b>${conv.hosts.length} 台主机</b>完成巡检：根分区水位均在 <b>62% 以下</b>，暂无异常飙高的 CPU 进程。留意左上角会话列表与顶部主机条已同步挂上这 ${conv.hosts.length} 台主机！</p>`
+            }
+          </div>
+          <div class="rfoot"><span>claude-sonnet-4.5</span><span>·</span><span>63.1 tok/s</span></div>
+        `}
+      </div>
+    `;
+
+    if (!state.askResolved) {
+      el.querySelectorAll('[data-ask-hid]').forEach(opt => {
+        opt.addEventListener('click', () => {
+          const id = opt.dataset.askHid;
+          if (state.askSelected.has(id)) state.askSelected.delete(id);
+          else state.askSelected.add(id);
+          renderTranscriptAndComposer();
+        });
+      });
+      document.getElementById('ask-confirm-btn').onclick = () => {
+        conv.hosts = Array.from(state.askSelected);
+        conv.status = 'idle';
+        state.askResolved = true;
+        state.askSkipped = false;
+        renderAll();
+      };
+      document.getElementById('ask-skip-btn').onclick = () => {
+        conv.hosts = [];
+        conv.status = 'idle';
+        state.askResolved = true;
+        state.askSkipped = true;
+        renderAll();
+      };
+    } else {
+      const replayBtn = document.getElementById('btn-replay-ask');
+      if (replayBtn) {
+        replayBtn.onclick = () => {
+          conv.hosts = [];
+          conv.status = 'ask_hosts';
+          state.askResolved = false;
+          state.askSkipped = false;
+          state.askSelected = new Set(['web-prod-01', 'web-prod-02', 'db-prod-01']);
+          renderAll();
+        };
+      }
+    }
+  } else if (conv.id === 'c4') {
+    el.innerHTML = `
+      <div class="turn">
+        <div class="u-block">不连服务器，直接帮我写一份 Rust + musl 的精简多阶段 Dockerfile</div>
+        <div class="reply">
+          <p>当前为<b>无绑定主机 · 纯对话模式</b>，可直接生成配置（如需落盘到本机，我也会经你审批后使用本机工具）：</p>
+          <div class="codebox">
+            <div class="codebox-bar"><span>dockerfile</span><span>复制</span></div>
+            <pre>FROM rust:1.86-alpine AS builder
+RUN apk add --no-cache musl-dev
+WORKDIR /app
+COPY . .
+RUN cargo build --release --target x86_64-unknown-linux-musl
+
+FROM scratch
+COPY --from=builder /app/target/x86_64-unknown-linux-musl/release/app /app
+ENTRYPOINT ["/app"]</pre>
+          </div>
+        </div>
+        <div class="rfoot"><span>claude-sonnet-4.5</span><span>·</span><span>71.5 tok/s</span></div>
+      </div>
+    `;
+  } else if (conv.id === 'c5') {
+    const hasOffline = conv.hosts.some(hid => !getHost(hid)?.online);
+    el.innerHTML = `
+      <div class="turn">
+        <div class="u-block">核对下 <code>db-prod-01</code> 与 <code>db-backup-02</code> 的 WAL 复制延迟</div>
+        <div class="trace">
+          <div class="cmd">
+            <div class="cmd-head">
+              <svg class="ic cmd-st ok" width="12" height="12"><use href="#i-check-c"/></svg>
+              <span class="host-badge h2"><span class="hd"></span>db-prod-01</span>
+              <span class="cmd-line"><span class="pr">$</span>psql -c "SELECT client_addr, state, replay_lag FROM pg_stat_replication;"</span>
+              <span class="cmd-meta">4L</span>
+              <svg class="ic chev" width="11" height="11"><use href="#i-chev-r"/></svg>
+            </div>
+            <div class="cmd-detail"><div class="cmd-out">10.0.2.11 | streaming | 00:00:00.014</div></div>
+          </div>
+        </div>
+        <div class="reply">
+          <p>主库 <code>db-prod-01</code> 显示发往 <code>10.0.2.11</code> 的流复制处于 <code>streaming</code>，延迟 <b>14ms</b>。由于 <code>db-backup-02</code> 当前未建立 SSH 连接，尚未直查从库本地磁盘。</p>
+        </div>
+        <div class="rfoot"><span>claude-sonnet-4.5</span><span>·</span><span>52.0 tok/s</span></div>
+      </div>
+    `;
+    if (hasOffline) {
+      overlay.innerHTML = `
+        <div class="offline-banner">
+          <svg class="ic" width="13" height="13"><use href="#i-alert"/></svg>
+          <span><b>db-backup-02</b> 当前未连接（在线主机 <code>db-prod-01</code> 仍可正常操作）</span>
+          <button class="reconn-btn" id="btn-sim-reconn">连接此主机</button>
+        </div>
+      `;
+      document.getElementById('btn-sim-reconn').onclick = () => {
+        const h = getHost('db-backup-02');
+        if (h) { h.online = true; h.term = ['<span class="term-prompt">postgres@db-backup-02</span>:~$ <span class="term-ok">reconnected</span><span class="term-cursor"></span>']; h.latency = '10ms'; h.load = '0.21'; }
+        renderAll();
+      };
+    }
+  } else {
+    // 新建的空白会话
+    el.innerHTML = `
+      <div class="empty-wrap">
+        <div class="empty-hero">
+          <div class="r1"><svg class="ic" width="15" height="15" style="color:var(--teal)"><use href="#i-sparkles"/></svg><span>新会话已就绪</span></div>
+          <div class="r2">${conv.hosts.length
+            ? `已绑定 <b>${conv.hosts.length} 台主机</b>（${conv.hosts.join('、')}），切换中心区终端标签不会打断当前会话。`
+            : '当前未绑定任何主机，你可以直接开始纯对话，点击下方主动勾选多台主机，或在提问时让 AI 询问你要操作哪些主机。'
+          }</div>
+        </div>
+        <div class="empty-host-cta">
+          <button class="cta-chip primary" id="empty-pick-hosts"><svg class="ic" width="12" height="12"><use href="#i-server"/></svg>勾选目标主机 (${HOSTS.filter(h=>h.online).length} 在线)</button>
+          <button class="cta-chip" id="empty-bind-cur"><svg class="ic" width="12" height="12"><use href="#i-link"/></svg>绑定当前终端 (${state.activeTerminalId})</button>
+        </div>
+        <div class="starters">
+          <div class="starters-lbl">快捷起手</div>
+          <div class="s-row"><svg class="ic" width="12" height="12"><use href="#i-server"/></svg><span class="t">对比多台 Web 节点的 Nginx 配置与错误日志</span><span class="k">多机协同</span></div>
+          <div class="s-row"><svg class="ic" width="12" height="12"><use href="#i-activity"/></svg><span class="t">批量巡检已选主机的 CPU / 内存 / 磁盘水位</span><span class="k">巡检</span></div>
+          <div class="s-row"><svg class="ic" width="12" height="12"><use href="#i-term"/></svg><span class="t">不连机器，直接帮我写一段日志切割脚本</span><span class="k">纯对话</span></div>
+        </div>
+      </div>
+    `;
+    document.getElementById('empty-pick-hosts').onclick = (e) => {
+      e.stopPropagation();
+      state.hostPickerOpen = true;
+      renderHostBarAndPicker();
+    };
+    document.getElementById('empty-bind-cur').onclick = () => {
+      if (!conv.hosts.includes(state.activeTerminalId)) conv.hosts.push(state.activeTerminalId);
+      renderAll();
+    };
+    el.querySelectorAll('.s-row').forEach(row => {
+      row.addEventListener('click', () => {
+        ph.textContent = row.querySelector('.t').textContent;
+        ph.style.color = 'var(--fg)';
+      });
+    });
+  }
+
+  // 重置非新建填充状态下的 placeholder 颜色
+  if (['c1', 'c2', 'c3', 'c4', 'c5'].includes(conv.id)) {
+    ph.style.color = '';
+  }
+
+  // 绑定消息流内命令卡/思考块折叠交互
+  el.querySelectorAll('.cmd-head').forEach(head => {
+    head.addEventListener('click', () => head.parentElement.classList.toggle('open'));
+  });
+  el.querySelectorAll('.think-head').forEach(head => {
+    head.addEventListener('click', () => {
+      if (head.parentElement.classList.contains('think')) head.parentElement.classList.toggle('open');
+    });
+  });
+}
+
+function renderAll() {
+  renderTerminalDock();
+  renderSessionDrawer();
+  renderHostBarAndPicker();
+  renderTranscriptAndComposer();
+}
+
+// ── 全局控件与事件接线 ──
+document.querySelectorAll('[data-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    state.panelMode = btn.dataset.mode;
+    state.drawerOpen = (state.panelMode === 'wide');
+    renderAll();
+  });
+});
+
+document.getElementById('ctrl-drawer').addEventListener('click', () => {
+  state.drawerOpen = !state.drawerOpen;
+  renderSessionDrawer();
+});
+document.getElementById('btn-toggle-drawer').addEventListener('click', () => {
+  state.drawerOpen = !state.drawerOpen;
+  renderSessionDrawer();
+});
+document.getElementById('sd-close-btn').addEventListener('click', () => {
+  state.drawerOpen = false;
+  renderSessionDrawer();
+});
+document.getElementById('drawer-scrim').addEventListener('click', () => {
+  state.drawerOpen = false;
+  renderSessionDrawer();
+});
+document.getElementById('sd-pin-btn').addEventListener('click', () => {
+  state.panelMode = (state.panelMode === 'wide') ? 'default' : 'wide';
+  state.drawerOpen = true;
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === state.panelMode));
+  renderAll();
+});
+
+function createNewChat() {
+  const id = 'new-' + Date.now();
+  const activeHost = getHost(state.activeTerminalId);
+  // 决策 2：新建会话默认预勾当前激活终端，允许手动取消
+  const prechecked = activeHost && activeHost.online ? [activeHost.id] : [];
+  state.conversations.unshift({
+    id, title: '新会话', group: 'today', pinned: false, time: '刚刚', status: 'idle', hosts: prechecked
+  });
+  state.activeConvId = id;
+  if (state.panelMode !== 'wide') state.drawerOpen = false;
+  renderAll();
+}
+document.getElementById('btn-new-chat').addEventListener('click', createNewChat);
+document.getElementById('btn-quick-new').addEventListener('click', createNewChat);
+
+document.getElementById('sd-search-input').addEventListener('input', (e) => {
+  state.sidebarSearch = e.target.value;
+  renderSessionDrawer();
+});
+document.querySelectorAll('#sd-filters .sf-pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    document.querySelectorAll('#sd-filters .sf-pill').forEach(p => p.classList.remove('on'));
+    pill.classList.add('on');
+    state.sidebarFilter = pill.dataset.f;
+    renderSessionDrawer();
+  });
+});
+
+document.getElementById('btn-host-picker').addEventListener('click', (e) => {
+  e.stopPropagation();
+  state.hostPickerOpen = !state.hostPickerOpen;
+  renderHostBarAndPicker();
+});
+document.getElementById('hp-done-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  state.hostPickerOpen = false;
+  renderHostBarAndPicker();
+});
+document.getElementById('hp-search-input').addEventListener('input', (e) => {
+  state.hostPickerSearch = e.target.value;
+  renderHostBarAndPicker();
+});
+document.getElementById('host-popover').addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => {
+  if (state.hostPickerOpen) { state.hostPickerOpen = false; renderHostBarAndPicker(); }
+});
+
+function setAutoMode(auto) {
+  state.autoMode = auto;
+  document.getElementById('ctrl-manual').classList.toggle('on', !auto);
+  document.getElementById('ctrl-auto').classList.toggle('on', auto);
+  const mBtn = document.getElementById('composer-mode-btn');
+  mBtn.classList.toggle('auto', auto);
+  mBtn.classList.toggle('manual', !auto);
+  document.getElementById('composer-mode-lbl').textContent = auto ? '自动' : '手动';
+  mBtn.querySelector('use').setAttribute('href', auto ? '#i-zap' : '#i-shield');
+  renderHostBarAndPicker();
+}
+document.getElementById('ctrl-manual').addEventListener('click', () => setAutoMode(false));
+document.getElementById('ctrl-auto').addEventListener('click', () => setAutoMode(true));
+document.getElementById('composer-mode-btn').addEventListener('click', () => setAutoMode(!state.autoMode));
+
+document.getElementById('ctrl-theme').addEventListener('click', (e) => {
+  const light = document.body.classList.toggle('light');
+  e.target.textContent = light ? '深色模式' : '浅色模式';
+  e.target.classList.toggle('on', light);
+});
+
+renderAll();
+</script>
+</body>
+</html>
