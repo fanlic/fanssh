@@ -28,9 +28,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, ClickEvent, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px, transparent_black,
+    App, ClickEvent, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px, transparent_black,
 };
 use rust_i18n::t;
 
@@ -354,9 +354,15 @@ impl HostCard {
 
     /// 悬停时在行右缘垂直居中浮出的「▶ 连接 ＋ ⋮」操作层。
     /// 使用实色混合底遮挡长地址尾部，与左端 26px 图标呈水平中轴对称。
-    fn render_actions(&self, action_bg: Hsla, cx: &App) -> impl IntoElement {
+    fn render_actions(
+        &self,
+        action_bg: Hsla,
+        quick_connected: Entity<bool>,
+        cx: &App,
+    ) -> impl IntoElement {
         let connect_action = self.on_action.clone();
         let menu_action = self.on_action.clone();
+        let connect_probe_id = self.host.id.clone();
         let play_variant = ButtonCustomVariant::new(cx)
             .color(transparent_black())
             .foreground(palette::green())
@@ -386,11 +392,18 @@ impl HostCard {
                 .icon(Icon::new(IconName::Play).text_color(palette::green()))
                 .tooltip(t!("host_card.connect"))
                 .accessibility_id(t!("host_card.connect"))
+                .debug_selector(move || format!("host-card-connect:{connect_probe_id}"))
                 .when_some(connect_action, |this, on_action| {
-                    this.on_click(move |_, window, cx| {
-                        // 这一击只连接，不冒泡成行上的选中 / 双击打开。
+                    this.on_click(move |event, window, cx| {
+                        // 这一击只连接，不冒泡成行上的选中 / 双击打开；
+                        // 若用户在双击主机时落在这个按钮上，同一组连击内不重复触发连接。
                         cx.stop_propagation();
-                        on_action(&HostAction::OpenTerminal, window, cx);
+                        let trigger = quick_connected.update(cx, |connected_in_streak, _| {
+                            decide_quick_connect(event.click_count(), connected_in_streak)
+                        });
+                        if trigger {
+                            on_action(&HostAction::OpenTerminal, window, cx);
+                        }
                     })
                 }),
             )
@@ -408,16 +421,50 @@ impl HostCard {
     }
 }
 
+/// 同一连击序列内快捷连接按钮的去重判定：
+/// 首次点击按钮立即连接并记住标记，后续连击（`click_count >= 2`）不再重复连接；
+/// 若首击落在卡片空白处（未连接）而次击落到按钮，则允许补开一次连接。
+fn decide_quick_connect(click_count: usize, connected_in_streak: &mut bool) -> bool {
+    if click_count <= 1 {
+        *connected_in_streak = click_count == 1;
+        true
+    } else if *connected_in_streak {
+        false
+    } else {
+        *connected_in_streak = true;
+        true
+    }
+}
+
+/// 同一连击序列内整行点击的去重判定：
+/// 若首击已通过 ▶ 按钮完成连接，次击即便滑出按钮落在卡片行上也不再按双击打开。
+fn decide_row_click(click_count: usize, connected_in_streak: &mut bool) -> bool {
+    if click_count <= 1 {
+        *connected_in_streak = false;
+        true
+    } else {
+        !*connected_in_streak
+    }
+}
+
 impl RenderOnce for HostCard {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let on_click = self.on_click.clone();
         let on_action = self.on_action.clone();
         let hover_bg = row_hover_bg(cx);
         let selected_bg = row_selected_bg(cx);
         let action_bg = if self.selected { selected_bg } else { hover_bg };
+        let quick_connected = window.use_keyed_state(
+            (ElementId::from(self.host.id.clone()), "quick-connect"),
+            cx,
+            |_, _| false,
+        );
+        let quick_connected_row = quick_connected.clone();
+        let card_probe_id = self.host.id.clone();
 
         h_flex()
             .id(self.id.clone())
+            .debug_selector(move || format!("host-card:{card_probe_id}"))
             .group(HOVER_GROUP)
             .relative()
             .w_full()
@@ -446,9 +493,16 @@ impl RenderOnce for HostCard {
             .when(self.dragging, |this| this.opacity(0.45))
             .child(self.render_tile(hover_bg, selected_bg, cx))
             .child(self.render_body(cx))
-            .child(self.render_actions(action_bg, cx))
+            .child(self.render_actions(action_bg, quick_connected, cx))
             .when_some(on_click, |this, on_click| {
-                this.on_click(move |event, window, cx| on_click(event, window, cx))
+                this.on_click(move |event, window, cx| {
+                    let forward = quick_connected_row.update(cx, |connected_in_streak, _| {
+                        decide_row_click(event.click_count(), connected_in_streak)
+                    });
+                    if forward {
+                        on_click(event, window, cx);
+                    }
+                })
             })
             // 右键菜单挂在整行链尾，与悬停浮层里的 ⋮ 共用同一份菜单项。
             .context_menu(HostMenu::items(on_action))

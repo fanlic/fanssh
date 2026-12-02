@@ -86,3 +86,242 @@ fn non_ssh_right_meta_always_shows_protocol_label() {
         assert_eq!(right_meta(&host), Some(RightMeta::Protocol(kind.label())));
     }
 }
+
+/// 同一连击序列内，只要首击已在 ▶ 触发连接，后续连击无论是按钮还是行上都不再重复连接。
+#[test]
+fn click_streak_guards_against_duplicate_connect() {
+    let mut connected_in_streak = false;
+
+    assert!(decide_quick_connect(1, &mut connected_in_streak));
+    assert!(connected_in_streak);
+    assert!(!decide_quick_connect(2, &mut connected_in_streak));
+    assert!(!decide_row_click(2, &mut connected_in_streak));
+
+    // 下一次独立单击（行上）会重置连击标记，随后双击行可正常触发一次。
+    assert!(decide_row_click(1, &mut connected_in_streak));
+    assert!(!connected_in_streak);
+    assert!(decide_row_click(2, &mut connected_in_streak));
+
+    // 首击落在行上（未连接）、次击落到 ▶ 时仍能触发连接且仅此一次。
+    assert!(decide_row_click(1, &mut connected_in_streak));
+    assert!(decide_quick_connect(2, &mut connected_in_streak));
+    assert!(!decide_quick_connect(3, &mut connected_in_streak));
+
+    // 间隔后的两次独立单击（`click_count == 1`）每次都能打开一个新会话。
+    assert!(decide_quick_connect(1, &mut connected_in_streak));
+    assert!(decide_quick_connect(1, &mut connected_in_streak));
+}
+
+#[cfg(test)]
+mod ui_interactions {
+    use super::*;
+    use std::cell::Cell;
+    use gpui_kit::{
+        Context, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+        MouseUpEvent, Render, Window, div, px,
+    };
+
+    struct CardHarness {
+        host: Host,
+        select_count: Rc<Cell<usize>>,
+        connect_count: Rc<Cell<usize>>,
+    }
+
+    impl Render for CardHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let select_count = self.select_count.clone();
+            let connect_by_row = self.connect_count.clone();
+            let connect_by_action = self.connect_count.clone();
+
+            div().w(px(300.)).p_2().child(
+                HostCard::new("host-0", self.host.clone(), HostStatus::default())
+                    .on_click(move |event, _, _| {
+                        if event.click_count() >= 2 {
+                            connect_by_row.set(connect_by_row.get() + 1);
+                        } else {
+                            select_count.set(select_count.get() + 1);
+                        }
+                    })
+                    .on_action(move |action, _, _| {
+                        if *action == HostAction::OpenTerminal {
+                            connect_by_action.set(connect_by_action.get() + 1);
+                        }
+                    }),
+            )
+        }
+    }
+
+    fn setup_card(
+        cx: &mut gpui_kit::TestAppContext,
+    ) -> (
+        Rc<Cell<usize>>,
+        Rc<Cell<usize>>,
+        &mut gpui_kit::VisualTestContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let select_count = Rc::new(Cell::new(0));
+        let connect_count = Rc::new(Cell::new(0));
+        let sc = select_count.clone();
+        let cc = connect_count.clone();
+
+        let (_view, cx) = cx.add_window_view(|_, _| CardHarness {
+            host: sample_host(HostKind::S3, ""),
+            select_count: sc,
+            connect_count: cc,
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        // 先悬停卡片，让浮层操作区（▶ 与 ⋮）显形后再读取按钮位置。
+        let card_center = cx
+            .debug_bounds("host-card:h1")
+            .expect("主机卡片未画出")
+            .center();
+        cx.update(|window, cx| {
+            window.dispatch_event(
+                MouseMoveEvent {
+                    position: card_center,
+                    pressed_button: None,
+                    modifiers: Modifiers::none(),
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+        (select_count, connect_count, cx)
+    }
+
+    fn dispatch_click(
+        cx: &mut gpui_kit::VisualTestContext,
+        position: gpui_kit::Point<Pixels>,
+        click_count: usize,
+    ) {
+        cx.update(|window, cx| {
+            window.dispatch_event(
+                MouseMoveEvent {
+                    position,
+                    pressed_button: None,
+                    modifiers: Modifiers::none(),
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers: Modifiers::none(),
+                    click_count,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers: Modifiers::none(),
+                    click_count,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        });
+    }
+
+    /// 双击悬停浮出的 ▶ 按钮时，仅连接一次（不会因为 click_count=1/2 连开两次，也不会冒泡到行双击）。
+    #[gpui_kit::test]
+    fn double_clicking_quick_connect_button_connects_only_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (select_count, connect_count, cx) = setup_card(cx);
+        let button_pos = cx
+            .debug_bounds("host-card-connect:h1")
+            .expect("▶ 快捷连接按钮未画出")
+            .center();
+
+        dispatch_click(cx, button_pos, 1);
+        dispatch_click(cx, button_pos, 2);
+
+        assert_eq!(connect_count.get(), 1, "双击 ▶ 按钮不应重复连接两次");
+        assert_eq!(select_count.get(), 0, "点击 ▶ 按钮不应冒泡成选中卡片");
+    }
+
+    /// 首击命中 ▶ 按钮、次击稍微偏出到卡片行上时，仍只连接一次。
+    #[gpui_kit::test]
+    fn double_click_starting_on_button_and_ending_on_row_connects_only_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (_select_count, connect_count, cx) = setup_card(cx);
+        let button_pos = cx
+            .debug_bounds("host-card-connect:h1")
+            .expect("▶ 快捷连接按钮未画出")
+            .center();
+        let row_pos = cx
+            .debug_bounds("host-card:h1")
+            .expect("主机卡片未画出")
+            .left_center()
+            + gpui_kit::point(px(24.), px(0.));
+
+        dispatch_click(cx, button_pos, 1);
+        dispatch_click(cx, row_pos, 2);
+
+        assert_eq!(connect_count.get(), 1, "首击按钮+次击偏到行上不应重复连接");
+    }
+
+    /// 正常双击卡片主体（避开 ▶ 按钮）依然只连接一次。
+    #[gpui_kit::test]
+    fn double_clicking_card_body_connects_once(cx: &mut gpui_kit::TestAppContext) {
+        let (select_count, connect_count, cx) = setup_card(cx);
+        let row_pos = cx
+            .debug_bounds("host-card:h1")
+            .expect("主机卡片未画出")
+            .left_center()
+            + gpui_kit::point(px(24.), px(0.));
+
+        dispatch_click(cx, row_pos, 1);
+        dispatch_click(cx, row_pos, 2);
+
+        assert_eq!(select_count.get(), 1);
+        assert_eq!(connect_count.get(), 1);
+    }
+
+    /// 首击落在卡片行上、次击落到 ▶ 按钮时，仍会连接一次且仅连接一次。
+    #[gpui_kit::test]
+    fn double_click_starting_on_row_and_ending_on_button_connects_once(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (select_count, connect_count, cx) = setup_card(cx);
+        let row_pos = cx
+            .debug_bounds("host-card:h1")
+            .expect("主机卡片未画出")
+            .left_center()
+            + gpui_kit::point(px(24.), px(0.));
+        let button_pos = cx
+            .debug_bounds("host-card-connect:h1")
+            .expect("▶ 快捷连接按钮未画出")
+            .center();
+
+        dispatch_click(cx, row_pos, 1);
+        dispatch_click(cx, button_pos, 2);
+
+        assert_eq!(select_count.get(), 1);
+        assert_eq!(connect_count.get(), 1);
+    }
+
+    /// 两次独立的单击（非连击）点击 ▶ 按钮，每次都正常触发连接。
+    #[gpui_kit::test]
+    fn separate_single_clicks_on_button_each_connect(cx: &mut gpui_kit::TestAppContext) {
+        let (_select_count, connect_count, cx) = setup_card(cx);
+        let button_pos = cx
+            .debug_bounds("host-card-connect:h1")
+            .expect("▶ 快捷连接按钮未画出")
+            .center();
+
+        dispatch_click(cx, button_pos, 1);
+        dispatch_click(cx, button_pos, 1);
+
+        assert_eq!(connect_count.get(), 2);
+    }
+}
