@@ -111,7 +111,7 @@
                         image: None,
                     },
                 ];
-                // 正在想的那一段：摊开着，标题上走流光。
+                // 正在想的那一段：默认收起，标题上走流光。
                 panel.reasoning_delta("磁盘满了的话", cx);
                 cx.notify();
             });
@@ -609,15 +609,11 @@
         }
     }
 
-    /// 思考：一边想一边摊开着写灰字（增量落在同一条上）；一开口说话它就收
-    /// 起来，回复另起一条；这一轮收尾时两条按先后交出去落库。
-    ///
-    /// 查的是画出来的那一帧：用户要看到的是"想的时候看得见、想完自己收起"，
-    /// 集合对了而 `when` 写反、标题传不到开合，正文照样会摆在那儿。
+    /// 思考：默认收起不自动展开（流式思考中与开口回答后都只画 21px 单行标题）；
+    /// 用户点击标题后可手动展开或收起，且手动展开的条目不会在开始回答时被强行合上；
+    /// 这一轮收尾时两条按先后交出去落库。
     #[gpui_kit::test]
-    fn thinking_streams_open_and_folds_once_the_answer_starts(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
+    fn thinking_starts_collapsed_and_toggles_on_click(cx: &mut gpui_kit::TestAppContext) {
         let (_root, panel, cx) = root_harness(cx, Vec::new());
 
         panel.update(cx, |panel, cx| {
@@ -634,22 +630,43 @@
                     text: "用户问磁盘，先跑 df。".into()
                 }
             );
+            assert!(panel.expanded.is_empty(), "思考默认不该自动展开");
         });
         assert!(
-            cx.debug_bounds(REASONING_BODY_SELECTOR).is_some(),
-            "想的时候思考该摊开着"
+            cx.debug_bounds(REASONING_BODY_SELECTOR).is_none(),
+            "默认状态下思考正文不该画出来"
         );
 
+        // 用户点击标题：展开看到灰字正文。
+        let head = cx
+            .debug_bounds(REASONING_HEAD_SELECTOR)
+            .expect("思考标题行没画出来");
+        cx.simulate_click(head.center(), gpui_kit::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            cx.debug_bounds(REASONING_BODY_SELECTOR).is_some(),
+            "点击标题后思考正文该展开"
+        );
+
+        // 模型开口说话：用户手动展开的思考保持原样，不会强行合上。
         panel.update(cx, |panel, cx| panel.stream_delta("根分区还有 28G", cx));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         panel.read_with(cx, |panel, _| {
             assert_eq!(panel.messages.len(), 2, "回复该另起一条");
-            assert!(panel.expanded.is_empty(), "一开口说话思考就该收起来");
+            assert_eq!(panel.expanded.len(), 1, "手动展开的思考不该被强行收起");
         });
+        assert!(cx.debug_bounds(REASONING_BODY_SELECTOR).is_some());
+
+        // 再点一次标题收起。
+        let head = cx
+            .debug_bounds(REASONING_HEAD_SELECTOR)
+            .expect("思考标题行还在");
+        cx.simulate_click(head.center(), gpui_kit::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(
             cx.debug_bounds(REASONING_BODY_SELECTOR).is_none(),
-            "开口说话之后思考还摊着"
+            "再点一次思考标题该收起"
         );
 
         let finished = panel.update(cx, |panel, cx| {
@@ -675,7 +692,205 @@
         panel.read_with(cx, |panel, _| {
             assert!(panel.reasoning.is_none() && panel.streaming.is_none());
             assert_eq!(panel.messages.len(), 2, "收尾是替换，不多出一条");
+            assert!(panel.expanded.is_empty());
         });
+    }
+
+    /// 构造一段多轮长对话（含超过 4KB 走异步解析的长 Markdown 回复、思考与命令卡），
+    /// 用来守住"滚动到任意轮次都不跳动"和"离散滚轮平滑滚动"。
+    fn multi_turn_messages() -> Vec<ChatMessage> {
+        let mut messages = Vec::new();
+        // 超过 TextView 4KB 同步解析阈值的长回复，过去进视口时会先量成 ~24px 再炸成数百像素。
+        let long_markdown: String = (0..45)
+            .map(|i| {
+                format!(
+                    "### 检查项 {i}\n\n系统在节点 `web-{i:02}` 上的 `/var/log/nginx/error.log` 出现上游超时，需要核对 `proxy_read_timeout` 与连接池上限配置，确保长连接复用稳定。\n\n"
+                )
+            })
+            .collect();
+        assert!(long_markdown.len() > 4 * 1024, "必须跨过 4KB 异步解析阈值");
+
+        for turn in 0..7 {
+            messages.push(ChatMessage {
+                id: format!("u-{turn}").into(),
+                role: ChatRole::User,
+                body: MessageBody::text(format!("第 {turn} 轮排查：请检查服务状态与磁盘日志。")),
+            });
+            messages.push(ChatMessage {
+                id: format!("r-{turn}").into(),
+                role: ChatRole::Assistant,
+                body: MessageBody::Reasoning {
+                    text: format!("第 {turn} 轮推理过程：先看日志再看进程。").into(),
+                },
+            });
+            messages.push(ChatMessage {
+                id: format!("c-{turn}").into(),
+                role: ChatRole::Assistant,
+                body: MessageBody::Command {
+                    command: format!("systemctl status app-{turn}").into(),
+                    session: "web-01".into(),
+                    output: "active (running)".into(),
+                    status: CommandStatus::Ok,
+                },
+            });
+            let reply_text = if turn == 1 {
+                long_markdown.clone()
+            } else {
+                format!(
+                    "第 {turn} 轮结论：\n\n- 服务 `app-{turn}` 运行正常\n- 根分区剩余空间充足\n\n```bash\nsystemctl status app-{turn}\n```"
+                )
+            };
+            messages.push(ChatMessage {
+                id: format!("a-{turn}").into(),
+                role: ChatRole::Assistant,
+                body: MessageBody::reply(reply_text, Some(38.0)).with_model("test-model"),
+            });
+        }
+        messages
+    }
+
+    /// 线上踩过的两个多轮对话滚动跳动坑：
+    /// 1. `MessageScroller` 内部未开启 `measure_all()`，离屏旧对话高度记为 0，向上滚过
+    ///    400px overdraw 时会撞死并导致 `max_offset_for_scrollbar` 反复跳变；
+    /// 2. `TextView::markdown` 走 `use_keyed_state`，离屏后被回收，滚到 4KB+ 长回复时
+    ///    二次异步解析让该行从 ~24px 暴涨到数百像素，画面剧烈跳动。
+    ///
+    /// 修复后开启全量预量高并缓存 `TextViewState`：多轮含 4KB+ 长回复的对话从底一路滚到
+    /// 第 0 条再滚回底，总滚动量程全程恒定、每一步严格单调不跳动，点"回到最新"立刻归底。
+    #[gpui_kit::test]
+    fn multi_turn_transcript_scrolls_monotonically_without_jumping(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (_root, panel, cx) = root_harness(cx, multi_turn_messages());
+        // 等 4KB+ 长回复的后台 Markdown 解析落定并完成对应行重测。
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let (viewport, initial_max) = panel.read_with(cx, |panel, _| {
+            assert!(panel.list_state.is_following_tail());
+            (
+                panel.list_state.viewport_bounds(),
+                panel.list_state.max_offset_for_scrollbar().y,
+            )
+        });
+        assert!(
+            initial_max > px(1500.),
+            "多轮含 4KB+ 长回复的对话应当远超一屏，实际 max={initial_max:?}"
+        );
+        assert!(
+            cx.debug_bounds(JUMP_TO_LATEST_SELECTOR).is_none(),
+            "停在底部时不该出现回到最新按钮"
+        );
+
+        // 从底部一路向上滚到第 0 条：量程绝不跳变，偏移严格按步长递减。
+        let mut prev_offset = panel.read_with(cx, |panel, _| {
+            -panel.list_state.scroll_px_offset_for_scrollbar().y
+        });
+        let mut steps = 0usize;
+        while prev_offset > px(0.) {
+            let step = px(120.);
+            cx.simulate_event(gpui_kit::ScrollEvent {
+                position: viewport.center(),
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), step)),
+                ..Default::default()
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+
+            let (max_now, next_offset) = panel.read_with(cx, |panel, _| {
+                (
+                    panel.list_state.max_offset_for_scrollbar().y,
+                    -panel.list_state.scroll_px_offset_for_scrollbar().y,
+                )
+            });
+            assert!(
+                (max_now - initial_max).abs() < px(1.),
+                "滚动到旧轮次（含 4KB+ 长回复）时总高度不该跳变：initial={initial_max:?} now={max_now:?}"
+            );
+            let expected = (prev_offset - step).max(px(0.));
+            assert!(
+                (next_offset - expected).abs() < px(1.5),
+                "滚动偏移出现跳动或卡死：prev={prev_offset:?} next={next_offset:?} expected={expected:?}"
+            );
+            prev_offset = next_offset;
+            steps += 1;
+            assert!(steps < 200, "未能滚到顶部");
+        }
+
+        panel.read_with(cx, |panel, _| {
+            assert_eq!(panel.list_state.logical_scroll_top().item_ix, 0);
+            assert_eq!(panel.list_state.logical_scroll_top().offset_in_item, px(0.));
+            assert!(!panel.list_state.is_following_tail());
+        });
+        // 离开底部后"回到最新"按钮要出现，点一下立刻回到底部并恢复跟尾。
+        let jump = cx
+            .debug_bounds(JUMP_TO_LATEST_SELECTOR)
+            .expect("向上滚动后应当显示回到最新按钮");
+        cx.simulate_click(jump.center(), gpui_kit::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        panel.read_with(cx, |panel, _| {
+            assert!(panel.list_state.is_following_tail(), "点击回到最新应恢复跟尾");
+        });
+        assert!(
+            cx.debug_bounds(JUMP_TO_LATEST_SELECTOR).is_none(),
+            "回到底部后回到最新按钮该收起"
+        );
+    }
+
+    /// 离散鼠标滚轮（`ScrollDelta::Lines`）在助手对话面板里应通过动画帧平滑过渡，
+    /// 而不是一格生硬瞬移几十像素。
+    #[gpui_kit::test]
+    fn discrete_wheel_scrolls_transcript_smoothly(cx: &mut gpui_kit::TestAppContext) {
+        let (_root, panel, cx) = root_harness(cx, multi_turn_messages());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let (viewport, start) = panel.read_with(cx, |panel, _| {
+            (
+                panel.list_state.viewport_bounds(),
+                -panel.list_state.scroll_px_offset_for_scrollbar().y,
+            )
+        });
+
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: viewport.center(),
+            delta: gpui_kit::ScrollDelta::Lines(gpui_kit::point(0.0, 3.0)),
+            ..Default::default()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let (after_first, active) = panel.read_with(cx, |panel, _| {
+            (
+                -panel.list_state.scroll_px_offset_for_scrollbar().y,
+                panel.smooth_scroll.is_active(),
+            )
+        });
+        assert!(active, "离散滚轮首帧后应处于平滑推进中");
+        assert!(
+            after_first < start && start - after_first < px(30.),
+            "离散滚轮首帧只应移动一小步：start={start:?} after_first={after_first:?}"
+        );
+
+        let mut frames = 1usize;
+        while panel.read_with(cx, |panel, _| panel.smooth_scroll.is_active()) && frames < 120 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(8));
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            frames += 1;
+        }
+        let end = panel.read_with(cx, |panel, _| {
+            assert!(!panel.smooth_scroll.is_active());
+            -panel.list_state.scroll_px_offset_for_scrollbar().y
+        });
+        assert!(frames >= 6, "平滑滚轮应跨多帧落定，实际 {frames} 帧");
+        assert!(
+            end < after_first,
+            "后续动画帧应继续平滑向上移动：after_first={after_first:?} end={end:?}"
+        );
     }
 
     /// 带工具的一场在屏上必须是"思考 → 工具卡片 → 思考 → 回答"。

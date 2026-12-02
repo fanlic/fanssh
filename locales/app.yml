@@ -6080,6 +6080,9 @@ assistant.disconnected_banner_hint:
 assistant.copy_short:
   en: Copy
   zh-CN: 复制
+assistant.jump_to_latest:
+  en: Jump to latest
+  zh-CN: 回到最新
 # 图片：贴进输入行，以及把它们规整成模型收的样子（src/assistant/image.rs）
 assistant.remove_image:
   en: Remove image

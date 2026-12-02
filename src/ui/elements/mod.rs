@@ -12,10 +12,12 @@
 
 mod boxdraw;
 mod frame;
+mod smooth_list;
 mod terminal_grid;
 
 pub use frame::{
     DesktopScale, FrameCursor, FrameElement, PointerOverlay, cursor_overlay, native_frame_size,
     remote_frame_point, replace_frame, replace_image, scrollable_frame,
 };
+pub use smooth_list::{SmoothListElement, SmoothScrollState, is_list_scrolled_up};
 pub use terminal_grid::{HoverLink, TerminalGridElement, cell_at, point_at};

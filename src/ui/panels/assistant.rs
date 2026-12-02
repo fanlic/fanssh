@@ -11,7 +11,9 @@
 //! [`Panel::toolbar_buttons`]）留着 —— 真把它停进 Dock 时（测试外壳就是这么做的）
 //! 标题那一行改由 Dock 的标签条代画，正文就不重复画（`sidebar` 开关）。
 //!
-//! 消息流用组件库的 [`MessageScroller`]（虚拟列表 + 跟尾 + 回到最新），采用高密度
+//! 消息流用开启 `measure_all` 的 [`gpui_kit::list`] 配合 [`SmoothListElement`]
+//! （全量预量高 + 平滑滚轮 + 跟尾 + 回到最新）和面板持有的 `TextViewState` 缓存，
+//! 避免离屏消息 0 高导致的滚动条跳动与 4KB+ 长回复滚入时二次异步解析炸高；采用高密度
 //! 「运维流水线」画法：用户提问通栏浅底 + 左侧 2px 品牌蓝条（悬停右上浮出复制键）、
 //! 连续的思考/命令/传输步骤以左侧细导轨与 3px 紧贴堆叠收拢成一条执行链（折叠态
 //! 命令条固定 26px 单行）、助手回复通栏紧凑 Markdown + 18px 单行等宽微脚注。
@@ -57,11 +59,11 @@
 //! 运行期间整场都不画，收口之后才落在最后一条上（见 [`reply_footers`]）。
 //! 用户的话一发出就是完整的，复制键一直有。
 //!
-//! **思考是灰字，想完就收起来。** 推理模型开口之前那段思考自成一条消息，
-//! 摊开着、标题上一道流光写着"思考中"。开口说话的那一刻（或者这一轮收尾、
-//! 只叫了工具的那种）就算想完了，它自己收起来（[`Self::fold_reasoning`]），
-//! 之后点标题还能摊开看。开合和命令卡片共用 [`AssistantPanel::expanded`]：
-//! 思考中那条是放进去的，想完拿出来。
+//! **思考默认收起，点标题再摊开看。** 推理模型开口之前那段思考自成一条消息，
+//! 无论思考中还是想完后默认都只画 21px 单行标题（思考中走流光写"思考中…"，
+//! 想完后换成"思考过程 · N 字"），不再自动撑开对话流；用户点击标题即可随时展开或
+//! 收起灰字正文，开合和命令卡片共用 [`AssistantPanel::expanded`]，手动展开的条目
+//! 不会在模型开口说话时被强行合上。
 //!
 //! **读终端是一问一答。** 模型调 `read_terminal`（只在用户明确要求时）时
 //! 运行侧发来 [`AgentEvent::ReadTerminal`]，这里从当前会话那个面板的活动
@@ -131,18 +133,19 @@ use gpui_kit::component::{
     hover_card::HoverCard,
     input::{InputEvent, Textarea, TextareaState},
     menu::{DropdownMenu as _, PopupMenuItem},
-    message_scroller::{MessageScroller, MessageScrollerState},
     progress::Progress,
+    scroll::ScrollableElement as _,
     shimmer::ShimmerText,
     spinner::Spinner,
-    text::{TextView, TextViewStyle},
+    text::{TextView, TextViewState, TextViewStyle},
     v_flex,
 };
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, Axis, ClipboardEntry, ClipboardItem, Context,
-    ElementId, Entity, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, Subscription, Task, WeakEntity, Window, div, img,
+    ElementId, Entity, EventEmitter, FocusHandle, Focusable, FollowMode, Hsla,
+    InteractiveElement as _, IntoElement, ListAlignment, ListState, ParentElement as _, Pixels,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    WeakEntity, Window, div, img, linear_color_stop, linear_gradient, list,
     prelude::FluentBuilder as _, px, relative, rems,
 };
 
@@ -154,6 +157,7 @@ use crate::assistant::{
 };
 use crate::service::{AssistantService, AssistantTransfer};
 use crate::sftp::human_size;
+use crate::ui::elements::{SmoothListElement, SmoothScrollState, is_list_scrolled_up};
 use crate::ui::menus::{
     ExecutionMode, ExecutionModeMenu, ModelGroup, ModelMenu, ThinkingEffortMenu,
 };
@@ -192,8 +196,17 @@ const CARD_HEAD_SELECTOR: &str = "assistant-card-head";
 /// 查不到它正是"默认收起"的证据。
 const CARD_OUTPUT_SELECTOR: &str = "assistant-card-output";
 
+/// 思考标题行在调试边界表里的名字。
+const REASONING_HEAD_SELECTOR: &str = "assistant-reasoning-head";
+
 /// 一段思考的正文在调试边界表里的名字。和命令卡片的输出一样，收着就不画。
 const REASONING_BODY_SELECTOR: &str = "assistant-reasoning-body";
+
+/// 回到最新按钮在调试边界表里的名字。
+const JUMP_TO_LATEST_SELECTOR: &str = "assistant-jump-to-latest";
+
+/// 消息列表上下预渲染区高度。配合 `ListState::measure_all()` 保证全量行高准确。
+const TRANSCRIPT_OVERDRAW: Pixels = px(400.);
 
 /// 回复脚注里那行 tokens/s 在调试边界表里的名字。
 const SPEED_SELECTOR: &str = "assistant-speed";
@@ -282,6 +295,30 @@ struct Streaming {
     text: String,
 }
 
+/// 按消息 id 持有的 Markdown 视图状态。
+///
+/// 不走 `TextView::markdown(id, text)` 自带的 `window.use_keyed_state`：虚拟列表把
+/// 离屏消息摘掉后 GPUI 会回收 keyed state，等用户滚回那一轮时整段重新解析——
+/// 超过 4KB 的长回复还会走异步解析，首帧量成 ~24px、解析落定后骤增到数百像素，
+/// 直接把滚动位置顶飞；短回复反复重解析与高亮也会拖垮 120fps 流畅度。
+/// 由面板集中持有后，一加载对话即全量解析，离屏不丢状态，异步解析落定时精准重测对应行。
+struct CachedTextView {
+    state: Entity<TextViewState>,
+    /// 上一次已触发过行高重测的 `RenderedText::source()` 指纹（字节数 + FNV-1a）。
+    /// 只在真正有新解析结果落定时重测，选区/悬停通知不会误触发。
+    parsed_fp: (usize, u64),
+    _observer: Subscription,
+}
+
+fn source_fingerprint(source: &str) -> (usize, u64) {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in source.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    (source.len(), hash)
+}
+
 pub struct AssistantPanel {
     service: AssistantService,
     /// Dock 的弱引用：当前是哪条会话在前面，从中心区的布局树上认。
@@ -312,9 +349,14 @@ pub struct AssistantPanel {
     /// 跑到一半换了模型，这一场的回复仍是发起时那个模型说的。
     run_model: SharedString,
     messages: Vec<ChatMessage>,
-    /// 摊开着的那几张命令卡片（按消息 id）。默认一张都不开。
+    /// 手动摊开着的那几条命令卡片或思考块（按消息 id）。默认一律收起。
     expanded: HashSet<SharedString>,
-    scroller: Entity<MessageScrollerState>,
+    /// 开启 `measure_all` 的消息列表状态，消除离屏 0 高导致的滚动跳动。
+    list_state: ListState,
+    /// 离散鼠标滚轮的平滑滚动动画状态。
+    smooth_scroll: SmoothScrollState,
+    /// 按消息 id 缓存的 Markdown 视图状态，避免离屏回收后滚入重解析与跳高。
+    text_views: HashMap<SharedString, CachedTextView>,
     composer: Entity<TextareaState>,
     /// 输入行上等着随下一条提问发出去的图，按贴进来的先后。换对话不清空 ——
     /// 和输入框里打了一半的字一样，是用户还没发出去的东西。
@@ -387,8 +429,15 @@ impl AssistantPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
-        cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
+        let list_state = ListState::new(0, ListAlignment::Top, TRANSCRIPT_OVERDRAW).measure_all();
+        list_state.set_follow_mode(FollowMode::Tail);
+        let weak_panel = cx.weak_entity();
+        list_state.set_scroll_handler(move |_, _, cx| {
+            let weak_panel = weak_panel.clone();
+            cx.defer(move |cx| {
+                let _ = weak_panel.update(cx, |_, cx| cx.notify());
+            });
+        });
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder(t!("assistant.composer"))
@@ -436,7 +485,9 @@ impl AssistantPanel {
             run_model: SharedString::default(),
             messages: Vec::new(),
             expanded: HashSet::new(),
-            scroller,
+            list_state,
+            smooth_scroll: SmoothScrollState::new(),
+            text_views: HashMap::new(),
             composer,
             drafts: Vec::new(),
             running: false,
@@ -619,17 +670,78 @@ impl AssistantPanel {
     fn set_messages(&mut self, messages: Vec<ChatMessage>, cx: &mut Context<Self>) {
         let count = messages.len();
         self.messages = messages;
-        // 换了一批消息，上一批摊开的那几张就跟着作废（id 不会重合，留着也
-        // 只是慢慢攒）。新读进来的这批一律收着。
+        // 换了一批消息，上一批摊开的那几张与 Markdown 缓存一起作废；新读进来的
+        // 这批一律收着，并立即启动全部 Markdown 解析，避免滚到长回复时二次异步炸高。
         self.expanded.clear();
-        self.scroller.update(cx, |state, cx| state.reset(count, cx));
+        self.text_views.clear();
+        self.smooth_scroll.cancel();
+        for idx in 0..count {
+            if self.messages[idx].role == ChatRole::Assistant
+                && let MessageBody::Text { text, .. } = &self.messages[idx].body
+                && !text.is_empty()
+            {
+                let id = self.messages[idx].id.clone();
+                let text = text.clone();
+                self.ensure_text_view(&id, &text, cx);
+            }
+        }
+        self.list_state.reset(count);
+        self.list_state.set_follow_mode(FollowMode::Tail);
         cx.notify();
     }
 
-    /// 点了第 `index` 张命令卡片的头：开合翻个面。
+    /// 为指定消息建好并监听持久化的 `TextViewState`。
+    fn ensure_text_view(
+        &mut self,
+        id: &SharedString,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextViewState> {
+        if let Some(entry) = self.text_views.get(id) {
+            return entry.state.clone();
+        }
+        let state = cx.new(|cx| TextViewState::markdown(text, cx));
+        let parsed_fp = source_fingerprint(state.read(cx).rendered_text().source());
+        let msg_id = id.clone();
+        let observer = cx.observe(&state, move |this, tv, cx| {
+            this.on_text_view_changed(&msg_id, &tv, cx);
+        });
+        self.text_views.insert(
+            id.clone(),
+            CachedTextView {
+                state: state.clone(),
+                parsed_fp,
+                _observer: observer,
+            },
+        );
+        state
+    }
+
+    /// `TextViewState` 的后台解析（4KB+ 长回复或流式增量）真正落定时触发对应行重测。
+    /// 选区、悬停等不改变已解析源码的通知直接忽略，避免无谓重排。
+    fn on_text_view_changed(
+        &mut self,
+        id: &SharedString,
+        tv: &Entity<TextViewState>,
+        cx: &mut Context<Self>,
+    ) {
+        let fp = source_fingerprint(tv.read(cx).rendered_text().source());
+        let Some(entry) = self.text_views.get_mut(id) else {
+            return;
+        };
+        if entry.parsed_fp == fp {
+            return;
+        }
+        entry.parsed_fp = fp;
+        if let Some(index) = self.messages.iter().position(|message| &message.id == id) {
+            self.remeasure(index, cx);
+        }
+    }
+
+    /// 点了第 `index` 张命令卡片或思考块的头：开合翻个面。
     ///
     /// 翻完要重新量这一行 —— 虚拟列表按量出来的高度排版，不量的话摊开的
-    /// 输出会被切在旧高度里。
+    /// 内容会被切在旧高度里。
     fn toggle_card(&mut self, id: &SharedString, index: usize, cx: &mut Context<Self>) {
         if !self.expanded.remove(id) {
             self.expanded.insert(id.clone());
@@ -638,9 +750,29 @@ impl AssistantPanel {
     }
 
     fn push_message(&mut self, message: ChatMessage, cx: &mut Context<Self>) {
+        let index = self.messages.len();
+        if message.role == ChatRole::Assistant
+            && let MessageBody::Text { text, .. } = &message.body
+            && !text.is_empty()
+        {
+            self.ensure_text_view(&message.id, text, cx);
+        }
         self.messages.push(message);
-        self.scroller
-            .update(cx, |state, cx| _ = state.append(1, cx));
+        self.list_state.splice(index..index, 1);
+        // 上一行卸掉末尾 pb_4、新行需要立刻量出真实高度（即使当前停在上方未跟尾）。
+        let start = index.saturating_sub(1);
+        self.list_state.remeasure_items(start..index + 1);
+        if self.list_state.is_following_tail() {
+            self.smooth_scroll.cancel();
+        }
+        cx.notify();
+    }
+
+    /// 滚回对话最底端并恢复跟尾。
+    fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
+        self.smooth_scroll.cancel();
+        self.list_state.set_follow_mode(FollowMode::Tail);
+        self.list_state.scroll_to_end();
         cx.notify();
     }
 
@@ -656,14 +788,12 @@ impl AssistantPanel {
     /// 模型又吐出一小段字：接到这一轮正在写的那条后面，还没开口就先开一条。
     ///
     /// 只有空白的那几段不开新的一条：模型常在叫工具之前先吐一个 `"\n\n"`，
-    /// 为它开一条只会在对话里留一块空白。开口说话的那一刻，这一轮的思考就算
-    /// 想完了，收起来。
+    /// 为它开一条只会在对话里留一块空白。
     fn stream_delta(&mut self, delta: &str, cx: &mut Context<Self>) {
         let Some(streaming) = self.streaming.as_mut() else {
             if delta.trim().is_empty() {
                 return;
             }
-            self.fold_reasoning(cx);
             self.push_message(
                 ChatMessage {
                     id: Self::local_id(),
@@ -685,21 +815,28 @@ impl AssistantPanel {
         let Some(message) = self.messages.get_mut(index) else {
             return;
         };
-        message.body = MessageBody::text(text);
-        self.remeasure(index, cx);
+        let id = message.id.clone();
+        message.body = MessageBody::text(text.clone());
+        if let Some(entry) = self.text_views.get(&id) {
+            let tv = entry.state.clone();
+            tv.update(cx, |state, cx| state.push_str(delta, cx));
+        } else {
+            self.ensure_text_view(&id, &text, cx);
+            self.remeasure(index, cx);
+        }
+        cx.notify();
     }
 
     /// 思考又来了一小段：接到这一轮正在写的那段后面，还没想过就先开一条。
     ///
-    /// 新开的那条是摊开的（放进 `expanded`）—— 想的过程就是给人看的；
-    /// 想完了 [`Self::fold_reasoning`] 再收起来。
+    /// 默认保持收起（不加入 `expanded`），流式期间标题走流光写"思考中…"；
+    /// 仅在用户主动点开时才展开灰字正文并随增量重测行高。
     fn reasoning_delta(&mut self, delta: &str, cx: &mut Context<Self>) {
         let Some(reasoning) = self.reasoning.as_mut() else {
             if delta.trim().is_empty() {
                 return;
             }
             let id = Self::local_id();
-            self.expanded.insert(id.clone());
             self.push_message(
                 ChatMessage {
                     id,
@@ -723,25 +860,17 @@ impl AssistantPanel {
         let Some(message) = self.messages.get_mut(index) else {
             return;
         };
+        let is_open = self.expanded.contains(&message.id);
         message.body = MessageBody::Reasoning { text };
-        self.remeasure(index, cx);
-    }
-
-    /// 这一轮的思考想完了：收起来。只管屏上的开合 —— 换规范全文、落库都等
-    /// [`Self::end_turn`]。
-    fn fold_reasoning(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.reasoning.as_ref().map(|reasoning| reasoning.index) else {
-            return;
-        };
-        if let Some(message) = self.messages.get(index) {
-            let id = message.id.clone();
-            self.expanded.remove(&id);
+        if is_open {
             self.remeasure(index, cx);
+        } else {
+            cx.notify();
         }
     }
 
-    /// 这一轮说完了：思考与正文都换成规范全文、收起来，关掉这一轮。返回要
-    /// 落库的那几条，按屏上的先后。
+    /// 这一轮说完了：思考与正文都换成规范全文、关掉这一轮。返回要落库的那几条，
+    /// 按屏上的先后。
     ///
     /// `output` 是运行侧报的规范内容（[`AgentEvent::TurnEnd`]）；`None` 是没等到
     /// 它（用户按了停、中途出错），那就按流出来的样子留下。
@@ -761,12 +890,16 @@ impl AssistantPanel {
                 let body = MessageBody::Reasoning {
                     text: canonical.unwrap_or(slot.text).into(),
                 };
+                let mut is_open = false;
                 if let Some(message) = self.messages.get_mut(slot.index) {
                     message.body = body.clone();
-                    let id = message.id.clone();
-                    self.expanded.remove(&id);
+                    is_open = self.expanded.contains(&message.id);
                 }
-                self.remeasure(slot.index, cx);
+                if is_open {
+                    self.remeasure(slot.index, cx);
+                } else {
+                    cx.notify();
+                }
                 finished.push(body);
             }
             // 思考没流出来、规范内容里却有（不流思考的供应商）：补一条收着的。
@@ -802,8 +935,22 @@ impl AssistantPanel {
         });
         match (slot, body) {
             (Some(slot), Some(body)) => {
+                let mut updated = None;
                 if let Some(message) = self.messages.get_mut(slot.index) {
                     message.body = body.clone();
+                    if let MessageBody::Text { text, .. } = &message.body
+                        && !text.is_empty()
+                    {
+                        updated = Some((message.id.clone(), text.clone()));
+                    }
+                }
+                if let Some((id, text)) = updated {
+                    if let Some(entry) = self.text_views.get(&id) {
+                        let tv = entry.state.clone();
+                        tv.update(cx, |state, cx| state.set_text(&text, cx));
+                    } else {
+                        self.ensure_text_view(&id, &text, cx);
+                    }
                 }
                 self.remeasure(slot.index, cx);
                 finished.push(body);
@@ -832,8 +979,14 @@ impl AssistantPanel {
         }
         let removed = self.messages.remove(index);
         self.expanded.remove(&removed.id);
-        self.scroller
-            .update(cx, |state, cx| _ = state.splice(index..index + 1, 0, cx));
+        self.text_views.remove(&removed.id);
+        self.list_state.splice(index..index + 1, 0);
+        let new_len = self.messages.len();
+        if new_len > 0 {
+            let lo = index.saturating_sub(1).min(new_len - 1);
+            let hi = (index + 1).min(new_len);
+            self.list_state.remeasure_items(lo..hi);
+        }
         cx.notify();
     }
 
@@ -842,9 +995,9 @@ impl AssistantPanel {
     /// 不量的话它还按旧高度排，一边流一边长的那条会被切掉尾巴 ——
     /// 而那恰好是用户正盯着的一行。
     fn remeasure(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.scroller.update(cx, |state, cx| {
-            state.remeasure_items(index..index + 1, cx);
-        });
+        if index < self.messages.len() {
+            self.list_state.remeasure_items(index..index + 1);
+        }
         cx.notify();
     }
 
@@ -1849,6 +2002,12 @@ impl AssistantPanel {
 
         let messages = Rc::new(self.messages.clone());
         let expanded = Rc::new(self.expanded.clone());
+        let text_views: Rc<HashMap<SharedString, Entity<TextViewState>>> = Rc::new(
+            self.text_views
+                .iter()
+                .map(|(id, entry)| (id.clone(), entry.state.clone()))
+                .collect(),
+        );
         // 当前绑定会话的显示名：与它同台的命令步骤行不必每行重复印主机名，
         // 只有"本机"或跨主机的历史记录才挂作用域徽标。
         let bound_session = self.session.get().map(|target| target.name);
@@ -1870,71 +2029,135 @@ impl AssistantPanel {
         // （见 [`reply_footers`]）。
         let footer = Rc::new(reply_footers(&self.messages, self.running));
         let this = cx.entity().downgrade();
-        let scroller = MessageScroller::new(
-            "assistant-transcript",
-            self.scroller.clone(),
-            move |index, _, cx| {
-                let Some(message) = messages.get(index) else {
-                    return div().into_any_element();
+        let scrolled_up = is_list_scrolled_up(&self.list_state);
+        let fade_color = cx.theme().background;
+        let tokens = cx.theme().semantic_tokens();
+
+        let list_el = list(self.list_state.clone(), move |index, _, cx| {
+            let Some(message) = messages.get(index) else {
+                return div().into_any_element();
+            };
+            let prev = index.checked_sub(1).and_then(|i| messages.get(i));
+            let disclosure = Disclosure {
+                open: expanded.contains(&message.id),
+                toggle: {
+                    let this = this.clone();
+                    let id = message.id.clone();
+                    Rc::new(move |cx: &mut App| {
+                        _ = this.update(cx, |this, cx| this.toggle_card(&id, index, cx));
+                    })
+                },
+            };
+            let element = render_message(
+                message,
+                disclosure,
+                thinking == Some(index),
+                footer.contains(&index),
+                live.get(&index),
+                bound_session.as_ref(),
+                text_views.get(&message.id),
+                cx,
+            );
+            // 方案 A 高密度节奏：步骤条（思考 / 命令 / 传输）用左侧 1px 细轨与
+            // 3px 紧贴堆叠收拢成一条执行链；新用户提问隔 12px 标出轮次边界。
+            // 首条步骤用 mt(5) 留出干净间隔再起导轨，后续同链步骤用 pt(3) 让导轨连贯不断。
+            let is_step = is_step_body(&message.body);
+            let prev_is_step = prev.is_some_and(|m| is_step_body(&m.body));
+            let wrapped = if is_step {
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .when(prev.is_some() && !prev_is_step, |this| this.mt(px(5.)))
+                    .when(prev_is_step, |this| this.pt(px(3.)))
+                    .pl(px(8.))
+                    .border_l_1()
+                    .border_color(cx.theme().border)
+                    .child(element)
+            } else {
+                let top_gap = match (prev, message.role) {
+                    (None, _) => px(0.),
+                    (Some(_), ChatRole::User) => px(12.),
+                    (Some(_), ChatRole::Assistant) => px(6.),
                 };
-                let prev = index.checked_sub(1).and_then(|i| messages.get(i));
-                let disclosure = Disclosure {
-                    open: expanded.contains(&message.id),
-                    toggle: {
-                        let this = this.clone();
-                        let id = message.id.clone();
-                        Rc::new(move |cx: &mut App| {
-                            _ = this.update(cx, |this, cx| this.toggle_card(&id, index, cx));
-                        })
-                    },
-                };
-                let element = render_message(
-                    message,
-                    disclosure,
-                    thinking == Some(index),
-                    footer.contains(&index),
-                    live.get(&index),
-                    bound_session.as_ref(),
-                    cx,
-                );
-                // 方案 A 高密度节奏：步骤条（思考 / 命令 / 传输）用左侧 1px 细轨与
-                // 3px 紧贴堆叠收拢成一条执行链；新用户提问隔 12px 标出轮次边界。
-                // 首条步骤用 mt(5) 留出干净间隔再起导轨，后续同链步骤用 pt(3) 让导轨连贯不断。
-                let is_step = is_step_body(&message.body);
-                let prev_is_step = prev.is_some_and(|m| is_step_body(&m.body));
-                let wrapped = if is_step {
+                div().w_full().min_w_0().pt(top_gap).child(element)
+            };
+            // 行内带上左右 9px 边距、末行带 pb_4 底部留白：列表自身不设 padding，
+            // 保证滚动条量程、到端判断与实际内容高度口径完全一致。
+            div()
+                .w_full()
+                .min_w_0()
+                .px(px(9.))
+                .when(index + 1 == messages.len(), |this| this.pb_4())
+                .child(wrapped)
+                .into_any_element()
+        })
+        .size_full()
+        .min_h_0();
+
+        let smooth_list = SmoothListElement::new(
+            "assistant-transcript-smooth",
+            self.list_state.clone(),
+            self.smooth_scroll.clone(),
+            list_el,
+        );
+
+        div()
+            .id("assistant-transcript")
+            .relative()
+            .size_full()
+            .min_h_0()
+            .pt_2()
+            .overflow_hidden()
+            .child(
+                div()
+                    .id("assistant-transcript-viewport")
+                    .relative()
+                    .size_full()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(smooth_list)
+                    .when(scrolled_up, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom_0()
+                                .h(rems(3.))
+                                .bg(linear_gradient(
+                                    180.,
+                                    linear_color_stop(fade_color.opacity(0.), 0.),
+                                    linear_color_stop(fade_color, 1.),
+                                )),
+                        )
+                    })
+                    .vertical_scrollbar(&self.list_state),
+            )
+            .when(scrolled_up, |this| {
+                this.child(
                     div()
-                        .w_full()
-                        .min_w_0()
-                        .when(prev.is_some() && !prev_is_step, |this| this.mt(px(5.)))
-                        .when(prev_is_step, |this| this.pt(px(3.)))
-                        .pl(px(8.))
-                        .border_l_1()
-                        .border_color(cx.theme().border)
-                        .child(element)
-                } else {
-                    let top_gap = match (prev, message.role) {
-                        (None, _) => px(0.),
-                        (Some(_), ChatRole::User) => px(12.),
-                        (Some(_), ChatRole::Assistant) => px(6.),
-                    };
-                    div().w_full().min_w_0().pt(top_gap).child(element)
-                };
-                // 底部间距放进最后一行里：列表自己的下内边距会和滚动条量程脱钩。
-                // 套在外层 div 而不是带导轨的 wrapped 上，免得最后一条步骤的左导轨多拖出一截。
-                if index + 1 == messages.len() {
-                    div().w_full().min_w_0().pb_4().child(wrapped).into_any_element()
-                } else {
-                    wrapped.into_any_element()
-                }
-            },
-        )
-        .with_bottom_fade(cx.theme().background)
-        // 覆写组件库默认 pb_8（32px）与 px_3：行距完全由上面的语义间距控制。
-        .with_row_style(StyleRefinement::default().px(px(9.)).pb(px(0.)))
-        .with_list_style(StyleRefinement::default().pt(px(0.)).pb(px(0.)))
-        .size_full();
-        div().size_full().pt_2().child(scroller).into_any_element()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(rems(1.))
+                        .flex()
+                        .justify_center()
+                        .child(
+                            Button::new("assistant-jump-to-latest")
+                                .secondary()
+                                .icon(IconName::ArrowDown)
+                                .tooltip(t!("assistant.jump_to_latest"))
+                                .rounded(cx.theme().radius_full())
+                                .border_1()
+                                .border_color(tokens.colors.border)
+                                .bg(tokens.colors.background)
+                                .text_color(tokens.colors.foreground)
+                                .debug_selector(|| JUMP_TO_LATEST_SELECTOR.to_string())
+                                .on_click(cx.listener(|this, _, _, cx| this.scroll_to_end(cx))),
+                        ),
+                )
+            })
+            .into_any_element()
     }
 
     /// 空态：底锚定的高密度运维起手面板，取代原先居中的长段说明书。
@@ -2831,6 +3054,7 @@ fn path_basename(path: &str) -> &str {
 /// - 用户提问：通栏浅底 + 左侧 2px 蓝条 + 右上悬停浮出复制键（零常驻占位）；
 /// - 助手回复：通栏 12.5px 紧凑 Markdown + 18px 单行等宽微脚注；
 /// - 思考 / 命令 / 传输：收拢到左侧导轨下，折叠态 21–26px 单行。
+#[allow(clippy::too_many_arguments)]
 fn render_message(
     message: &ChatMessage,
     disclosure: Disclosure,
@@ -2838,6 +3062,7 @@ fn render_message(
     footer: bool,
     live: Option<&LiveTransfer>,
     bound_session: Option<&SharedString>,
+    text_view: Option<&Entity<TextViewState>>,
     cx: &App,
 ) -> AnyElement {
     match &message.body {
@@ -2848,9 +3073,15 @@ fn render_message(
             model,
         } => match message.role {
             ChatRole::User => render_user_message(&message.id, text, images, cx),
-            ChatRole::Assistant => {
-                render_assistant_text(&message.id, text, model, *tokens_per_sec, footer, cx)
-            }
+            ChatRole::Assistant => render_assistant_text(
+                &message.id,
+                text,
+                model,
+                *tokens_per_sec,
+                footer,
+                text_view,
+                cx,
+            ),
         },
         MessageBody::Reasoning { text } => {
             render_reasoning(message, text, disclosure, thinking, cx)
@@ -2938,6 +3169,7 @@ fn render_assistant_text(
     model: &Option<SharedString>,
     tokens_per_sec: Option<f32>,
     footer: bool,
+    text_view: Option<&Entity<TextViewState>>,
     cx: &App,
 ) -> AnyElement {
     let has_text = !text.is_empty();
@@ -2947,6 +3179,10 @@ fn render_assistant_text(
         .w_full()
         .min_w_0()
         .when(has_text, |this| {
+            let view = match text_view {
+                Some(state) => TextView::new(state),
+                None => TextView::markdown(message_id.clone(), text.clone()),
+            };
             this.child(
                 div()
                     .w_full()
@@ -2954,10 +3190,7 @@ fn render_assistant_text(
                     .text_size(px(12.5))
                     .line_height(relative(1.5))
                     .text_color(cx.theme().foreground)
-                    .child(
-                        TextView::markdown(message_id.clone(), text.clone())
-                            .style(TextViewStyle::default().paragraph_gap(rems(0.45))),
-                    ),
+                    .child(view.style(TextViewStyle::default().paragraph_gap(rems(0.45)))),
             )
         })
         .when(with_footer, |this| {
@@ -3128,6 +3361,7 @@ fn render_reasoning(
                 .text_size(px(11.))
                 .text_color(idle)
                 .cursor_pointer()
+                .debug_selector(|| REASONING_HEAD_SELECTOR.to_string())
                 .on_click(move |_, _, cx| toggle(cx))
                 .child(
                     Icon::new(match open {
