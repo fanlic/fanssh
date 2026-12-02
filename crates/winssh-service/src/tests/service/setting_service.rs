@@ -197,6 +197,7 @@
     /// 数据备份与同步配置走的是独立的一行，读写与出厂档都要成立，缓存同步更新。
     #[test]
     fn the_backup_config_round_trips_into_its_own_row() {
+        let _guard = backup::exclusive_for_test();
         db::runtime().block_on(async {
             let service = SettingService::in_memory().await.unwrap();
             let default_cfg = BackupConfig::default();
@@ -211,7 +212,6 @@
             custom_cfg.protocol = crate::backup::BackupProtocol::S3;
             custom_cfg.interval_mins = 120;
             custom_cfg.retention_count = 5;
-            custom_cfg.encrypt = true;
             custom_cfg.password = "secret_pass123".to_string();
             custom_cfg.s3.bucket = "my-test-bucket".to_string();
 
@@ -221,6 +221,64 @@
                 .unwrap();
             assert_eq!(service.load_backup_config().await.unwrap(), custom_cfg);
             assert_eq!(backup::global(), custom_cfg, "全局缓存同步更新");
+        });
+    }
+
+    /// 密码为空或纯空白时，不允许保存「启用自动备份」的配置，也不影响现有库内数据。
+    #[test]
+    fn save_backup_config_rejects_auto_backup_without_password() {
+        let _guard = backup::exclusive_for_test();
+        db::runtime().block_on(async {
+            let service = SettingService::in_memory().await.unwrap();
+
+            let empty_auto = BackupConfig {
+                enabled: true,
+                password: String::new(),
+                ..BackupConfig::default()
+            };
+            assert!(service.save_backup_config(empty_auto).await.is_err());
+
+            let blank_pw_auto = BackupConfig {
+                enabled: true,
+                password: "  ".to_string(),
+                ..BackupConfig::default()
+            };
+            assert!(service.save_backup_config(blank_pw_auto).await.is_err());
+            assert_eq!(backup::global(), BackupConfig::default());
+        });
+    }
+
+    /// 读取旧版本遗留的无密码自动备份配置时，自动将 `enabled` 修正为关闭。
+    #[test]
+    fn load_backup_config_disables_legacy_unencrypted_auto_backup() {
+        let _guard = backup::exclusive_for_test();
+        db::runtime().block_on(async {
+            let service = SettingService::in_memory().await.unwrap();
+            let legacy = BackupConfig {
+                enabled: true,
+                password: String::new(),
+                ..BackupConfig::default()
+            };
+            let raw = serde_json::to_string(&legacy).unwrap();
+            service
+                .repo
+                .set(&service.db, BACKUP_CONFIG_KEY, &raw)
+                .await
+                .unwrap();
+
+            let loaded = service.load_backup_config().await.unwrap();
+            assert!(!loaded.enabled);
+
+            // 旧版 JSON 里遗留的 `encrypt` 字段能被静默兼容忽略，有效密码继续保留。
+            let legacy_json = r#"{"enabled":false,"encrypt":true,"password":"legacy-pass"}"#;
+            service
+                .repo
+                .set(&service.db, BACKUP_CONFIG_KEY, legacy_json)
+                .await
+                .unwrap();
+            let loaded_legacy = service.load_backup_config().await.unwrap();
+            assert_eq!(loaded_legacy.encryption_password(), Some("legacy-pass"));
+            assert!(!loaded_legacy.enabled);
         });
     }
 

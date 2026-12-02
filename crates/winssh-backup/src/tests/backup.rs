@@ -78,3 +78,50 @@
         assert_eq!(s3_key("winssh_backups", ""), "winssh_backups/");
         assert_eq!(s3_key("", ""), "");
     }
+
+    #[test]
+    fn backup_and_auto_backup_require_non_empty_password() {
+        let mut config = BackupConfig::default();
+        assert!(!config.has_encryption_password());
+        assert_eq!(config.encryption_password(), None);
+        // 未设置加密密码时，手动备份校验同样拒绝。
+        assert!(config.ensure_backup_allowed().is_err());
+        // 未启用自动备份时允许保存尚未填写密码的草稿配置。
+        assert!(config.ensure_auto_backup_allowed().is_ok());
+
+        // 启用自动备份但密码为空或纯空白：拒绝。
+        config.enabled = true;
+        assert!(config.ensure_auto_backup_allowed().is_err());
+
+        config.password = "   ".to_string();
+        assert!(!config.has_encryption_password());
+        assert!(config.ensure_backup_allowed().is_err());
+        assert!(config.ensure_auto_backup_allowed().is_err());
+
+        // 密码非空：手动与自动备份均放行。
+        config.password = " secret ".to_string();
+        assert_eq!(config.encryption_password(), Some("secret"));
+        assert_eq!(config.ensure_backup_allowed().unwrap(), "secret");
+        assert!(config.has_encryption_password());
+        assert!(config.ensure_auto_backup_allowed().is_ok());
+    }
+
+    #[test]
+    fn sanitize_auto_backup_disables_invalid_enabled_state() {
+        let mut invalid = BackupConfig {
+            enabled: true,
+            password: "   ".to_string(),
+            ..BackupConfig::default()
+        };
+        assert!(invalid.sanitize_auto_backup());
+        assert!(!invalid.enabled);
+        assert!(!invalid.sanitize_auto_backup());
+
+        let mut valid = BackupConfig {
+            enabled: true,
+            password: "secret".to_string(),
+            ..BackupConfig::default()
+        };
+        assert!(!valid.sanitize_auto_backup());
+        assert!(valid.enabled);
+    }

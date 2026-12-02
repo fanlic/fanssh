@@ -86,7 +86,7 @@ impl SettingService {
 
     /// 内存库：测试用的独立一座。
     #[cfg(test)]
-    async fn in_memory() -> Result<Self> {
+    pub(crate) async fn in_memory() -> Result<Self> {
         Ok(Self {
             repo: SettingRepository,
             db: db::connect(None).await?,
@@ -415,13 +415,21 @@ impl SettingService {
     }
 
     /// 库里那份数据备份同步配置。没写过就是出厂档（未开启）。
+    ///
+    /// 若读出旧版遗留配置（开启了自动备份但未配置加密密码），会强制将 `enabled`
+    /// 收回 `false`，防止后台把明文数据库定时上传到远端。
     pub async fn load_backup_config(&self) -> Result<BackupConfig> {
         let this = self.clone();
         db::run(async move {
             let raw = this.repo.get(&this.db, BACKUP_CONFIG_KEY).await?;
             match raw {
                 Some(json) if !json.trim().is_empty() => {
-                    serde_json::from_str(&json).context("解析备份配置失败")
+                    let mut config: BackupConfig =
+                        serde_json::from_str(&json).context("解析备份配置失败")?;
+                    if config.sanitize_auto_backup() {
+                        log::warn!("已关闭自动备份：启用远程自动备份必须先设置备份加密密码");
+                    }
+                    Ok(config)
                 }
                 _ => Ok(BackupConfig::default()),
             }
@@ -431,6 +439,7 @@ impl SettingService {
 
     /// 写回数据备份同步配置，并同时换掉进程里那份缓存。
     pub async fn save_backup_config(&self, config: BackupConfig) -> Result<()> {
+        config.ensure_auto_backup_allowed()?;
         backup::set_global(config.clone());
         let this = self.clone();
         let encoded = serde_json::to_string(&config)?;

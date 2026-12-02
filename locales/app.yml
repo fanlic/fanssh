@@ -1115,6 +1115,18 @@ settings.backup_group_general:
 settings.backup_enabled:
   en: Enable Auto Backup
   zh-CN: 开启自动备份
+settings.backup_enabled_desc:
+  en: Automatically upload backups on schedule. Requires an encryption password to be set.
+  zh-CN: 按设定频率自动上传备份至云端；启用前必须设置备份加密密码。
+settings.backup_auto_requires_password:
+  en: Please set a backup encryption password before turning on auto backup.
+  zh-CN: 启用远程自动备份前，请先设置备份加密密码。
+settings.backup_auto_disabled_no_password:
+  en: Auto backup has been turned off because an encryption password is required.
+  zh-CN: 未设置备份加密密码，已自动关闭自动备份。
+settings.backup_requires_password:
+  en: Please set a backup encryption password before backing up.
+  zh-CN: 请先设置备份加密密码，未设置加密密码不允许备份。
 settings.backup_protocol:
   en: Storage Protocol
   zh-CN: 存储协议
@@ -1136,18 +1148,12 @@ settings.backup_copies_unit:
 settings.backup_group_security:
   en: Security & Encryption
   zh-CN: 安全与加密
-settings.backup_encrypt:
-  en: Encrypt Backup
-  zh-CN: 启用备份加密
-settings.backup_encrypt_desc:
-  en: Without password, backup is unencrypted raw database. With password, encrypted using AES-256-GCM.
-  zh-CN: 不设置密码则明文备份，设置密码后使用 AES-256-GCM 加密。
 settings.backup_password:
   en: Encryption Password
   zh-CN: 备份密码
 settings.backup_password_placeholder:
-  en: Enter encryption password (optional, raw backup if empty)
-  zh-CN: 输入备份密码（留空则明文备份）
+  en: Enter backup encryption password
+  zh-CN: 输入备份加密密码
 settings.backup_group_storage:
   en: Storage Server Configuration
   zh-CN: 存储服务器配置

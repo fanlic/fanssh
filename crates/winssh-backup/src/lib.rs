@@ -4,7 +4,8 @@
 //! - 协议支持：WebDAV（基于 reqwest_dav，见 [`crate::webdav`]）、
 //!   S3 兼容协议（基于 rust-s3）
 //! - 常见 S3 云厂商预设：AWS S3、阿里云 OSS、腾讯云 COS、七牛云 Kodo、MinIO/自定义
-//! - 加密机制：支持明文裸备份与 AES-256-GCM 密码加密备份（PBKDF2-SHA256 密钥派生）
+//! - 加密机制：备份强制使用 AES-256-GCM 密码加密（PBKDF2-SHA256 密钥派生）；
+//!   恢复路径保留对历史明文裸备份格式的只读兼容
 //! - 副本保留策略与备份频率设置
 
 use std::sync::{OnceLock, RwLock};
@@ -208,10 +209,7 @@ pub struct BackupConfig {
     /// 保留副本数。默认 10 份。
     #[serde(default = "default_retention_count")]
     pub retention_count: u32,
-    /// 是否开启备份加密。
-    #[serde(default)]
-    pub encrypt: bool,
-    /// AES 加密密码。若为空或未开启加密，则直接进行裸备份。
+    /// AES 加密密码；未设置时不允许执行备份（含手动与自动备份）。
     #[serde(default)]
     pub password: String,
     /// WebDAV 配置。
@@ -243,12 +241,53 @@ impl Default for BackupConfig {
             protocol: BackupProtocol::default(),
             interval_mins: default_interval_mins(),
             retention_count: default_retention_count(),
-            encrypt: false,
             password: String::new(),
             webdav: WebdavConfig::default(),
             s3: S3Config::default(),
             last_backup_at: None,
             last_backup_status: None,
+        }
+    }
+}
+
+impl BackupConfig {
+    /// 当前有效的备份加密密码；留空或纯空白视为未设置密码。
+    pub fn encryption_password(&self) -> Option<&str> {
+        let trimmed = self.password.trim();
+        (!trimmed.is_empty()).then_some(trimmed)
+    }
+
+    /// 是否已设置备份加密密码。
+    pub fn has_encryption_password(&self) -> bool {
+        self.encryption_password().is_some()
+    }
+
+    /// 校验当前配置是否允许执行备份（未设置加密密码时一律拒绝）。
+    pub fn ensure_backup_allowed(&self) -> Result<&str> {
+        self.encryption_password()
+            .ok_or_else(|| anyhow!("请先设置备份加密密码，未设置加密密码不允许执行备份"))
+    }
+
+    /// 校验当前配置是否允许启用并执行远程自动备份。
+    ///
+    /// 启用远程自动备份时必须设置备份加密密码，防止在后台将包含凭据与主机密码的
+    /// 数据库以未加密形式定时上传到远端存储。
+    pub fn ensure_auto_backup_allowed(&self) -> Result<()> {
+        if self.enabled && !self.has_encryption_password() {
+            bail!("启用远程自动备份必须设置备份加密密码");
+        }
+        Ok(())
+    }
+
+    /// 规范化旧配置：若启用了自动备份但未设置备份加密密码，则强制关闭自动备份开关。
+    ///
+    /// 返回是否发生了状态修正。
+    pub fn sanitize_auto_backup(&mut self) -> bool {
+        if self.enabled && !self.has_encryption_password() {
+            self.enabled = false;
+            true
+        } else {
+            false
         }
     }
 }

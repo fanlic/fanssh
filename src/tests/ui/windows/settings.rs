@@ -230,3 +230,57 @@ fn settings_window_draws_all_tabs(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }
 }
+
+/// 自动备份开关必须要求备份密码非空；清空密码时联动关闭自动备份。
+#[test]
+fn auto_backup_toggle_requires_non_empty_password() {
+    let mut config = BackupConfig::default();
+
+    // 空密码：拒绝开启自动备份。
+    assert!(!try_toggle_auto_backup(&mut config, true));
+    assert!(!config.enabled);
+
+    // 纯空白密码：依然拒绝。
+    config.password = "   ".to_string();
+    assert!(!try_toggle_auto_backup(&mut config, true));
+    assert!(!config.enabled);
+
+    // 设置有效密码后：允许开启自动备份。
+    config.password = "StrongPass123!".to_string();
+    assert!(try_toggle_auto_backup(&mut config, true));
+    assert!(config.enabled);
+
+    // 清空密码后：`sanitize_auto_backup` 联动关闭自动备份。
+    config.password.clear();
+    assert!(config.sanitize_auto_backup());
+    assert!(!config.enabled);
+}
+
+/// 经 `notify_settings_window` 向设置窗口发通知不能触发 `Root` 重入 panic。
+///
+/// 线上事故：空密码下点「开启自动备份」时，`defer_with_settings_window` 曾用
+/// `WindowHandle<Root>::update` 借出 `Root`，随后 `window.push_notification` 再读 `Root`
+/// 直接触发 `cannot read gpui_base::root::Root while it is already being updated`。
+#[gpui_kit::test]
+fn notify_settings_window_pushes_notification_without_root_reentrancy(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let _guard = backup::exclusive_for_test();
+    backup::set_global(BackupConfig::default());
+
+    cx.update(gpui_kit::init);
+    let window = cx.add_window(|window, cx| {
+        let shell = cx.new(|cx| SettingsWindow::new(window, cx));
+        Root::new(shell, window, cx)
+    });
+    cx.update(|cx| cx.set_global(ActiveSettingsWindow(window)));
+
+    let mut visual = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+    visual.update(|_window, cx| {
+        notify_settings_window(t!("settings.backup_auto_requires_password"), cx);
+    });
+    visual.update(|window, cx| {
+        assert_eq!(window.notifications(cx).len(), 1, "提示应挂到设置窗口通知层");
+        window.draw(cx).clear(cx);
+    });
+}

@@ -2,7 +2,7 @@
 //!
 //! 核心职责：
 //! - 生成当前 SQLite 数据库快照（完整备份，包含设置与备份服务器自身配置）
-//! - 根据加密设置对快照进行 AES-256-GCM 加密或裸备份
+//! - 根据加密设置对快照进行 AES-256-GCM 密码加密（未设置密码不允许执行备份）
 //! - 将备份推送到 WebDAV（reqwest_dav）或 S3（rust-s3）存储，见 [`backup::BackupStore`]
 //! - 执行保留副本数策略，自动删除最早的历史备份
 //! - 从云端拉取备份、解密并暂存，提示用户重启生效
@@ -41,6 +41,14 @@ impl BackupService {
         Self {
             db: db::app().conn.clone(),
         }
+    }
+
+    /// 内存库：测试用的独立一座。
+    #[cfg(test)]
+    async fn in_memory() -> Result<Self> {
+        Ok(Self {
+            db: db::connect(None).await?,
+        })
     }
 
     /// 创建当前 SQLite 数据库的完整二进制快照。
@@ -103,34 +111,39 @@ impl BackupService {
 
     /// 执行一次完整备份。
     ///
-    /// 1. 将当前备份配置持久化入库，确保备份包含最新的备份服务器设置
-    /// 2. 导出完整 SQLite 数据库快照
-    /// 3. 根据密码设置执行 AES-256-GCM 加密或裸备份
-    /// 4. 上传到远端 WebDAV / S3
-    /// 5. 按保留副本数清理超出配额的最早备份
-    /// 6. 更新并持久化上次备份时间与执行状态
+    /// 1. 校验备份加密密码约束（未设置加密密码不允许执行备份）
+    /// 2. 将当前备份配置持久化入库，确保备份包含最新的备份服务器设置
+    /// 3. 导出完整 SQLite 数据库快照
+    /// 4. 使用备份密码执行 AES-256-GCM 加密
+    /// 5. 上传到远端 WebDAV / S3
+    /// 6. 按保留副本数清理超出配额的最早备份
+    /// 7. 更新并持久化上次备份时间与执行状态
     pub async fn perform_backup(&self, config: &BackupConfig) -> Result<String> {
         let this = self.clone();
         let config = config.clone();
-        db::run(async move { this.perform_backup_inner(config).await }).await
+        db::run(async move {
+            let settings = SettingService::open();
+            this.perform_backup_inner(&settings, config).await
+        })
+        .await
     }
 
     /// 数据层 runtime 上执行整次备份，假定已处于 tokio 上下文。
-    async fn perform_backup_inner(self, config: BackupConfig) -> Result<String> {
+    async fn perform_backup_inner(
+        &self,
+        settings: &SettingService,
+        config: BackupConfig,
+    ) -> Result<String> {
+        let password = config.ensure_backup_allowed()?.to_owned();
+        config.ensure_auto_backup_allowed()?;
+
         // 先落库当前配置，确保快照里包含最新配置（包括备份服务器自身信息）
-        SettingService::open()
-            .save_backup_config(config.clone())
-            .await?;
+        settings.save_backup_config(config.clone()).await?;
 
         let store = backup::BackupStore::open(&config)?;
         let raw_db = Self::build_snapshot(&self.db).await?;
 
-        let password = if config.encrypt && !config.password.trim().is_empty() {
-            Some(config.password.trim())
-        } else {
-            None
-        };
-        let payload = backup::encrypt_backup(&raw_db, password)?;
+        let payload = backup::encrypt_backup(&raw_db, Some(&password))?;
 
         let filename = format!(
             "winssh_backup_{}.wspbak",
@@ -163,7 +176,7 @@ impl BackupService {
         let mut updated = config.clone();
         updated.last_backup_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
         updated.last_backup_status = Some("备份成功".to_string());
-        SettingService::open().save_backup_config(updated).await?;
+        settings.save_backup_config(updated).await?;
 
         Ok(filename)
     }
@@ -256,6 +269,61 @@ impl BackupService {
         .await
     }
 
+    /// 判断当前时刻是否到达自动备份执行周期。
+    fn should_run_scheduled_backup(config: &BackupConfig, now: chrono::NaiveDateTime) -> bool {
+        if !config.enabled || config.interval_mins == 0 {
+            return false;
+        }
+        match &config.last_backup_at {
+            None => true,
+            Some(last_str) => {
+                if let Ok(last_time) =
+                    chrono::NaiveDateTime::parse_from_str(last_str, "%Y-%m-%d %H:%M:%S")
+                {
+                    now.signed_duration_since(last_time).num_minutes() >= config.interval_mins as i64
+                } else {
+                    true
+                }
+            }
+        }
+    }
+
+    /// 执行一次定时备份检查：若自动备份未设置加密密码，则自动停用并拒绝备份。
+    async fn run_scheduled_tick(
+        service: &BackupService,
+        settings: &SettingService,
+        config: BackupConfig,
+        now: chrono::NaiveDateTime,
+    ) {
+        if !config.enabled || config.interval_mins == 0 {
+            return;
+        }
+
+        if let Err(err) = config.ensure_auto_backup_allowed() {
+            log::warn!("跳过并停用自动备份：{err:#}");
+            let mut sanitized = config;
+            sanitized.enabled = false;
+            sanitized.last_backup_status = Some(format!("已停用：{err:#}"));
+            _ = settings.save_backup_config(sanitized).await;
+            return;
+        }
+
+        if !Self::should_run_scheduled_backup(&config, now) {
+            return;
+        }
+
+        log::info!("正在执行定时自动备份...");
+        match service.perform_backup_inner(settings, config.clone()).await {
+            Ok(file) => log::info!("定时备份成功：{file}"),
+            Err(e) => {
+                log::error!("定时备份执行失败：{e:#}");
+                let mut failed_config = config;
+                failed_config.last_backup_status = Some(format!("失败: {e:#}"));
+                _ = settings.save_backup_config(failed_config).await;
+            }
+        }
+    }
+
     /// 启动后台自动备份定时调度循环。
     pub fn start_scheduler() {
         static STARTED: AtomicBool = AtomicBool::new(false);
@@ -269,40 +337,10 @@ impl BackupService {
             loop {
                 interval.tick().await;
                 let config = backup::global();
-                if !config.enabled || config.interval_mins == 0 {
-                    continue;
-                }
-
-                let should_backup = match &config.last_backup_at {
-                    None => true,
-                    Some(last_str) => {
-                        if let Ok(last_time) =
-                            chrono::NaiveDateTime::parse_from_str(last_str, "%Y-%m-%d %H:%M:%S")
-                        {
-                            let now = chrono::Local::now().naive_local();
-                            let diff = now.signed_duration_since(last_time);
-                            diff.num_minutes() >= config.interval_mins as i64
-                        } else {
-                            true
-                        }
-                    }
-                };
-
-                if should_backup {
-                    log::info!("正在执行定时自动备份...");
-                    let service = BackupService::open();
-                    match service.perform_backup(&config).await {
-                        Ok(file) => log::info!("定时备份成功：{file}"),
-                        Err(e) => {
-                            log::error!("定时备份执行失败：{e:#}");
-                            let mut failed_config = config.clone();
-                            failed_config.last_backup_status = Some(format!("失败: {e:#}"));
-                            _ = SettingService::open()
-                                .save_backup_config(failed_config)
-                                .await;
-                        }
-                    }
-                }
+                let service = BackupService::open();
+                let settings = SettingService::open();
+                let now = chrono::Local::now().naive_local();
+                Self::run_scheduled_tick(&service, &settings, config, now).await;
             }
         });
     }

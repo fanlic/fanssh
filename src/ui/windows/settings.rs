@@ -283,6 +283,24 @@ fn persist_backup(config: BackupConfig, cx: &mut App) {
     .detach();
 }
 
+/// 切换「开启自动备份」开关：若要启用则必须设置非空的备份加密密码。
+fn try_toggle_auto_backup(config: &mut BackupConfig, checked: bool) -> bool {
+    if checked && !config.has_encryption_password() {
+        return false;
+    }
+    config.enabled = checked;
+    true
+}
+
+/// 在设置窗口里弹一条提示并刷新，确保被拦截或联动的开关立即可见。
+fn notify_settings_window(message: impl Into<SharedString>, cx: &mut App) {
+    let message = message.into();
+    defer_with_settings_window(cx, move |window, cx| {
+        window.push_notification(message, cx);
+        window.refresh();
+    });
+}
+
 /// 设置窗口单例句柄。
 struct ActiveSettingsWindow(WindowHandle<Root>);
 
@@ -300,7 +318,9 @@ fn defer_with_settings_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App
         return;
     };
     cx.defer(move |cx| {
-        _ = handle.update(cx, move |_, window, cx| f(window, cx));
+        // 必须走 `cx.update_window`（`AnyWindowHandle`）而不是 `WindowHandle<Root>::update`：
+        // 后者会先借出 `Root` 实体，回调里再调 `window.push_notification` 去读 `Root` 会重入 panic。
+        _ = cx.update_window(handle.into(), move |_, window, cx| f(window, cx));
     });
 }
 
@@ -564,7 +584,6 @@ impl BackupInputs {
             protocol: cached.protocol,
             interval_mins,
             retention_count,
-            encrypt: cached.encrypt,
             password: self.password.read(cx).value().to_string(),
             webdav: WebdavConfig {
                 endpoint: self.webdav_endpoint.read(cx).value().trim().to_string(),
@@ -728,7 +747,15 @@ impl SettingsWindow {
             .map(|input| {
                 cx.subscribe(input, |this, _, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
-                        persist_backup(this.backup.read(cx), cx);
+                        let mut config = this.backup.read(cx);
+                        let auto_disabled = config.sanitize_auto_backup();
+                        persist_backup(config, cx);
+                        if auto_disabled {
+                            notify_settings_window(
+                                t!("settings.backup_auto_disabled_no_password"),
+                                cx,
+                            );
+                        }
                     }
                 })
             })
@@ -1316,17 +1343,26 @@ impl SettingsWindow {
 
         let general_group = SettingGroup::new()
             .title(t!("settings.backup_group_general"))
-            .item(SettingItem::new(
-                t!("settings.backup_enabled"),
-                SettingField::switch(|_cx: &App| backup::global().enabled, {
-                    let inputs = inputs.clone();
-                    move |checked: bool, cx: &mut App| {
-                        let mut config = inputs.read(cx);
-                        config.enabled = checked;
-                        persist_backup(config, cx);
-                    }
-                }),
-            ))
+            .item(
+                SettingItem::new(
+                    t!("settings.backup_enabled"),
+                    SettingField::switch(|_cx: &App| backup::global().enabled, {
+                        let inputs = inputs.clone();
+                        move |checked: bool, cx: &mut App| {
+                            let mut config = inputs.read(cx);
+                            if try_toggle_auto_backup(&mut config, checked) {
+                                persist_backup(config, cx);
+                            } else {
+                                notify_settings_window(
+                                    t!("settings.backup_auto_requires_password"),
+                                    cx,
+                                );
+                            }
+                        }
+                    }),
+                )
+                .description(SharedString::from(t!("settings.backup_enabled_desc"))),
+            )
             .item(SettingItem::new(
                 t!("settings.backup_protocol"),
                 SettingField::dropdown(
@@ -1384,29 +1420,12 @@ impl SettingsWindow {
                 self.number_input(&self.backup.retention_count),
             ));
 
-        let mut security_group = SettingGroup::new()
+        let security_group = SettingGroup::new()
             .title(t!("settings.backup_group_security"))
-            .item(
-                SettingItem::new(
-                    t!("settings.backup_encrypt"),
-                    SettingField::switch(|_cx: &App| backup::global().encrypt, {
-                        let inputs = inputs.clone();
-                        move |checked: bool, cx: &mut App| {
-                            let mut config = inputs.read(cx);
-                            config.encrypt = checked;
-                            persist_backup(config, cx);
-                        }
-                    }),
-                )
-                .description(SharedString::from(t!("settings.backup_encrypt_desc"))),
-            );
-
-        if current_backup.encrypt {
-            security_group = security_group.item(SettingItem::new(
+            .item(SettingItem::new(
                 t!("settings.backup_password"),
                 self.text_input(&self.backup.password, true),
             ));
-        }
 
         let mut storage_group = SettingGroup::new().title(t!("settings.backup_group_storage"));
 
@@ -1605,6 +1624,10 @@ impl SettingsWindow {
 
     fn perform_backup_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.backup.read(cx);
+        if !config.has_encryption_password() {
+            window.push_notification(t!("settings.backup_requires_password"), cx);
+            return;
+        }
         window.push_notification(t!("settings.backup_running"), cx);
         cx.spawn_in(window, async move |_this, cx| {
             let res = BackupService::open().perform_backup(&config).await;
