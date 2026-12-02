@@ -122,6 +122,15 @@ fn drop_tint() -> gpui_kit::Hsla {
     palette::blue().opacity(0.24)
 }
 
+/// 分组头的目录文字、悬停文字与次要信息（箭头、计数）颜色。
+///
+/// 基于 `sidebar_foreground` 阶梯降噪，避免暗色主题下 `muted_foreground`
+/// 再叠一层透明度后对比度过低、无法清晰辨认目录名称。
+fn group_row_colors(cx: &App) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
+    let fg = cx.theme().sidebar_foreground;
+    (fg.opacity(0.88), fg, fg.opacity(0.6))
+}
+
 /// 列表里的一行。
 enum Row {
     /// 分组头：折叠箭头、组名、右缘齐平的计数（空分组悬停原位换删除钮）。
@@ -1648,6 +1657,7 @@ impl HostExplorerView {
         let toggled = name.clone();
         let dropped = name.clone();
         let show_live_dot = !expanded && self.group_has_live(&name, cx);
+        let (label_color, label_hover_color, meta_color) = group_row_colors(cx);
 
         let row = ListItem::new(("group", ix))
             .w_full()
@@ -1668,7 +1678,7 @@ impl HostExplorerView {
                         })
                         .with_size(px(12.))
                         .flex_shrink_0()
-                        .text_color(palette::idle(cx).opacity(0.75)),
+                        .text_color(meta_color),
                     )
                     .child(
                         div()
@@ -1677,7 +1687,10 @@ impl HostExplorerView {
                             .truncate()
                             .text_xs()
                             .font_medium()
-                            .text_color(palette::idle(cx))
+                            .text_color(label_color)
+                            .group_hover(GROUP_ROW_GROUP, move |style| {
+                                style.text_color(label_hover_color)
+                            })
                             .child(name),
                     )
                     .child(
@@ -1707,7 +1720,7 @@ impl HostExplorerView {
                                         div()
                                             .flex_shrink_0()
                                             .text_size(px(11.))
-                                            .text_color(palette::idle(cx).opacity(0.75))
+                                            .text_color(meta_color)
                                             .child(SharedString::from(count.to_string())),
                                     ),
                             )

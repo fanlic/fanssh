@@ -258,3 +258,26 @@
             assert_eq!(this.rows.len(), 12);
         });
     }
+
+    /// 深色模式下分组头目录文字基于 `sidebar_foreground`，比 `palette::idle` 更清晰易读。
+    #[gpui_kit::test]
+    fn group_row_colors_stay_legible_in_dark_mode(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
+
+        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            Theme::change(ThemeMode::Dark, None, cx);
+            let sidebar = cx.theme().sidebar;
+            let (label, hover, meta) = group_row_colors(cx);
+            let idle = palette::idle(cx);
+
+            let label_on_bg = sidebar.blend(label);
+            let hover_on_bg = sidebar.blend(hover);
+            let meta_on_bg = sidebar.blend(meta);
+            let idle_on_bg = sidebar.blend(idle);
+
+            assert!(label_on_bg.l > idle_on_bg.l);
+            assert!(hover_on_bg.l > label_on_bg.l);
+            assert!(meta_on_bg.l > idle_on_bg.l);
+        });
+    }
