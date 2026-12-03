@@ -1,0 +1,2129 @@
+<title>WinSSH Pro 标题栏改版</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* ─────────────────────────────────────────────────────────────
+     版式概念：一张桌面应用的装配图 —— 应用本体是被量测的实物，
+     四周是浅色纸张、细线量尺与批注；颜色只做层级，不做装饰。
+     ───────────────────────────────────────────────────────────── */
+  :root {
+    --bg: #eef1ef;
+    --surface: #f8faf9;
+    --ink: #131917;
+    --muted: #55625d;
+    --faint: #68756f;
+    --line: #d7dfda;
+    --line-soft: #e3e9e5;
+    --accent: #137a63;
+    --accent-strong: #0d5e4c;
+    --accent-soft: rgba(19, 122, 99, 0.09);
+    --warn: #b3553f;
+    --warn-soft: rgba(179, 85, 63, 0.09);
+    --detail-bg: #e7ece9;
+    --code-bg: #e4eae6;
+    --frame-ring: rgba(20, 35, 30, 0.14);
+    --shadow: 0 30px 80px -36px rgba(18, 34, 28, 0.5), 0 2px 8px rgba(18, 34, 28, 0.06);
+    --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1210;
+      --surface: #141a17;
+      --ink: #e9efec;
+      --muted: #a0ada8;
+      --faint: #84918c;
+      --line: #27322d;
+      --line-soft: #1b2320;
+      --accent: #46c5a4;
+      --accent-strong: #83dfc6;
+      --accent-soft: rgba(70, 197, 164, 0.11);
+      --warn: #d9866f;
+      --warn-soft: rgba(217, 134, 111, 0.10);
+      --detail-bg: #111613;
+      --code-bg: #1c2521;
+      --frame-ring: rgba(255, 255, 255, 0.09);
+      --shadow: 0 36px 90px -36px rgba(0, 0, 0, 0.85), 0 2px 10px rgba(0, 0, 0, 0.4);
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0d1210;
+    --surface: #141a17;
+    --ink: #e9efec;
+    --muted: #a0ada8;
+    --faint: #84918c;
+    --line: #27322d;
+    --line-soft: #1b2320;
+    --accent: #46c5a4;
+    --accent-strong: #83dfc6;
+    --accent-soft: rgba(70, 197, 164, 0.11);
+    --warn: #d9866f;
+    --warn-soft: rgba(217, 134, 111, 0.10);
+    --detail-bg: #111613;
+    --code-bg: #1c2521;
+    --frame-ring: rgba(255, 255, 255, 0.09);
+    --shadow: 0 36px 90px -36px rgba(0, 0, 0, 0.85), 0 2px 10px rgba(0, 0, 0, 0.4);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+  button { font: inherit; }
+  .mono { font-family: var(--mono); }
+
+  .page {
+    max-width: 1212px;
+    margin: 0 auto;
+    padding-block: 46px 72px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+
+  /* ── 页头 ───────────────────────────────────────────────── */
+  .page-head {
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font: 500 10.5px/1 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .eyebrow .pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    flex: none;
+  }
+
+  .eyebrow .slash { color: var(--faint); }
+
+  .head-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: end;
+    margin-top: 22px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(34px, 4.4vw, 50px);
+    line-height: 1.05;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .head-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-bottom: 4px;
+  }
+
+  .lede {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.7;
+    color: var(--ink);
+    max-width: 44ch;
+  }
+
+  .sub {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--muted);
+    max-width: 52ch;
+  }
+
+  .meta-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 28px;
+  }
+
+  .meta {
+    font: 500 10.5px/1 var(--mono);
+    letter-spacing: 0.05em;
+    color: var(--faint);
+    padding: 5px 8px;
+    border: 1px solid var(--line-soft);
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .meta-spacer { flex: 1; min-width: 12px; }
+
+  .toggle-label {
+    font: 500 10px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  .seg-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 6px 11px;
+    cursor: pointer;
+  }
+
+  .seg-btn + .seg-btn { border-left: 1px solid var(--line); }
+  .seg-btn.is-on { background: var(--accent-soft); color: var(--accent); }
+  .seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  /* ── 章节 ───────────────────────────────────────────────── */
+  .section { padding-top: 50px; }
+  .section + .section { border-top: 1px solid var(--line-soft); margin-top: 50px; }
+
+  .section-head {
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr) auto;
+    gap: 16px;
+    align-items: start;
+    margin-bottom: 22px;
+  }
+
+  .sec-no {
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    padding-top: 8px;
+  }
+
+  .section-head h2 {
+    margin: 0;
+    font-size: 23px;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .section-head p {
+    margin: 7px 0 0;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--muted);
+    max-width: 72ch;
+  }
+
+  .tag {
+    font: 500 10px/1 var(--mono);
+    letter-spacing: 0.08em;
+    padding: 5px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .tag-warn { color: var(--warn); background: var(--warn-soft); }
+  .tag-rec { color: var(--accent-strong); background: var(--accent-soft); }
+
+  /* ── 量尺 + 窗口实物 ────────────────────────────────────── */
+  .proof { margin: 0; }
+
+  .stage-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+    padding-bottom: 2px;
+  }
+
+  .stage { min-width: 720px; }
+
+  .ruler {
+    position: relative;
+    height: 28px;
+    border-left: 1px solid transparent;
+    border-right: 1px solid transparent;
+  }
+
+  .ruler .tick {
+    position: absolute;
+    bottom: 0;
+    width: 1px;
+    height: 8px;
+    transform: translateX(-0.5px);
+    transition: opacity 0.16s ease;
+  }
+
+  .ruler .tick.axis { left: 50%; background: var(--accent); }
+  .ruler .tick.target { left: var(--target-center, 50%); background: var(--warn); }
+
+  .ruler .tick span {
+    position: absolute;
+    bottom: 11px;
+    font: 500 9.5px/1 var(--mono);
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    transition: opacity 0.16s ease;
+  }
+
+  .ruler .tick.axis span { left: 6px; color: var(--accent); }
+  .ruler .tick.target span { right: 6px; color: var(--warn); }
+
+  .proof:not(.is-measured) .tick.target,
+  .proof:not(.is-measured) .guide-target { opacity: 0; }
+  .proof:not(.is-measured) .offset-badge { visibility: hidden; }
+
+  .offset-badge {
+    position: absolute;
+    right: 0;
+    top: 0;
+    font: 500 9.5px/1 var(--mono);
+    letter-spacing: 0.02em;
+    color: var(--warn);
+    background: var(--warn-soft);
+    padding: 4px 7px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+
+  .offset-badge.is-zero { color: var(--accent); background: var(--accent-soft); }
+
+  /* ── 应用外壳（固定外观，可切深浅） ─────────────────────── */
+  .app,
+  .app-tokens {
+    --wc-w: 102px;
+    --app-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --app-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --a-bg: #0a0a0a;
+    --a-title-top: #121212;
+    --a-title: #181818;
+    --a-border: #262626;
+    --a-line: #222222;
+    --a-text: #ededed;
+    --a-soft: #cfcfcf;
+    --a-muted: #9f9f9f;
+    --a-faint: #7c7c7c;
+    --a-input: #0a0a0a;
+    --a-input-border: #2c2c2c;
+    --a-input-border-hover: #3d3d3d;
+    --a-hover: #1f1f1f;
+    --a-hover-soft: rgba(255, 255, 255, 0.05);
+    --a-row-active: rgba(255, 255, 255, 0.055);
+    --a-kbd: #191919;
+    --a-kbd-border: #303030;
+    --a-activity: #090909;
+    --a-sidebar: #0d0d0d;
+    --a-tab: #0e0e0e;
+    --a-tab-active: #0a0a0a;
+    --a-window-hover: #202020;
+    --a-danger: #e81123;
+    --a-accent: #43c1a0;
+    --a-term-text: #d8d8d8;
+    --a-term-muted: #8a8a8a;
+    --a-term-prompt: #8fb7df;
+    --a-logo-ceramic: #e9eef2;
+    --a-tip-bg: #1d1d1d;
+    --a-tip-border: #343434;
+    --a-tip-text: #d6d6d6;
+    --a-menu-bg: #1c1c1f;
+    --a-menu-border: #2f2f35;
+    --a-menu-hover: #2b2b31;
+    --a-menu-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.32);
+    --a-guide: #43c1a0;
+    --a-guide-warn: #e09078;
+  }
+
+  .app[data-app="light"],
+  .app-tokens[data-app="light"] {
+    --a-bg: #ffffff;
+    --a-title-top: #f6f6f6;
+    --a-title: #efefef;
+    --a-border: #e2e2e2;
+    --a-line: #e6e6e6;
+    --a-text: #181818;
+    --a-soft: #3d3d3d;
+    --a-muted: #666666;
+    --a-faint: #8c8c8c;
+    --a-input: #ffffff;
+    --a-input-border: #d8d8d8;
+    --a-input-border-hover: #bfbfbf;
+    --a-hover: #eaeaea;
+    --a-hover-soft: rgba(0, 0, 0, 0.035);
+    --a-row-active: rgba(0, 0, 0, 0.045);
+    --a-kbd: #f6f6f6;
+    --a-kbd-border: #dedede;
+    --a-activity: #f2f2f2;
+    --a-sidebar: #f7f7f7;
+    --a-tab: #f2f2f2;
+    --a-tab-active: #ffffff;
+    --a-window-hover: #e7e7e7;
+    --a-danger: #e81123;
+    --a-accent: #137a63;
+    --a-term-text: #2b2b2b;
+    --a-term-muted: #737373;
+    --a-term-prompt: #356fa3;
+    --a-logo-ceramic: #26323d;
+    --a-tip-bg: #ffffff;
+    --a-tip-border: #d7d7d7;
+    --a-tip-text: #333333;
+    --a-menu-bg: #ffffff;
+    --a-menu-border: #e2e2e2;
+    --a-menu-hover: #f1f1f1;
+    --a-menu-shadow: 0 14px 36px rgba(15, 23, 20, 0.12), 0 2px 6px rgba(15, 23, 20, 0.06);
+    --a-guide: #137a63;
+    --a-guide-warn: #b3553f;
+  }
+
+  .app-tokens { font-family: var(--app-sans); }
+
+  .app {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--a-bg);
+    color: var(--a-text);
+    font-family: var(--app-sans);
+    box-shadow: 0 0 0 1px var(--frame-ring), var(--shadow);
+    user-select: none;
+  }
+
+  .guide {
+    position: absolute;
+    top: 0;
+    height: 34px;
+    width: 1px;
+    z-index: 4;
+    pointer-events: none;
+  }
+
+  .guide-axis {
+    left: 50%;
+    background: repeating-linear-gradient(to bottom, var(--a-guide) 0 4px, transparent 4px 8px);
+    opacity: 0.9;
+  }
+
+  .guide-target {
+    left: var(--target-center, calc(50% - 48px));
+    background: repeating-linear-gradient(to bottom, var(--a-guide-warn) 0 4px, transparent 4px 8px);
+    opacity: 0.9;
+    transition: opacity 0.16s ease;
+  }
+
+  /* ── 标题栏 ─────────────────────────────────────────────── */
+  .tb {
+    position: relative;
+    height: 34px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding-left: 12px;
+    background: linear-gradient(180deg, var(--a-title-top), var(--a-title));
+    border-bottom: 1px solid var(--a-border);
+    z-index: 2;
+  }
+
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand .logo { width: 18px; height: 18px; color: var(--a-logo-ceramic); flex: none; }
+  .brand-name { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+
+  .winctl {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: 100%;
+    display: flex;
+    z-index: 3;
+  }
+
+  .wc {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    color: var(--a-muted);
+  }
+
+  .wc svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .wc:hover { background: var(--a-window-hover); color: var(--a-text); }
+  .wc.close:hover { background: var(--a-danger); color: #ffffff; }
+
+  .ic {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .kbd {
+    margin-left: auto;
+    flex: none;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 5px;
+    border: 1px solid var(--a-kbd-border);
+    border-radius: 4px;
+    background: var(--a-kbd);
+    color: var(--a-faint);
+    font: 500 9px/1 var(--app-mono);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+
+  /* 现状：搜索框 + 本地 Shell 作为一组居中 */
+  .tb--now .tb-cluster {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    height: 100%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .search {
+    width: 240px;
+    height: 24px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border: 1px solid var(--a-input-border);
+    border-radius: 6px;
+    background: var(--a-input);
+    color: var(--a-muted);
+    font-size: 11px;
+    transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+  }
+
+  .search:hover { border-color: var(--a-input-border-hover); color: var(--a-text); }
+  .search-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .search .ic { width: 14px; height: 14px; }
+
+  .ghost-label {
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border-radius: 6px;
+    color: var(--a-muted);
+    font-size: 11.5px;
+    white-space: nowrap;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .ghost-label .ic { width: 14px; height: 14px; }
+  .ghost-label:hover { background: var(--a-hover); color: var(--a-text); }
+
+  /* 方案 A：搜索框独居中，动作靠右 */
+  .tb--a .search-center,
+  .tb--b .cmdpill {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  .tb-actions {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    right: calc(var(--wc-w) + 10px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .iconbtn {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    color: var(--a-muted);
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .iconbtn .ic { width: 15px; height: 15px; }
+  .iconbtn:hover, .iconbtn.is-hover { background: var(--a-hover); color: var(--a-text); }
+
+  .splitbtn {
+    display: flex;
+    height: 28px;
+    border-radius: 6px;
+  }
+
+  .split-main {
+    width: 28px;
+    display: grid;
+    place-items: center;
+    color: var(--a-muted);
+  }
+
+  .split-main .ic { width: 15px; height: 15px; }
+
+  .split-caret {
+    width: 14px;
+    display: grid;
+    place-items: center;
+    color: var(--a-faint);
+    border-left: 1px solid var(--a-border);
+  }
+
+  .split-caret .ic { width: 10px; height: 10px; }
+  .split-main:hover, .split-caret:hover { background: var(--a-hover); color: var(--a-text); }
+
+  .split-main { border-radius: 6px 0 0 6px; }
+  .split-caret { border-radius: 0 6px 6px 0; }
+
+  /* 菜单展开时，触发钮保持按下态 */
+  .splitbtn.is-open .split-main,
+  .splitbtn.is-open .split-caret,
+  .cmdpill.is-open .pill-term {
+    background: var(--a-hover);
+    color: var(--a-text);
+  }
+
+  .splitbtn.is-open .split-caret { color: var(--a-soft); }
+
+  /* ── WSL 下拉菜单 ───────────────────────────────────────── */
+  .wsl-menu {
+    position: absolute;
+    top: 36px;
+    width: 208px;
+    z-index: 8;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--a-menu-border);
+    border-radius: 8px;
+    background: var(--a-menu-bg);
+    box-shadow: var(--a-menu-shadow);
+    overflow: hidden;
+  }
+
+  /* 右缘对齐触发钮：A 对齐 shell 钮，B 对齐胶囊右端 */
+  .wsl-menu--a { right: calc(var(--wc-w) + 10px); }
+  .wsl-menu--b { right: calc(50% - 160px); }
+
+  .menu-item {
+    height: 26px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    border-radius: 5px;
+    color: var(--a-text);
+    font-size: 11.5px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .menu-item .ic { width: 14px; height: 14px; color: var(--a-muted); }
+  .menu-icon { width: 14px; height: 14px; flex: none; }
+  .menu-item .menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .menu-item.is-hover { background: var(--a-menu-hover); }
+  .menu-item.is-hover .ic { color: var(--a-text); }
+
+  .menu-sep {
+    height: 1px;
+    flex: none;
+    margin: 3px 4px;
+    background: var(--a-border);
+  }
+
+  .open-cap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+    font: 500 10.5px/1.4 var(--mono);
+    letter-spacing: 0.02em;
+    color: var(--muted);
+  }
+
+  .open-tag {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font: 600 10px/1 var(--mono);
+    letter-spacing: 0;
+  }
+
+  .proof--open + .proof--open { margin-top: 26px; }
+
+  /* 方案 B：搜索与本地 Shell 共用一颗胶囊 */
+  .cmdpill {
+    width: 320px;
+    height: 24px;
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--a-input-border);
+    border-radius: 6px;
+    background: var(--a-input);
+    overflow: hidden;
+  }
+
+  .pill-search {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    color: var(--a-muted);
+    font-size: 11px;
+    white-space: nowrap;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .pill-search .ic { width: 14px; height: 14px; }
+  .pill-search .search-text { flex: 1; }
+  .pill-search:hover { background: var(--a-hover-soft); color: var(--a-text); }
+  .pill-search:hover .kbd { color: var(--a-soft); }
+
+  .pill-sep {
+    flex: none;
+    width: 1px;
+    background: var(--a-border);
+    margin: 5px 0;
+  }
+
+  .pill-term {
+    width: 34px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: var(--a-muted);
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .pill-term .ic { width: 15px; height: 15px; }
+  .pill-term:hover { background: var(--a-hover); color: var(--a-text); }
+
+  .pill-term--wsl {
+    width: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .pill-caret {
+    display: grid;
+    place-items: center;
+    height: 14px;
+    padding-left: 4px;
+    border-left: 1px solid var(--a-border);
+    color: var(--a-faint);
+  }
+
+  .pill-caret .ic { width: 10px; height: 10px; }
+
+  /* ── 工作区（只作上下文，不参与评审） ───────────────────── */
+  .workspace {
+    display: grid;
+    grid-template-columns: 38px 190px minmax(0, 1fr);
+    height: 190px;
+    background: var(--a-bg);
+  }
+
+  .activity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 8px 0 7px;
+    background: var(--a-activity);
+    border-right: 1px solid var(--a-line);
+  }
+
+  .act-btn {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    color: var(--a-faint);
+  }
+
+  .act-btn .ic { width: 15px; height: 15px; }
+  .act-btn.active { color: var(--a-accent); background: var(--a-row-active); }
+  .act-bottom { margin-top: auto; }
+
+  .sidebar {
+    min-width: 0;
+    background: var(--a-sidebar);
+    border-right: 1px solid var(--a-line);
+    overflow: hidden;
+  }
+
+  .side-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--a-text);
+  }
+
+  .side-head .mini-chev { margin-left: auto; width: 12px; height: 12px; color: var(--a-faint); }
+
+  .side-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    margin: 0 8px;
+    padding: 0 7px;
+    border: 1px solid var(--a-input-border);
+    border-radius: 5px;
+    background: var(--a-input);
+    color: var(--a-muted);
+    font-size: 10.5px;
+  }
+
+  .side-search .ic { width: 11px; height: 11px; }
+  .side-search .kbd { height: 14px; font-size: 8.5px; margin-left: auto; }
+
+  .side-row, .tree-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 10px;
+    font-size: 11px;
+    color: var(--a-muted);
+  }
+
+  .side-all { margin-top: 5px; color: var(--a-soft); }
+  .tree-head { padding-left: 8px; color: var(--a-soft); }
+  .tree-head .ic { width: 11px; height: 11px; color: var(--a-faint); }
+  .count { margin-left: auto; font-size: 9.5px; color: var(--a-faint); }
+
+  .host-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 25px;
+    padding: 0 10px 0 24px;
+    font-size: 11px;
+    color: var(--a-soft);
+  }
+
+  .host-row.is-active { background: var(--a-row-active); color: var(--a-text); }
+  .dot { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+  .dot-magenta { background: #e42b87; }
+  .dot-sky { background: #4c8dc0; }
+
+  .main { display: flex; flex-direction: column; min-width: 0; background: var(--a-bg); }
+
+  .tabs {
+    display: flex;
+    align-items: stretch;
+    height: 32px;
+    background: var(--a-tab);
+    border-bottom: 1px solid var(--a-line);
+  }
+
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    font-size: 11px;
+    color: var(--a-muted);
+    border-right: 1px solid var(--a-line);
+  }
+
+  .tab.is-active { background: var(--a-tab-active); color: var(--a-text); }
+  .tab .dot { width: 5px; height: 5px; }
+  .tab-x { margin-left: 6px; color: var(--a-faint); font-size: 12px; }
+  .tab-add { display: grid; place-items: center; width: 32px; color: var(--a-faint); font-size: 14px; }
+
+  .term {
+    flex: 1;
+    padding: 9px 12px;
+    font: 400 10.5px/1.72 var(--app-mono);
+    color: var(--a-term-text);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .term .prompt { color: var(--a-term-prompt); }
+  .term .out { color: var(--a-term-muted); }
+
+  .caret {
+    display: inline-block;
+    width: 6px;
+    height: 11px;
+    vertical-align: -1px;
+    background: var(--a-term-text);
+    animation: blink 1.15s steps(1) infinite;
+  }
+
+  @keyframes blink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .caret { animation: none; }
+    * { transition-duration: 0.01ms !important; }
+  }
+
+  /* ── 说明与规格 ─────────────────────────────────────────── */
+  .proof-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    padding-top: 11px;
+  }
+
+  .spec {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    font: 400 10.5px/1.5 var(--mono);
+    color: var(--muted);
+  }
+
+  .spec .k { color: var(--faint); font-size: 9.5px; letter-spacing: 0.04em; }
+  .spec.warn, .spec.warn .k { color: var(--warn); }
+
+  .platform-note {
+    margin: 9px 0 0;
+    font-size: 11.5px;
+    line-height: 1.65;
+    color: var(--muted);
+    max-width: 92ch;
+  }
+
+  .platform-note .k {
+    font: 500 9.5px/1 var(--mono);
+    letter-spacing: 0.06em;
+    color: var(--faint);
+    margin-right: 6px;
+  }
+
+  .notes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin-top: 24px;
+  }
+
+  .note {
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+    min-width: 0;
+  }
+
+  .note .n {
+    display: block;
+    font: 500 9.5px/1 var(--mono);
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
+
+  .note b { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
+  .note p { margin: 0; font-size: 12px; line-height: 1.65; color: var(--muted); }
+
+  /* ── 2× 细节 ────────────────────────────────────────────── */
+  .detail {
+    margin-top: 36px;
+    padding-top: 26px;
+    border-top: 1px solid var(--line-soft);
+  }
+
+  .detail-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+
+  .detail-k {
+    font: 500 10px/1 var(--mono);
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  .detail-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+
+  .detail-head p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    flex: 1;
+    min-width: 220px;
+  }
+
+  .detail-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .detail-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detail-grid--two .zoombox { height: 80px; }
+  .detail-cell { min-width: 0; }
+
+  .detail-cap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font: 500 10.5px/1.4 var(--mono);
+    color: var(--muted);
+    margin-bottom: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .d-num { color: var(--faint); }
+
+  .zoombox {
+    position: relative;
+    height: 128px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--detail-bg);
+    overflow: hidden;
+  }
+
+  .zoom { transform: scale(1.55); transform-origin: top left; }
+
+  .zoom--b {
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%) scale(1.35);
+    transform-origin: top center;
+  }
+
+  .mini-tb {
+    position: relative;
+    width: 220px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    background: linear-gradient(180deg, var(--a-title-top), var(--a-title));
+    border-bottom: 1px solid var(--a-border);
+    border-radius: 3px 3px 0 0;
+  }
+
+  .mini-tb .winctl { position: static; height: 34px; }
+
+  .tooltip-mock {
+    position: absolute;
+    top: 38px;
+    left: 40px;
+    background: var(--a-tip-bg);
+    border: 1px solid var(--a-tip-border);
+    color: var(--a-tip-text);
+    font: 400 10px/1.4 var(--app-sans);
+    padding: 5px 8px;
+    border-radius: 5px;
+    white-space: nowrap;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    z-index: 5;
+  }
+
+  .pill-stage {
+    width: 320px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+  }
+
+  /* ── 取舍 ───────────────────────────────────────────────── */
+  .compare-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+
+  .compare {
+    width: 100%;
+    min-width: 640px;
+    border-collapse: collapse;
+  }
+
+  .compare th,
+  .compare td {
+    padding: 11px 16px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line-soft);
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
+  .compare thead th {
+    font: 500 10px/1.4 var(--mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding-top: 14px;
+    padding-bottom: 12px;
+    white-space: nowrap;
+  }
+
+  .compare tbody th { font-weight: 500; color: var(--muted); white-space: nowrap; }
+  .compare tbody tr:last-child th,
+  .compare tbody tr:last-child td { border-bottom: 0; }
+  .compare .col-a { background: var(--accent-soft); }
+  .compare thead .col-a { color: var(--accent); }
+
+  .mini-rec {
+    display: inline-block;
+    margin-left: 7px;
+    padding: 2px 5px;
+    border-radius: 3px;
+    background: var(--accent);
+    color: var(--bg);
+    font: 500 8.5px/1 var(--mono);
+    letter-spacing: 0.06em;
+    vertical-align: 1px;
+  }
+
+  .verdict-box {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 26px;
+    padding: 22px 24px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px 8px 8px 4px;
+    background: var(--surface);
+  }
+
+  .verdict-mark {
+    font: 500 30px/1 var(--mono);
+    color: var(--accent);
+    align-self: start;
+    padding-top: 1px;
+  }
+
+  .verdict-copy h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .verdict-copy p {
+    margin: 0 0 8px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--ink);
+    max-width: 82ch;
+  }
+
+  .verdict-copy p:last-child { margin-bottom: 0; }
+  .verdict-copy .fine { font-size: 12px; color: var(--muted); }
+
+  .inline-code {
+    font-family: var(--mono);
+    font-size: 0.92em;
+    color: var(--ink);
+    background: var(--code-bg);
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+
+  .page-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 56px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font: 500 10px/1.6 var(--mono);
+    letter-spacing: 0.05em;
+    color: var(--faint);
+  }
+
+  /* ── 响应式 ─────────────────────────────────────────────── */
+  @media (max-width: 980px) {
+    .head-row { grid-template-columns: 1fr; gap: 22px; }
+    .notes { grid-template-columns: 1fr; gap: 14px; }
+    .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .detail-grid--two { grid-template-columns: 1fr; }
+    .verdict-box { grid-template-columns: 1fr; gap: 10px; }
+    .verdict-mark { padding-top: 0; }
+  }
+
+  @media (max-width: 680px) {
+    .page { padding-block: 28px 52px; }
+    .section { padding-top: 36px; }
+    .section + .section { margin-top: 36px; }
+    .section-head { grid-template-columns: 30px minmax(0, 1fr); gap: 10px; }
+    .section-head .tag { grid-column: 2; justify-self: start; margin-top: 2px; }
+    .section-head h2 { font-size: 20px; }
+    .meta-row { gap: 8px; }
+    .meta-spacer { flex-basis: 100%; height: 0; min-width: 0; }
+    .toggle-label { margin-left: 0; }
+    .detail-grid { grid-template-columns: 1fr; }
+    .zoombox { height: 126px; }
+    .detail-grid--two .zoombox { height: 70px; }
+    .zoom--b { transform: translateX(-50%) scale(0.92); }
+    .ruler .tick span { font-size: 9px; }
+    .offset-badge { font-size: 9px; }
+    .compare th, .compare td { padding: 10px 12px; }
+  }
+</style>
+
+<!-- 图标与品牌标 -->
+<svg class="sprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
+  <defs>
+    <linearGradient id="g-logo" x1="100" y1="130" x2="245" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <symbol id="i-logo" viewBox="0 0 512 512">
+      <path d="M 122 148 L 226 212 L 122 276" fill="none" stroke="url(#g-logo)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse cx="368" cy="212" rx="28" ry="58" fill="currentColor"/>
+      <path d="M 96 322 C 168 396 324 396 432 274 C 330 376 186 376 96 322 Z" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-wc-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-wc-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></symbol>
+    <symbol id="i-wc-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.6 7 9 4-1.4 7-4.5 7-9V6l-7-3Z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18Z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+  <header class="page-head">
+    <div class="eyebrow">
+      <span class="pulse"></span>
+      WinSSH Pro
+      <span class="slash">/</span>
+      界面改版
+      <span class="slash">/</span>
+      视觉稿 01
+    </div>
+    <div class="head-row">
+      <h1>标题栏只留<br>一个重心</h1>
+      <div class="head-copy">
+        <p class="lede">命令中心回到窗口中轴，本地 Shell 退到边缘。两条路，研究时推荐 A，最终采用 B。</p>
+        <p class="sub">下面的细线是评审量尺，用来核对中轴，不属于界面。窗口内容只作上下文，不参与评审。</p>
+      </div>
+    </div>
+    <div class="meta-row">
+      <span class="meta">2026.12.03</span>
+      <span class="meta">标题栏 34 px</span>
+      <span class="meta">桌面 1×</span>
+      <span class="meta">Windows 窗口按钮</span>
+      <span class="meta">深色为默认主题</span>
+      <span class="meta-spacer"></span>
+      <span class="toggle-label" id="app-theme-label" title="只切换下方应用窗口的深浅，不改变本页主题">应用主题</span>
+      <div class="seg" role="group" aria-labelledby="app-theme-label">
+        <button type="button" class="seg-btn is-on" data-app-theme="dark" aria-pressed="true">深色</button>
+        <button type="button" class="seg-btn" data-app-theme="light" aria-pressed="false">浅色</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- 00 · 现状 -->
+    <section class="section" id="now">
+      <div class="section-head">
+        <span class="sec-no">00</span>
+        <div>
+          <h2>现状：被整体居中的两个按钮</h2>
+          <p>现在居中的是「搜索框＋本地 Shell」这一整组，不是搜索框本身。标签让两者读起来同权重；有 WSL 时 caret 再让这一组变宽。</p>
+        </div>
+        <span class="tag tag-warn">当前</span>
+      </div>
+
+      <figure class="proof" data-variant="now">
+        <div class="stage-scroll">
+          <div class="stage">
+            <div class="ruler">
+              <div class="tick axis" style="left:50%"><span>窗口中轴</span></div>
+              <div class="tick target"><span>搜索框中心</span></div>
+              <span class="offset-badge">测量中</span>
+            </div>
+            <div class="app" data-app="dark" aria-hidden="true">
+              <div class="tb tb--now">
+                <div class="brand">
+                  <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+                  <span class="brand-name">WinSSH Pro</span>
+                </div>
+                <div class="tb-cluster">
+                  <span class="search" data-measure>
+                    <svg class="ic"><use href="#i-search"/></svg>
+                    <span class="search-text">搜索主机、视图与动作</span>
+                    <span class="kbd">Ctrl K</span>
+                  </span>
+                  <span class="ghost-label">
+                    <svg class="ic"><use href="#i-terminal"/></svg>
+                    <span>本地 Shell</span>
+                  </span>
+                </div>
+                <div class="winctl">
+                  <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                  <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                  <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+                </div>
+              </div>
+
+              <div class="workspace">
+                <div class="activity">
+                  <span class="act-btn active"><svg class="ic"><use href="#i-server"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-shield"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-globe"/></svg></span>
+                  <span class="act-btn act-bottom"><svg class="ic"><use href="#i-settings"/></svg></span>
+                </div>
+                <div class="sidebar">
+                  <div class="side-head">主机 <svg class="ic mini-chev"><use href="#i-chevron-down"/></svg></div>
+                  <div class="side-search">
+                    <svg class="ic"><use href="#i-search"/></svg>
+                    <span>搜索主机</span>
+                    <span class="kbd">Ctrl F</span>
+                  </div>
+                  <div class="side-row side-all"><span>全部</span><span class="count">3</span></div>
+                  <div class="tree-head">
+                    <svg class="ic"><use href="#i-chevron-down"/></svg>
+                    <span>生产环境</span>
+                    <span class="count">2</span>
+                  </div>
+                  <div class="host-row is-active"><span class="dot dot-magenta"></span><span>demo-web-01</span></div>
+                  <div class="host-row"><span class="dot dot-sky"></span><span>demo-db-01</span></div>
+                </div>
+                <div class="main">
+                  <div class="tabs">
+                    <span class="tab is-active"><span class="dot dot-magenta"></span>demo-web-01<span class="tab-x">×</span></span>
+                    <span class="tab-add">+</span>
+                  </div>
+                  <div class="term">
+                    <div><span class="prompt">demo@demo-web-01:~$</span> docker ps --format "table {{.Names}}\t{{.Status}}"</div>
+                    <div class="out">NAMES        STATUS</div>
+                    <div class="out">demo-redis   Up 28 minutes</div>
+                    <div class="out">demo-web     Up 29 minutes</div>
+                    <div><span class="prompt">demo@demo-web-01:~$</span> <span class="caret"></span></div>
+                  </div>
+                </div>
+              </div>
+
+              <span class="guide guide-axis"></span>
+              <span class="guide guide-target"></span>
+            </div>
+          </div>
+        </div>
+        <figcaption class="proof-foot">
+          <span class="spec"><span class="k">搜索</span>240 × 24</span>
+          <span class="spec"><span class="k">本地 Shell</span>图标＋文字标签</span>
+          <span class="spec"><span class="k">居中对象</span>搜索框＋本地 Shell</span>
+          <span class="spec warn"><span class="k">结果</span>搜索框不在中轴上</span>
+        </figcaption>
+      </figure>
+
+      <div class="notes">
+        <div class="note">
+          <span class="n">01 / AXIS</span>
+          <b>中轴偏移</b>
+          <p>居中的是整组元素，搜索框自己永远偏在中线左边。窗口一宽，偏移就被放大。</p>
+        </div>
+        <div class="note">
+          <span class="n">02 / WEIGHT</span>
+          <b>两个重心</b>
+          <p>「本地 Shell」带图标和文字，大小与搜索框相当。两者贴在一起，像一对同级按钮。</p>
+        </div>
+        <div class="note">
+          <span class="n">03 / DRIFT</span>
+          <b>状态漂移</b>
+          <p>有 WSL 发行版时多出一个 caret，整组再次变宽，中轴跟着状态走。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01 · 方案 A -->
+    <section class="section" id="option-a">
+      <div class="section-head">
+        <span class="sec-no">01</span>
+        <div>
+          <h2>方案 A · 三区归位</h2>
+          <p>左边品牌，中间命令中心，右边全局动作。搜索是唯一的中轴，本地 Shell 收成一颗 28px 终端图标。</p>
+        </div>
+        <span class="tag">当时推荐</span>
+      </div>
+
+      <figure class="proof" data-variant="a">
+        <div class="stage-scroll">
+          <div class="stage">
+            <div class="ruler">
+              <div class="tick axis" style="left:50%"><span>窗口中轴</span></div>
+              <div class="tick target"><span>搜索框中心</span></div>
+              <span class="offset-badge">测量中</span>
+            </div>
+            <div class="app" data-app="dark" aria-hidden="true">
+              <div class="tb tb--a">
+                <div class="brand">
+                  <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+                  <span class="brand-name">WinSSH Pro</span>
+                </div>
+                <span class="search search-center" data-measure>
+                  <svg class="ic"><use href="#i-search"/></svg>
+                  <span class="search-text">搜索主机、视图与动作</span>
+                  <span class="kbd">Ctrl K</span>
+                </span>
+                <div class="tb-actions">
+                  <span class="iconbtn" title="打开本地终端（本机 PTY）">
+                    <svg class="ic"><use href="#i-terminal"/></svg>
+                  </span>
+                </div>
+                <div class="winctl">
+                  <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                  <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                  <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+                </div>
+              </div>
+
+              <div class="workspace">
+                <div class="activity">
+                  <span class="act-btn active"><svg class="ic"><use href="#i-server"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-shield"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-globe"/></svg></span>
+                  <span class="act-btn act-bottom"><svg class="ic"><use href="#i-settings"/></svg></span>
+                </div>
+                <div class="sidebar">
+                  <div class="side-head">主机 <svg class="ic mini-chev"><use href="#i-chevron-down"/></svg></div>
+                  <div class="side-search">
+                    <svg class="ic"><use href="#i-search"/></svg>
+                    <span>搜索主机</span>
+                    <span class="kbd">Ctrl F</span>
+                  </div>
+                  <div class="side-row side-all"><span>全部</span><span class="count">3</span></div>
+                  <div class="tree-head">
+                    <svg class="ic"><use href="#i-chevron-down"/></svg>
+                    <span>生产环境</span>
+                    <span class="count">2</span>
+                  </div>
+                  <div class="host-row is-active"><span class="dot dot-magenta"></span><span>demo-web-01</span></div>
+                  <div class="host-row"><span class="dot dot-sky"></span><span>demo-db-01</span></div>
+                </div>
+                <div class="main">
+                  <div class="tabs">
+                    <span class="tab is-active"><span class="dot dot-magenta"></span>demo-web-01<span class="tab-x">×</span></span>
+                    <span class="tab-add">+</span>
+                  </div>
+                  <div class="term">
+                    <div><span class="prompt">demo@demo-web-01:~$</span> docker ps --format "table {{.Names}}\t{{.Status}}"</div>
+                    <div class="out">NAMES        STATUS</div>
+                    <div class="out">demo-redis   Up 28 minutes</div>
+                    <div class="out">demo-web     Up 29 minutes</div>
+                    <div><span class="prompt">demo@demo-web-01:~$</span> <span class="caret"></span></div>
+                  </div>
+                </div>
+              </div>
+
+              <span class="guide guide-axis"></span>
+              <span class="guide guide-target"></span>
+            </div>
+          </div>
+        </div>
+        <figcaption class="proof-foot">
+          <span class="spec"><span class="k">搜索</span>240 × 24</span>
+          <span class="spec"><span class="k">本地 Shell</span>28 × 28</span>
+          <span class="spec"><span class="k">与窗口按钮</span>10 px</span>
+          <span class="spec"><span class="k">中轴偏差</span>0 px</span>
+        </figcaption>
+        <p class="platform-note"><span class="k">跨平台</span>Windows 用三颗 34px 窗口按钮；macOS 红绿灯占左侧 80px，品牌顺延，右侧动作改为距边 12px。中轴按整窗计算，两边一致。</p>
+      </figure>
+
+      <div class="notes">
+        <div class="note">
+          <span class="n">01 / AXIS</span>
+          <b>唯一的中轴</b>
+          <p>搜索框固定 240px，落在窗口中线上。两侧内容怎么变，它都不动。</p>
+        </div>
+        <div class="note">
+          <span class="n">02 / EDGE</span>
+          <b>动作退到边缘</b>
+          <p>本地 Shell 只剩一颗 28px 终端图标，靠右放。悬停出底色和提示，点击开本机 PTY。</p>
+        </div>
+        <div class="note">
+          <span class="n">03 / STATE</span>
+          <b>有 WSL 才长出第二段</b>
+          <p>检测到发行版时，图标右侧才出现 14px caret，变成双段按钮；没有就保持单粒。点 caret 展开的菜单见下一节。</p>
+        </div>
+      </div>
+
+      <div class="detail">
+        <div class="detail-head">
+          <span class="detail-k">细节放大</span>
+          <h3>右侧动作区</h3>
+          <p>默认、有 WSL、悬停三种状态。caret 只属于 WSL；窗口按钮不属于应用动作区。</p>
+        </div>
+        <div class="detail-grid">
+          <div class="detail-cell">
+            <div class="detail-cap"><span class="d-num">01</span> 默认 · 无 WSL</div>
+            <div class="zoombox app-tokens" data-app="dark" aria-hidden="true">
+              <div class="zoom">
+                <div class="mini-tb">
+                  <span class="iconbtn"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                  <div class="winctl">
+                    <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                    <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                    <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="detail-cell">
+            <div class="detail-cap"><span class="d-num">02</span> 有 WSL · 出现 caret</div>
+            <div class="zoombox app-tokens" data-app="dark" aria-hidden="true">
+              <div class="zoom">
+                <div class="mini-tb">
+                  <span class="splitbtn">
+                    <span class="split-main"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                    <span class="split-caret"><svg class="ic"><use href="#i-chevron-down"/></svg></span>
+                  </span>
+                  <div class="winctl">
+                    <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                    <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                    <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="detail-cell">
+            <div class="detail-cap"><span class="d-num">03</span> 悬停 · 底色＋提示</div>
+            <div class="zoombox app-tokens" data-app="dark" aria-hidden="true">
+              <div class="zoom">
+                <div class="mini-tb">
+                  <span class="iconbtn is-hover"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                  <div class="winctl">
+                    <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                    <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                    <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+                  </div>
+                  <span class="tooltip-mock">打开本地终端（本机 PTY）</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 · 方案 B -->
+    <section class="section" id="option-b">
+      <div class="section-head">
+        <span class="sec-no">02</span>
+        <div>
+          <h2>方案 B · 一体的命令栏</h2>
+          <p>搜索和本地 Shell 装进同一颗胶囊。中轴交给整颗胶囊，标题栏中间始终只有一个控件。</p>
+        </div>
+        <span class="tag tag-rec">最终采用</span>
+      </div>
+
+      <figure class="proof" data-variant="b">
+        <div class="stage-scroll">
+          <div class="stage">
+            <div class="ruler">
+              <div class="tick axis" style="left:50%"><span>窗口中轴</span></div>
+              <div class="tick target"><span>命令栏中心</span></div>
+              <span class="offset-badge">测量中</span>
+            </div>
+            <div class="app" data-app="dark" aria-hidden="true">
+              <div class="tb tb--b">
+                <div class="brand">
+                  <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+                  <span class="brand-name">WinSSH Pro</span>
+                </div>
+                <div class="cmdpill" data-measure>
+                  <span class="pill-search">
+                    <svg class="ic"><use href="#i-search"/></svg>
+                    <span class="search-text">搜索主机、视图与动作</span>
+                    <span class="kbd">Ctrl K</span>
+                  </span>
+                  <span class="pill-sep"></span>
+                  <span class="pill-term">
+                    <svg class="ic"><use href="#i-terminal"/></svg>
+                  </span>
+                </div>
+                <div class="winctl">
+                  <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                  <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                  <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+                </div>
+              </div>
+
+              <div class="workspace">
+                <div class="activity">
+                  <span class="act-btn active"><svg class="ic"><use href="#i-server"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-shield"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-globe"/></svg></span>
+                  <span class="act-btn act-bottom"><svg class="ic"><use href="#i-settings"/></svg></span>
+                </div>
+                <div class="sidebar">
+                  <div class="side-head">主机 <svg class="ic mini-chev"><use href="#i-chevron-down"/></svg></div>
+                  <div class="side-search">
+                    <svg class="ic"><use href="#i-search"/></svg>
+                    <span>搜索主机</span>
+                    <span class="kbd">Ctrl F</span>
+                  </div>
+                  <div class="side-row side-all"><span>全部</span><span class="count">3</span></div>
+                  <div class="tree-head">
+                    <svg class="ic"><use href="#i-chevron-down"/></svg>
+                    <span>生产环境</span>
+                    <span class="count">2</span>
+                  </div>
+                  <div class="host-row is-active"><span class="dot dot-magenta"></span><span>demo-web-01</span></div>
+                  <div class="host-row"><span class="dot dot-sky"></span><span>demo-db-01</span></div>
+                </div>
+                <div class="main">
+                  <div class="tabs">
+                    <span class="tab is-active"><span class="dot dot-magenta"></span>demo-web-01<span class="tab-x">×</span></span>
+                    <span class="tab-add">+</span>
+                  </div>
+                  <div class="term">
+                    <div><span class="prompt">demo@demo-web-01:~$</span> docker ps --format "table {{.Names}}\t{{.Status}}"</div>
+                    <div class="out">NAMES        STATUS</div>
+                    <div class="out">demo-redis   Up 28 minutes</div>
+                    <div class="out">demo-web     Up 29 minutes</div>
+                    <div><span class="prompt">demo@demo-web-01:~$</span> <span class="caret"></span></div>
+                  </div>
+                </div>
+              </div>
+
+              <span class="guide guide-axis"></span>
+              <span class="guide guide-target"></span>
+            </div>
+          </div>
+        </div>
+        <figcaption class="proof-foot">
+          <span class="spec"><span class="k">胶囊</span>320 × 24</span>
+          <span class="spec"><span class="k">搜索段</span>自适应</span>
+          <span class="spec"><span class="k">终端段</span>34 / 50 (WSL)</span>
+          <span class="spec"><span class="k">中轴偏差</span>0 px</span>
+        </figcaption>
+      </figure>
+
+      <div class="notes">
+        <div class="note">
+          <span class="n">01 / ONE</span>
+          <b>一颗胶囊</b>
+          <p>搜索段、1px 分隔线、34px 终端段，合计 320px。整颗胶囊作为唯一的中轴锚点。</p>
+        </div>
+        <div class="note">
+          <span class="n">02 / TWO HITS</span>
+          <b>两个热区</b>
+          <p>左边开命令面板，右边开本地 Shell。分隔线是唯一边界，两段各有自己的悬停底色。</p>
+        </div>
+        <div class="note">
+          <span class="n">03 / GROW</span>
+          <b>WSL 只动内部分配</b>
+          <p>有 WSL 时终端段 34 → 50px，胶囊总宽不变，搜索段收窄 16px，标题栏不跟着动。展开后的菜单见下一节。</p>
+        </div>
+      </div>
+
+      <div class="detail">
+        <div class="detail-head">
+          <span class="detail-k">细节放大</span>
+          <h3>胶囊的两段</h3>
+          <p>有 WSL 时只长出一小段 caret，搜索段的文字区自行收窄；两段始终共用同一圈外框。</p>
+        </div>
+        <div class="detail-grid detail-grid--two">
+          <div class="detail-cell">
+            <div class="detail-cap"><span class="d-num">01</span> 无 WSL · 单段终端</div>
+            <div class="zoombox app-tokens" data-app="dark" aria-hidden="true">
+              <div class="zoom zoom--b">
+                <div class="pill-stage">
+                  <div class="cmdpill">
+                    <span class="pill-search">
+                      <svg class="ic"><use href="#i-search"/></svg>
+                      <span class="search-text">搜索主机、视图与动作</span>
+                      <span class="kbd">Ctrl K</span>
+                    </span>
+                    <span class="pill-sep"></span>
+                    <span class="pill-term"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="detail-cell">
+            <div class="detail-cap"><span class="d-num">02</span> 有 WSL · 终端段 + caret</div>
+            <div class="zoombox app-tokens" data-app="dark" aria-hidden="true">
+              <div class="zoom zoom--b">
+                <div class="pill-stage">
+                  <div class="cmdpill">
+                    <span class="pill-search">
+                      <svg class="ic"><use href="#i-search"/></svg>
+                      <span class="search-text">搜索主机、视图与动作</span>
+                      <span class="kbd">Ctrl K</span>
+                    </span>
+                    <span class="pill-sep"></span>
+                    <span class="pill-term pill-term--wsl">
+                      <svg class="ic"><use href="#i-terminal"/></svg>
+                      <span class="pill-caret"><svg class="ic"><use href="#i-chevron-down"/></svg></span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 · WSL 下拉 -->
+    <section class="section" id="wsl-menu">
+      <div class="section-head">
+        <span class="sec-no">03</span>
+        <div>
+          <h2>下拉 · WSL 发行版怎么选</h2>
+          <p>有 WSL 才出现 caret；caret 打开的是同一份菜单。菜单右缘对齐触发钮右缘，向下展开、向左生长，避让窗口按钮。</p>
+        </div>
+        <span class="tag">补充状态</span>
+      </div>
+
+      <figure class="proof proof--open" data-variant="a-open">
+        <div class="open-cap"><span class="open-tag">A</span> 右端动作区 · 菜单展开</div>
+        <div class="stage-scroll">
+          <div class="stage">
+            <div class="ruler">
+              <div class="tick axis" style="left:50%"><span>窗口中轴</span></div>
+              <div class="tick target"><span>搜索框中心</span></div>
+              <span class="offset-badge">测量中</span>
+            </div>
+            <div class="app" data-app="dark" aria-hidden="true">
+              <div class="tb tb--a">
+                <div class="brand">
+                  <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+                  <span class="brand-name">WinSSH Pro</span>
+                </div>
+                <span class="search search-center" data-measure>
+                  <svg class="ic"><use href="#i-search"/></svg>
+                  <span class="search-text">搜索主机、视图与动作</span>
+                  <span class="kbd">Ctrl K</span>
+                </span>
+                <div class="tb-actions">
+                  <span class="splitbtn is-open">
+                    <span class="split-main"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                    <span class="split-caret"><svg class="ic"><use href="#i-chevron-down"/></svg></span>
+                  </span>
+                </div>
+                <div class="winctl">
+                  <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                  <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                  <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+                </div>
+              </div>
+
+              <div class="workspace">
+                <div class="activity">
+                  <span class="act-btn active"><svg class="ic"><use href="#i-server"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-shield"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-globe"/></svg></span>
+                  <span class="act-btn act-bottom"><svg class="ic"><use href="#i-settings"/></svg></span>
+                </div>
+                <div class="sidebar">
+                  <div class="side-head">主机 <svg class="ic mini-chev"><use href="#i-chevron-down"/></svg></div>
+                  <div class="side-search">
+                    <svg class="ic"><use href="#i-search"/></svg>
+                    <span>搜索主机</span>
+                    <span class="kbd">Ctrl F</span>
+                  </div>
+                  <div class="side-row side-all"><span>全部</span><span class="count">3</span></div>
+                  <div class="tree-head">
+                    <svg class="ic"><use href="#i-chevron-down"/></svg>
+                    <span>生产环境</span>
+                    <span class="count">2</span>
+                  </div>
+                  <div class="host-row is-active"><span class="dot dot-magenta"></span><span>demo-web-01</span></div>
+                  <div class="host-row"><span class="dot dot-sky"></span><span>demo-db-01</span></div>
+                </div>
+                <div class="main">
+                  <div class="tabs">
+                    <span class="tab is-active"><span class="dot dot-magenta"></span>demo-web-01<span class="tab-x">×</span></span>
+                    <span class="tab-add">+</span>
+                  </div>
+                  <div class="term">
+                    <div><span class="prompt">demo@demo-web-01:~$</span> docker ps --format "table {{.Names}}\t{{.Status}}"</div>
+                    <div class="out">NAMES        STATUS</div>
+                    <div class="out">demo-redis   Up 28 minutes</div>
+                    <div class="out">demo-web     Up 29 minutes</div>
+                    <div><span class="prompt">demo@demo-web-01:~$</span> <span class="caret"></span></div>
+                  </div>
+                </div>
+              </div>
+
+              <span class="guide guide-axis"></span>
+              <span class="guide guide-target"></span>
+
+              <div class="wsl-menu wsl-menu--a">
+                <span class="menu-item"><svg class="ic"><use href="#i-terminal"/></svg><span class="menu-label">本地 Shell</span></span>
+                <span class="menu-sep"></span>
+                <span class="menu-item is-hover"><span class="menu-icon"></span><span class="menu-label">WSL · Ubuntu-22.04</span></span>
+                <span class="menu-item"><span class="menu-icon"></span><span class="menu-label">WSL · Debian</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption class="proof-foot">
+          <span class="spec"><span class="k">菜单</span>208 × 101</span>
+          <span class="spec"><span class="k">挂点</span>右缘对齐 shell 钮</span>
+          <span class="spec"><span class="k">与窗口按钮</span>10 px</span>
+          <span class="spec"><span class="k">方向</span>向下展开，向左生长</span>
+        </figcaption>
+      </figure>
+
+      <figure class="proof proof--open" data-variant="b-open">
+        <div class="open-cap"><span class="open-tag">B</span> 一体命令栏 · 菜单展开</div>
+        <div class="stage-scroll">
+          <div class="stage">
+            <div class="ruler">
+              <div class="tick axis" style="left:50%"><span>窗口中轴</span></div>
+              <div class="tick target"><span>命令栏中心</span></div>
+              <span class="offset-badge">测量中</span>
+            </div>
+            <div class="app" data-app="dark" aria-hidden="true">
+              <div class="tb tb--b">
+                <div class="brand">
+                  <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+                  <span class="brand-name">WinSSH Pro</span>
+                </div>
+                <div class="cmdpill is-open" data-measure>
+                  <span class="pill-search">
+                    <svg class="ic"><use href="#i-search"/></svg>
+                    <span class="search-text">搜索主机、视图与动作</span>
+                    <span class="kbd">Ctrl K</span>
+                  </span>
+                  <span class="pill-sep"></span>
+                  <span class="pill-term pill-term--wsl">
+                    <svg class="ic"><use href="#i-terminal"/></svg>
+                    <span class="pill-caret"><svg class="ic"><use href="#i-chevron-down"/></svg></span>
+                  </span>
+                </div>
+                <div class="winctl">
+                  <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                  <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                  <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+                </div>
+              </div>
+
+              <div class="workspace">
+                <div class="activity">
+                  <span class="act-btn active"><svg class="ic"><use href="#i-server"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-shield"/></svg></span>
+                  <span class="act-btn"><svg class="ic"><use href="#i-globe"/></svg></span>
+                  <span class="act-btn act-bottom"><svg class="ic"><use href="#i-settings"/></svg></span>
+                </div>
+                <div class="sidebar">
+                  <div class="side-head">主机 <svg class="ic mini-chev"><use href="#i-chevron-down"/></svg></div>
+                  <div class="side-search">
+                    <svg class="ic"><use href="#i-search"/></svg>
+                    <span>搜索主机</span>
+                    <span class="kbd">Ctrl F</span>
+                  </div>
+                  <div class="side-row side-all"><span>全部</span><span class="count">3</span></div>
+                  <div class="tree-head">
+                    <svg class="ic"><use href="#i-chevron-down"/></svg>
+                    <span>生产环境</span>
+                    <span class="count">2</span>
+                  </div>
+                  <div class="host-row is-active"><span class="dot dot-magenta"></span><span>demo-web-01</span></div>
+                  <div class="host-row"><span class="dot dot-sky"></span><span>demo-db-01</span></div>
+                </div>
+                <div class="main">
+                  <div class="tabs">
+                    <span class="tab is-active"><span class="dot dot-magenta"></span>demo-web-01<span class="tab-x">×</span></span>
+                    <span class="tab-add">+</span>
+                  </div>
+                  <div class="term">
+                    <div><span class="prompt">demo@demo-web-01:~$</span> docker ps --format "table {{.Names}}\t{{.Status}}"</div>
+                    <div class="out">NAMES        STATUS</div>
+                    <div class="out">demo-redis   Up 28 minutes</div>
+                    <div class="out">demo-web     Up 29 minutes</div>
+                    <div><span class="prompt">demo@demo-web-01:~$</span> <span class="caret"></span></div>
+                  </div>
+                </div>
+              </div>
+
+              <span class="guide guide-axis"></span>
+              <span class="guide guide-target"></span>
+
+              <div class="wsl-menu wsl-menu--b">
+                <span class="menu-item"><svg class="ic"><use href="#i-terminal"/></svg><span class="menu-label">本地 Shell</span></span>
+                <span class="menu-sep"></span>
+                <span class="menu-item is-hover"><span class="menu-icon"></span><span class="menu-label">WSL · Ubuntu-22.04</span></span>
+                <span class="menu-item"><span class="menu-icon"></span><span class="menu-label">WSL · Debian</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption class="proof-foot">
+          <span class="spec"><span class="k">菜单</span>208 × 101</span>
+          <span class="spec"><span class="k">挂点</span>右缘对齐胶囊右端</span>
+          <span class="spec"><span class="k">方向</span>向下展开，向左生长</span>
+          <span class="spec"><span class="k">搜索段</span>不受影响</span>
+        </figcaption>
+      </figure>
+
+      <div class="notes">
+        <div class="note">
+          <span class="n">01 / ANCHOR</span>
+          <b>右缘对齐，向左生长</b>
+          <p>菜单挂 <span class="inline-code">Anchor::TopRight</span>：右缘贴住触发钮，向下展开。A 的菜单停在窗口按钮左侧 10px，B 的菜单贴在胶囊右端，都不会被按钮区裁掉。</p>
+        </div>
+        <div class="note">
+          <span class="n">02 / TWO HITS</span>
+          <b>图标开默认，caret 开菜单</b>
+          <p>A 的两段各管一件事：点终端图标直接开默认 Shell，点 14px caret 才展开菜单。B 的终端段同理。菜单展开时触发钮保持按下态；选中发行版后菜单收起，开一个新终端标签页。</p>
+        </div>
+        <div class="note">
+          <span class="n">03 / CONTENT</span>
+          <b>先本机，再发行版</b>
+          <p>第一项「本地 Shell」带终端图标；分隔线后按检测顺序列 WSL 发行版，无图标的项也预留同一列，文字对齐。没有 WSL 就没有 caret，也没有这份菜单。</p>
+        </div>
+      </div>
+
+      <p class="platform-note"><span class="k">边界</span>常见 1–3 个发行版时菜单直接铺开；超过 20 项才由组件库转为可滚动，并受窗口半高限制。菜单浮在标题栏下方、工作区之上，不推开任何内容；标题栏不记录上一次的选择，每次都是一次启动。</p>
+    </section>
+
+    <!-- 04 · 取舍 -->
+    <section class="section" id="verdict">
+      <div class="section-head">
+        <span class="sec-no">04</span>
+        <div>
+          <h2>取舍：A 能长大，B 更短</h2>
+          <p>两者都把搜索拉回中轴。差别在动作的归属：A 把动作放在边缘，B 把动作收进命令栏。</p>
+        </div>
+      </div>
+
+      <div class="compare-wrap">
+        <table class="compare">
+          <thead>
+            <tr>
+              <th scope="col">看什么</th>
+              <th scope="col" class="col-a">A · 三区归位<span class="mini-rec">当时推荐</span></th>
+              <th scope="col">B · 一体命令栏<span class="mini-rec">最终采用</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">中轴</th>
+              <td class="col-a">搜索框＝窗口中轴</td>
+              <td>胶囊＝窗口中轴</td>
+            </tr>
+            <tr>
+              <th scope="row">层级</th>
+              <td class="col-a">搜索与全局动作分开</td>
+              <td>两种动作共用一个外壳</td>
+            </tr>
+            <tr>
+              <th scope="row">扩展</th>
+              <td class="col-a">右侧可以继续挂动作</td>
+              <td>每加一个动作，胶囊变长</td>
+            </tr>
+            <tr>
+              <th scope="row">下拉</th>
+              <td class="col-a">右缘对齐 Shell 钮，向左展开</td>
+              <td>右缘对齐胶囊右端，向左展开</td>
+            </tr>
+            <tr>
+              <th scope="row">误触</th>
+              <td class="col-a">低，两个热区隔 10px</td>
+              <td>中，两段只隔 1px 分隔线</td>
+            </tr>
+            <tr>
+              <th scope="row">观感</th>
+              <td class="col-a">中心只剩搜索，安静</td>
+              <td>更紧凑，像一条工具条</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="verdict-box">
+        <div class="verdict-mark">B</div>
+        <div class="verdict-copy">
+          <h3>最终采用 B：一体式命令栏，标题栏中间只留一个重心。</h3>
+          <p>研究阶段更偏向 A 的松量和扩展位；最终按产品取舍选了 B：搜索与本地 Shell 收进同一条 320px 胶囊，两段各自独立命中，WSL 只在终端段右侧长出 caret。代价是后续动作要往胶囊里挤，但「本地 Shell」已补进命令面板，发现性还在；真要再加动作，再回到 A 的三区结构也不迟。</p>
+          <p class="fine">落地：<span class="inline-code">workspace.rs</span> 的 <span class="inline-code">render_title_bar</span> 按整窗中轴补偿，<span class="inline-code">bars/command_bar.rs</span> 持有胶囊本体；未碰 <span class="inline-code">refs/gpui-kit</span>。WSL 菜单右缘对齐胶囊右缘，两段按下态整高；图标钮保留悬停提示与无障碍名。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="page-foot">
+    <span>WinSSH Pro · 标题栏改版视觉稿 v1</span>
+    <span>量尺仅用于评审 · 未改任何源码</span>
+  </footer>
+</div>
+
+<script>
+  (function () {
+    var THEME_KEY = 'winssh-titlebar-preview-app-theme';
+
+    function readTheme() {
+      try {
+        return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+      } catch (error) {
+        return 'dark';
+      }
+    }
+
+    function measureAll() {
+      document.querySelectorAll('.proof').forEach(function (proof) {
+        var app = proof.querySelector('.app');
+        var target = proof.querySelector('[data-measure]');
+        if (!app || !target) return;
+
+        var appRect = app.getBoundingClientRect();
+        var targetRect = target.getBoundingClientRect();
+        if (!appRect.width) return;
+
+        var center = targetRect.left + targetRect.width / 2 - appRect.left;
+        var offset = Math.round(center - appRect.width / 2);
+
+        proof.style.setProperty('--target-center', center + 'px');
+        proof.classList.add('is-measured');
+
+        var badge = proof.querySelector('.offset-badge');
+        if (badge) {
+          var zero = Math.abs(offset) <= 1;
+          badge.classList.toggle('is-zero', zero);
+          badge.textContent = zero
+            ? '中轴偏差 0px'
+            : (offset < 0 ? '偏左 ' + Math.abs(offset) + 'px' : '偏右 ' + offset + 'px');
+        }
+
+        var targetTick = proof.querySelector('.tick.target');
+        var targetGuide = proof.querySelector('.guide-target');
+        if (Math.abs(offset) <= 1) {
+          if (targetTick) targetTick.hidden = true;
+          if (targetGuide) targetGuide.hidden = true;
+        } else {
+          if (targetTick) targetTick.hidden = false;
+          if (targetGuide) targetGuide.hidden = false;
+        }
+      });
+    }
+
+    function applyTheme(theme) {
+      document.querySelectorAll('.app, .app-tokens').forEach(function (frame) {
+        frame.dataset.app = theme;
+      });
+      document.querySelectorAll('[data-app-theme]').forEach(function (button) {
+        var on = button.dataset.appTheme === theme;
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-pressed', String(on));
+      });
+      try {
+        localStorage.setItem(THEME_KEY, theme);
+      } catch (error) {
+        /* 存不了就只在本次会话里记住 */
+      }
+      window.requestAnimationFrame(measureAll);
+    }
+
+    document.querySelectorAll('[data-app-theme]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        applyTheme(button.dataset.appTheme);
+      });
+    });
+
+    applyTheme(readTheme());
+    window.addEventListener('load', measureAll);
+    window.addEventListener('resize', measureAll);
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(measureAll);
+    }
+  })();
+</script>
