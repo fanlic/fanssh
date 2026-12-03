@@ -380,6 +380,8 @@ pub enum HostExplorerEvent {
     Collapse,
     /// 新建一台主机。
     NewHost,
+    /// 分组快照换了（首次加载完成或重新读库）。欢迎页靠它重画光纤。
+    HostsChanged,
 }
 
 pub struct HostExplorerView {
@@ -543,6 +545,7 @@ impl HostExplorerView {
                 this.groups = groups;
                 this.collapsed = this.groups.iter().map(|group| group.name.clone()).collect();
                 this.rebuild_rows(cx);
+                cx.emit(HostExplorerEvent::HostsChanged);
             })
             .ok();
         })
@@ -559,6 +562,7 @@ impl HostExplorerView {
                 Ok(groups) => {
                     this.groups = groups;
                     this.rebuild_rows(cx);
+                    cx.emit(HostExplorerEvent::HostsChanged);
                 }
                 Err(error) => window.push_notification(
                     t!("host_explorer.load_failed", error => format!("{error:#}")),

@@ -145,24 +145,117 @@ sidebar.collapse:
 welcome.title:
   en: Welcome
   zh-CN: 欢迎
-welcome.tagline:
-  en: A fast, native SSH client
-  zh-CN: 原生高性能 SSH 客户端
-welcome.browse_hosts:
-  en: Browse hosts
-  zh-CN: 浏览主机
-welcome.toggle_sidebar:
-  en: Toggle sidebar
-  zh-CN: 切换侧边栏
-welcome.toggle_host_info:
-  en: Toggle host info
-  zh-CN: 切换主机信息
-welcome.open_settings:
-  en: Open settings
-  zh-CN: 打开偏好设置
 welcome.close:
   en: Close welcome page
   zh-CN: 关闭欢迎页
+welcome.eyebrow_ready:
+  en: WELCOME BACK
+  zh-CN: 欢迎回来
+welcome.eyebrow_empty:
+  en: FIRST RUN
+  zh-CN: 第一次启动
+welcome.hero_lead:
+  en: "Distance,"
+  zh-CN: "把距离，"
+welcome.hero_join:
+  en: "into "
+  zh-CN: "接成"
+welcome.hero_accent:
+  en: "one line"
+  zh-CN: "一根线"
+welcome.hero_tail:
+  en: "."
+  zh-CN: "。"
+welcome.hero_empty_lead:
+  en: "The origin is lit,"
+  zh-CN: "起点亮了，"
+welcome.hero_empty_accent:
+  en: "no lines yet."
+  zh-CN: "线还没有。"
+welcome.sub_ready:
+  en: "%{hosts} hosts · %{groups} groups · %{kinds} protocols, all in place."
+  zh-CN: "%{hosts} 台主机、%{groups} 个分组、%{kinds} 种协议，已经就位。"
+welcome.sub_ready_hint:
+  en: The cursor is where they begin.
+  zh-CN: 光标是它们的起点。
+welcome.sub_empty:
+  en: All ten ports are quiet.
+  zh-CN: 十个端口都空着。
+welcome.sub_empty_hint:
+  en: Save your first host to draw the first line.
+  zh-CN: 新建第一台主机，接上第一根线。
+welcome.action_new_host:
+  en: New host
+  zh-CN: 新建主机
+welcome.action_local_shell:
+  en: Local shell
+  zh-CN: 本地 Shell
+welcome.action_session_group:
+  en: Session group
+  zh-CN: 会话组
+welcome.bundles:
+  en: BUNDLES
+  zh-CN: 分组
+welcome.bundles_hint:
+  en: color = group
+  zh-CN: 颜色即分组
+welcome.hosts_count:
+  en: "%{n} HOSTS"
+  zh-CN: "%{n} 台主机"
+welcome.group_count:
+  en: "%{n} hosts"
+  zh-CN: "%{n} 台"
+welcome.group_count_one:
+  en: 1 host
+  zh-CN: 1 台
+welcome.note_lead:
+  en: "No “recents”. "
+  zh-CN: "没有“最近”。"
+welcome.note_emphasis:
+  en: Every line is one you saved.
+  zh-CN: 每一根线，都是你存的。
+welcome.note_empty:
+  en: Nothing is drawn yet. The first line starts with a saved host.
+  zh-CN: 还没有线。第一根线，从新建主机开始。
+welcome.more_hosts:
+  en: "+%{n} more"
+  zh-CN: "+%{n} 台"
+welcome.more_hosts_tooltip:
+  en: Show all hosts
+  zh-CN: 查看全部主机
+welcome.search_placeholder:
+  en: Search hosts, groups, or actions
+  zh-CN: 搜索主机、分组或动作
+welcome.open_command_palette:
+  en: Open command palette
+  zh-CN: 打开命令面板
+welcome.hint_filter:
+  en: Type to filter
+  zh-CN: 输入即筛选
+welcome.hint_select:
+  en: Select
+  zh-CN: 选择
+welcome.hint_connect:
+  en: Connect
+  zh-CN: 连接
+welcome.ports:
+  en: PORTS
+  zh-CN: 端口
+welcome.ports_fixed:
+  en: 10 KINDS · FIXED
+  zh-CN: 十种协议 · 固定
+welcome.foot_hosts:
+  en: HOSTS
+  zh-CN: 主机
+welcome.foot_bundles:
+  en: BUNDLES
+  zh-CN: 分组
+welcome.foot_ports:
+  en: PORTS
+  zh-CN: 协议
+welcome.signature:
+  en: WELCOME / ONE LINE
+  zh-CN: 欢迎 / 一根线
 
 # ── 会话信息栏（终端上沿） ───────────────────────────────────────────────
 session_info.copy_address_tooltip:

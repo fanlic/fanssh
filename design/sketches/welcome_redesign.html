@@ -1,0 +1,1999 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>WinSSH Pro 欢迎页</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* ─────────────────────────────────────────────────────────────
+     设计提案 04 · ONE LINE
+
+     上一版把欢迎页做成了一块安静的终端缓冲区。它诚实，但没有
+     视觉冲击力。这一版仍然不借星图，改用连接本身的材料：
+
+     每台主机是一根光纤；三个分组是三种颜色；十种 HostKind 是
+     右侧的端口排；光标是所有线共同的起点。页面不是一台仪表盘，
+     是一张会发光的连接图。左边是句子，右边是数据。
+
+     底色不另起一套：直接沿用主界面的墨绿黑与中性白；青是主强调，
+     珊瑚只属于“生产环境”这一组数据。
+     ───────────────────────────────────────────────────────────── */
+  :root {
+    --paper: #edf0ed;
+    --paper-2: #f7f9f6;
+    --paper-3: #e5eae6;
+    --ink: #121815;
+    --muted: #56625c;
+    --faint: #77837d;
+    --line: #d6ded8;
+    --line-soft: #e1e7e2;
+    --accent: #0e7a61;
+    --accent-soft: rgba(14, 122, 97, 0.09);
+    --code-bg: #e7ece8;
+    --stage-bg: #e6ebe7;
+    --stage-line: rgba(18, 34, 28, 0.07);
+    --shadow: 0 34px 90px -42px rgba(15, 30, 24, 0.55), 0 2px 8px rgba(15, 30, 24, 0.07);
+    --sans: "IBM Plex Sans", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #0c100e;
+      --paper-2: #121714;
+      --paper-3: #161c18;
+      --ink: #e9efeb;
+      --muted: #a1ada6;
+      --faint: #7e8b84;
+      --line: #252e29;
+      --line-soft: #1a211d;
+      --accent: #49c7a6;
+      --accent-soft: rgba(73, 199, 166, 0.12);
+      --code-bg: #18201c;
+      --stage-bg: #0f1512;
+      --stage-line: rgba(255, 255, 255, 0.05);
+      --shadow: 0 40px 100px -40px rgba(0, 0, 0, 0.9), 0 2px 10px rgba(0, 0, 0, 0.45);
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper: #0c100e;
+    --paper-2: #121714;
+    --paper-3: #161c18;
+    --ink: #e9efeb;
+    --muted: #a1ada6;
+    --faint: #7e8b84;
+    --line: #252e29;
+    --line-soft: #1a211d;
+    --accent: #49c7a6;
+    --accent-soft: rgba(73, 199, 166, 0.12);
+    --code-bg: #18201c;
+    --stage-bg: #0f1512;
+    --stage-line: rgba(255, 255, 255, 0.05);
+    --shadow: 0 40px 100px -40px rgba(0, 0, 0, 0.9), 0 2px 10px rgba(0, 0, 0, 0.45);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.6;
+    padding-left: max(20px, env(safe-area-inset-left, 0px));
+    padding-right: max(20px, env(safe-area-inset-right, 0px));
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mono { font-family: var(--mono); }
+
+  .sheet {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding-block: 44px 76px;
+  }
+
+  /* ── 页头 ───────────────────────────────────────────────── */
+  .page-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: end;
+    padding-bottom: 30px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font: 500 10.5px/1 var(--mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .eyebrow .pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  .page-head h1 {
+    margin: 20px 0 0;
+    font-size: clamp(36px, 5vw, 58px);
+    line-height: 1.06;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+
+  .page-head h1 em {
+    font-style: normal;
+    color: var(--accent);
+  }
+
+  .lede {
+    max-width: 47ch;
+    margin: 16px 0 0;
+    color: var(--muted);
+    font-size: 14.5px;
+    line-height: 1.75;
+    text-wrap: pretty;
+  }
+
+  .head-side {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-bottom: 4px;
+  }
+
+  .head-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 18px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line-soft);
+    font-size: 12px;
+  }
+
+  .head-row .k {
+    font: 500 9.5px/1 var(--mono);
+    letter-spacing: 0.12em;
+    color: var(--faint);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .head-row .v { color: var(--muted); text-align: right; }
+  .head-row .v b { color: var(--ink); font-weight: 500; }
+
+  /* ── 图版通用 ───────────────────────────────────────────── */
+  .figure { margin: 0; }
+  .figure + .figure { margin-top: 54px; }
+
+  .fig-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+    margin-bottom: 12px;
+  }
+
+  .fig-id {
+    font: 500 10px/1 var(--mono);
+    letter-spacing: 0.14em;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+
+  .fig-title { font-size: 13px; font-weight: 500; letter-spacing: 0.01em; }
+  .fig-rule { flex: 1; min-width: 24px; height: 1px; background: var(--line); }
+  .fig-note { font: 400 10px/1 var(--mono); letter-spacing: 0.06em; color: var(--faint); white-space: nowrap; }
+
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--paper-2);
+    gap: 2px;
+  }
+
+  .seg button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--faint);
+    padding: 4px 10px;
+    border-radius: 4px;
+    font: 500 10.5px/1.2 var(--mono);
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .seg button:hover { color: var(--ink); }
+  .seg button.is-on { background: var(--ink); color: var(--paper); }
+
+  .stage-wrap {
+    background: var(--stage-bg);
+    border: 1px solid var(--line);
+    padding: 26px;
+    background-image:
+      linear-gradient(var(--stage-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--stage-line) 1px, transparent 1px);
+    background-size: 40px 40px;
+    position: relative;
+  }
+
+  .stage-wrap::before,
+  .stage-wrap::after {
+    content: "";
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    border-color: var(--faint);
+    border-style: solid;
+    opacity: 0.55;
+    pointer-events: none;
+  }
+  .stage-wrap::before { top: 10px; left: 10px; border-width: 1px 0 0 1px; }
+  .stage-wrap::after { bottom: 10px; right: 10px; border-width: 0 1px 1px 0; }
+
+  .stage-viewport { width: 100%; overflow: hidden; }
+  .stage-scaler { width: 1440px; height: 900px; transform-origin: top left; }
+
+  .fig-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line-soft);
+    font: 400 10.5px/1.5 var(--mono);
+    color: var(--faint);
+  }
+  .fig-foot b { color: var(--muted); font-weight: 500; }
+
+  /* ── 应用窗（与产品 token 对齐） ─────────────────────────── */
+  .app {
+    width: 1440px;
+    height: 900px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--a-win-bg);
+    color: var(--a-fg);
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", -apple-system, "Segoe UI", sans-serif;
+    font-size: 12px;
+    line-height: 1.45;
+    box-shadow: 0 40px 100px -46px rgba(0, 0, 0, 0.75), 0 0 0 1px var(--line);
+  }
+
+  .app[data-app="dark"] {
+    --a-win-bg: #090b0a;
+    --a-chrome: #070908;
+    --a-activity: #080a09;
+    --a-sidebar: #0b0e0c;
+    --a-surface: #121613;
+    --a-surface-2: #171c18;
+    --a-hover: rgba(255, 255, 255, 0.045);
+    --a-border: #1e2420;
+    --a-border-strong: #2b342e;
+    --a-fg: #eef3f0;
+    --a-soft: #c7d1cb;
+    --a-idle: #8a958f;
+    --a-faint: #5c665f;
+    --a-teal: #43c1a0;
+    --a-blue: #0c64c0;
+    --a-magenta: #e42b87;
+    --a-green: #29c231;
+    --a-amber: #d9a03c;
+    --a-coral: #c27e65;
+    --a-sky: #4c8dc0;
+
+    /* 欢迎页与主界面同一套底色：墨绿黑、中性白，
+       青是主强调，珊瑚只留给“生产环境”这一组。 */
+    --w-bg: #090b0a;
+    --w-bg-2: #080a09;
+    --w-fg: #eef3f0;
+    --w-soft: #c7d1cb;
+    --w-muted: #8a958f;
+    --w-faint: #5c665f;
+    --w-line: rgba(238, 243, 240, 0.10);
+    --w-line-soft: rgba(238, 243, 240, 0.055);
+    --w-panel: rgba(238, 243, 240, 0.035);
+    --w-coral: #c27e65;
+    --w-teal: #43c1a0;
+    --w-sky: #4c8dc0;
+    --w-origin: #eef3f0;
+    --w-dot: rgba(238, 243, 240, 0.06);
+    --w-glow: rgba(67, 193, 160, 0.12);
+    --w-glow-strong: rgba(67, 193, 160, 0.22);
+    --w-glow-soft: rgba(67, 193, 160, 0.06);
+    --w-fiber-glow-opacity: 0.5;
+    --w-chip-bg: rgba(9, 11, 10, 0.82);
+  }
+
+  .app[data-app="light"] {
+    --a-win-bg: #fbfcfa;
+    --a-chrome: #f1f3f0;
+    --a-activity: #f1f3f0;
+    --a-sidebar: #f6f8f5;
+    --a-surface: #ffffff;
+    --a-surface-2: #edf1ed;
+    --a-hover: rgba(0, 0, 0, 0.04);
+    --a-border: #e0e5e0;
+    --a-border-strong: #cbd4cd;
+    --a-fg: #141916;
+    --a-soft: #3d4742;
+    --a-idle: #6b766f;
+    --a-faint: #9aa49e;
+    --a-teal: #0f7a62;
+    --a-blue: #0c64c0;
+    --a-magenta: #c21e70;
+    --a-green: #1e9a28;
+    --a-amber: #b57c1f;
+    --a-coral: #b06a4f;
+    --a-sky: #2f6f9e;
+
+    --w-bg: #fbfcfa;
+    --w-bg-2: #f1f3f0;
+    --w-fg: #141916;
+    --w-soft: #3d4742;
+    --w-muted: #6b766f;
+    --w-faint: #9aa49e;
+    --w-line: rgba(20, 25, 22, 0.14);
+    --w-line-soft: rgba(20, 25, 22, 0.075);
+    --w-panel: rgba(255, 255, 255, 0.55);
+    --w-coral: #b06a4f;
+    --w-teal: #0f7a62;
+    --w-sky: #2f6f9e;
+    --w-origin: #141916;
+    --w-dot: rgba(20, 25, 22, 0.075);
+    --w-glow: rgba(15, 122, 98, 0.08);
+    --w-glow-strong: rgba(15, 122, 98, 0.14);
+    --w-glow-soft: rgba(15, 122, 98, 0.04);
+    --w-fiber-glow-opacity: 0.16;
+    --w-chip-bg: rgba(251, 252, 250, 0.84);
+  }
+
+  .app svg.ic {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+
+  /* 标题栏 */
+  .tb {
+    height: 40px;
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 0 10px 0 14px;
+    background: var(--a-chrome);
+    border-bottom: 1px solid var(--a-border);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--a-fg);
+    white-space: nowrap;
+  }
+
+  .brand .logo { width: 18px; height: 18px; color: var(--a-fg); }
+
+  .cmdpill {
+    width: 320px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    background: var(--a-surface);
+    border: 1px solid var(--a-border);
+    border-radius: 999px;
+    color: var(--a-idle);
+    font-size: 11px;
+  }
+
+  .pill-search {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 10px;
+  }
+
+  .pill-search .txt {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kbd {
+    font: 400 9.5px/1 var(--mono);
+    padding: 3px 5px;
+    border: 1px solid var(--a-border);
+    border-radius: 4px;
+    color: var(--a-faint);
+    background: var(--a-surface-2);
+    white-space: nowrap;
+  }
+
+  .pill-sep { width: 1px; height: 13px; background: var(--a-border); flex: none; }
+
+  .pill-term {
+    width: 34px;
+    height: 100%;
+    display: grid;
+    place-items: center;
+    color: var(--a-idle);
+  }
+
+  .winctl { justify-self: end; display: flex; gap: 2px; }
+
+  .wc {
+    width: 34px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    color: var(--a-idle);
+  }
+
+  .wc svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    stroke-linecap: round;
+  }
+
+  .wc.close { color: var(--a-soft); }
+
+  /* 工作区 */
+  .workspace { flex: 1; min-height: 0; display: flex; }
+
+  .activity {
+    width: 48px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 0;
+    background: var(--a-activity);
+    border-right: 1px solid var(--a-border);
+  }
+
+  .act-btn {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    color: var(--a-idle);
+  }
+
+  .act-btn.active {
+    color: var(--a-teal);
+    background: color-mix(in srgb, var(--a-teal) 13%, transparent);
+  }
+
+  .act-btn.bottom { margin-top: auto; }
+
+  /* 侧栏 */
+  .sidebar {
+    width: 248px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 10px 8px;
+    background: var(--a-sidebar);
+    border-right: 1px solid var(--a-border);
+    overflow: hidden;
+  }
+
+  .side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 6px 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--a-fg);
+  }
+
+  .side-head .tools { display: flex; gap: 4px; color: var(--a-idle); }
+
+  .side-search {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    margin-bottom: 3px;
+    border: 1px solid var(--a-border);
+    border-radius: 6px;
+    background: var(--a-surface);
+    color: var(--a-idle);
+    font-size: 10.5px;
+  }
+
+  .side-search .kbd { margin-left: auto; padding: 2px 4px; font-size: 8.5px; }
+
+  .side-filters {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 1px 4px;
+    overflow: hidden;
+  }
+
+  .side-pill {
+    height: 21px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 7px;
+    border: 1px solid var(--a-border);
+    border-radius: 999px;
+    font-size: 9.5px;
+    color: var(--a-idle);
+    white-space: nowrap;
+  }
+
+  .side-pill b { font: 400 8.5px/1 var(--mono); color: var(--a-faint); }
+
+  .side-pill.on {
+    border-color: color-mix(in srgb, var(--a-teal) 42%, transparent);
+    background: color-mix(in srgb, var(--a-teal) 9%, transparent);
+    color: var(--a-soft);
+  }
+
+  .side-pill.on b { color: var(--a-teal); }
+  .side-pill.more { color: var(--a-faint); }
+
+  .tree-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 6px 3px;
+    color: var(--a-idle);
+    font-size: 10.5px;
+    font-weight: 500;
+  }
+
+  .tree-head .ic { width: 11px; height: 11px; }
+
+  .host-line {
+    height: 29px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 7px 0 19px;
+    border-radius: 5px;
+    color: var(--a-soft);
+    font-size: 11.5px;
+  }
+
+  .host-line .kind {
+    margin-left: auto;
+    font: 8px/1 var(--mono);
+    letter-spacing: 0.08em;
+    color: var(--a-faint);
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--a-faint);
+  }
+
+  .dot.teal { background: var(--a-teal); }
+
+  .side-foot {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 7px 2px;
+    border-top: 1px solid var(--a-border);
+    color: var(--a-idle);
+    font: 9.5px var(--mono);
+    letter-spacing: 0.02em;
+  }
+
+  .side-foot .pip {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--a-faint);
+  }
+
+  /* 主区 */
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--a-win-bg);
+  }
+
+  .tabs {
+    height: 38px;
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    padding: 0 8px;
+    background: var(--a-chrome);
+    border-bottom: 1px solid var(--a-border);
+  }
+
+  .tab {
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    color: var(--a-idle);
+    font-size: 11.5px;
+  }
+
+  /* 欢迎页与主界面同底色，活跃标签跟着它走。 */
+  .tab.active {
+    background: var(--w-bg);
+    border-color: var(--a-border);
+    color: var(--w-fg);
+  }
+
+  .tab .x { margin-left: 7px; color: var(--a-faint); font-size: 13px; line-height: 1; }
+
+  .tab-add {
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 3px;
+    border-radius: 5px;
+    color: var(--a-idle);
+  }
+
+  /* ── 欢迎页：ONE LINE ────────────────────────────────────── */
+  .welcome {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+    background: var(--w-bg);
+    color: var(--w-fg);
+  }
+
+  .loom-bg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(42% 46% at 41.8% 75.9%, var(--w-glow), transparent 72%),
+      radial-gradient(70% 55% at 100% 0%, var(--w-glow-soft), transparent 65%),
+      linear-gradient(180deg, var(--w-bg) 0%, var(--w-bg-2) 100%);
+  }
+
+  .loom-dots {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: radial-gradient(var(--w-dot) 1px, transparent 1px);
+    background-size: 26px 26px;
+    opacity: 0.7;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 88%, transparent 100%);
+  }
+
+  .loom-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .fiber {
+    fill: none;
+    stroke-width: 1.35;
+    stroke-linecap: round;
+    opacity: 0.94;
+  }
+
+  .fiber-glow {
+    fill: none;
+    stroke-width: 9;
+    stroke-linecap: round;
+    opacity: var(--w-fiber-glow-opacity);
+    filter: url(#fiberBlur);
+  }
+
+  .fiber .coral, .fiber.coral, .fiber-glow .coral, .fiber-glow.coral { stroke: var(--w-coral); }
+  .fiber .teal, .fiber.teal, .fiber-glow .teal, .fiber-glow.teal { stroke: var(--w-teal); }
+  .fiber .sky, .fiber.sky, .fiber-glow .sky, .fiber-glow.sky { stroke: var(--w-sky); }
+
+  .pulse { opacity: 0.95; }
+  .pulse.coral { fill: var(--w-coral); }
+  .pulse.teal { fill: var(--w-teal); }
+  .pulse.sky { fill: var(--w-sky); }
+
+  /* 左栏 */
+  .loom-head {
+    position: absolute;
+    left: 48px;
+    top: 44px;
+    width: 430px;
+    z-index: 4;
+  }
+
+  .loom-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 500 8.5px/1 var(--mono);
+    letter-spacing: 0.16em;
+    color: var(--w-teal);
+    text-transform: uppercase;
+  }
+
+  .loom-eyebrow .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--w-teal);
+    box-shadow: 0 0 8px var(--w-glow-strong);
+  }
+
+  .loom-eyebrow .meta {
+    margin-left: auto;
+    color: var(--w-faint);
+    letter-spacing: 0.1em;
+  }
+
+  .loom-title {
+    margin: 18px 0 0;
+    font-size: 56px;
+    line-height: 1.08;
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    color: var(--w-fg);
+    text-wrap: balance;
+  }
+
+  .loom-title em {
+    font-style: normal;
+    color: var(--w-teal);
+  }
+
+  .loom-sub {
+    margin: 17px 0 0;
+    max-width: 390px;
+    font-size: 12.5px;
+    line-height: 1.8;
+    color: var(--w-muted);
+  }
+
+  .loom-sub b { color: var(--w-soft); font-weight: 500; }
+  .loom-sub .thin { color: var(--w-faint); }
+
+  .loom-actions {
+    display: flex;
+    gap: 7px;
+    margin-top: 19px;
+  }
+
+  .loom-action {
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    border: 1px solid var(--w-line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--w-soft);
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+
+  .loom-action svg {
+    width: 11px;
+    height: 11px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--w-faint);
+  }
+
+  .loom-action:first-child { border-color: color-mix(in srgb, var(--w-teal) 38%, transparent); }
+  .loom-action:first-child svg { color: var(--w-teal); }
+
+  /* 分组图例：解释线的颜色 */
+  .loom-legend {
+    position: absolute;
+    left: 48px;
+    top: 356px;
+    width: 430px;
+    z-index: 4;
+  }
+
+  .legend-head {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--w-line-soft);
+    font: 500 8px/1 var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--w-faint);
+  }
+
+  .legend-head .label { color: var(--w-teal); }
+  .legend-head .name {
+    font: 10.5px/1 var(--sans);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--w-muted);
+  }
+  .legend-head .count { margin-left: auto; letter-spacing: 0.08em; }
+
+  .legend-row {
+    display: grid;
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 9px;
+    row-gap: 1px;
+    height: 42px;
+    border-bottom: 1px solid var(--w-line-soft);
+  }
+
+  .legend-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    align-self: center;
+  }
+  .legend-dot.coral { background: var(--w-coral); box-shadow: 0 0 8px var(--w-coral); }
+  .legend-dot.teal { background: var(--w-teal); box-shadow: 0 0 8px var(--w-teal); }
+  .legend-dot.sky { background: var(--w-sky); box-shadow: 0 0 8px var(--w-sky); }
+
+  .legend-name {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--w-soft);
+    line-height: 1.3;
+  }
+
+  .legend-mix {
+    grid-column: 2;
+    font: 8px/1.3 var(--mono);
+    letter-spacing: 0.04em;
+    color: var(--w-faint);
+  }
+
+  .legend-count {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    font: 8.5px/1 var(--mono);
+    color: var(--w-muted);
+    white-space: nowrap;
+  }
+
+  /* 诚实的一句话，也给左栏一个呼吸点 */
+  .loom-note {
+    position: absolute;
+    left: 48px;
+    top: 508px;
+    width: 330px;
+    z-index: 4;
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.75;
+    color: var(--w-faint);
+  }
+
+  .loom-note b { color: var(--w-muted); font-weight: 500; }
+
+  /* 提示符 = 所有线的起点 */
+  .loom-prompt {
+    position: absolute;
+    left: 48px;
+    top: 600px;
+    width: 430px;
+    height: 48px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border: 1px solid var(--w-line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--w-panel) 72%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 18px 50px -34px #000;
+  }
+
+  .loom-prompt .prompt-glyph {
+    font: 400 20px/1 var(--mono);
+    color: var(--w-teal);
+    letter-spacing: -0.08em;
+  }
+
+  .loom-prompt .caret {
+    width: 7px;
+    height: 20px;
+    flex: none;
+    background: var(--w-teal);
+    animation: blink 1.1s steps(1) infinite;
+  }
+
+  .loom-prompt .placeholder {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--w-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .loom-prompt .prompt-kbd {
+    border-color: var(--w-line);
+    background: var(--w-panel);
+    color: var(--w-faint);
+    font-size: 8px;
+    margin-right: 9px;
+  }
+
+  .prompt-port {
+    position: absolute;
+    right: -5px;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--w-origin);
+    box-shadow:
+      0 0 0 4px var(--w-glow-soft),
+      0 0 18px var(--w-glow-strong);
+    z-index: 6;
+  }
+
+  .loom-hint {
+    position: absolute;
+    left: 48px;
+    top: 658px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 8.5px/1 var(--mono);
+    color: var(--w-faint);
+  }
+
+  .loom-hint .kbd {
+    border-color: var(--w-line);
+    background: transparent;
+    color: var(--w-faint);
+    font-size: 8px;
+    padding: 2px 5px;
+  }
+
+  .loom-hint .sep { opacity: 0.45; }
+
+  /* 光纤上的主机标签 */
+  .loom-label {
+    position: absolute;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 7px;
+    border: 1px solid var(--w-line);
+    border-radius: 4px;
+    background: var(--w-chip-bg);
+    font: 8px/1 var(--mono);
+    letter-spacing: 0.01em;
+    color: var(--w-soft);
+    white-space: nowrap;
+    box-shadow: 0 6px 24px -18px #000;
+  }
+
+  .loom-label i {
+    width: 5px;
+    height: 5px;
+    flex: none;
+    border-radius: 50%;
+  }
+
+  .loom-label i.coral { background: var(--w-coral); }
+  .loom-label i.teal { background: var(--w-teal); }
+  .loom-label i.sky { background: var(--w-sky); }
+
+  .loom-label b { font-weight: 500; }
+  .loom-label span { color: var(--w-faint); font-size: 6.5px; letter-spacing: 0.08em; }
+
+  /* 右侧端口排 */
+  .port-rail {
+    position: absolute;
+    right: 24px;
+    top: 96px;
+    width: 120px;
+    z-index: 4;
+    border: 1px solid var(--w-line);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--w-bg) 72%, transparent);
+    box-shadow: 0 24px 70px -50px #000;
+  }
+
+  .rail-head {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--w-line);
+    font: 500 8.5px/1 var(--mono);
+    letter-spacing: 0.14em;
+    color: var(--w-muted);
+  }
+
+  .rail-head em {
+    font-style: normal;
+    color: var(--w-teal);
+    letter-spacing: 0.06em;
+  }
+
+  .rail-row {
+    position: relative;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 9px 0 15px;
+    border-bottom: 1px solid var(--w-line-soft);
+    font: 8px/1 var(--mono);
+    letter-spacing: 0.02em;
+    color: var(--w-faint);
+  }
+
+  .rail-row:last-of-type { border-bottom: 0; }
+  .rail-row.last { border-bottom: 0; }
+
+  .rail-row .socket {
+    position: absolute;
+    left: -4px;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    border: 1px solid var(--w-faint);
+    background: var(--w-bg);
+  }
+
+  .rail-row .rail-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rail-row .rail-count {
+    color: var(--w-faint);
+    font-size: 8px;
+  }
+
+  .rail-row.on {
+    color: var(--w-soft);
+    background: color-mix(in srgb, var(--w-fg) 3.2%, transparent);
+  }
+
+  .rail-row.on .socket {
+    border-color: transparent;
+    background: var(--w-origin);
+    box-shadow:
+      0 0 0 3px var(--w-glow-soft),
+      0 0 12px var(--w-glow-strong);
+  }
+
+  .rail-row.on .rail-count { color: var(--w-soft); }
+
+  .rail-row.on::after {
+    content: "";
+    position: absolute;
+    left: 15px;
+    right: 9px;
+    bottom: 10px;
+    height: 1px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--w-fg) 8%, transparent), transparent);
+  }
+
+  .rail-foot {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    border-top: 1px solid var(--w-line);
+    font: 6.5px/1 var(--mono);
+    letter-spacing: 0.16em;
+    color: var(--w-faint);
+    text-transform: uppercase;
+  }
+
+  /* 底部薄栏 */
+  .loom-foot {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 32px;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 0 20px;
+    border-top: 1px solid var(--w-line-soft);
+    background: color-mix(in srgb, var(--w-bg) 82%, transparent);
+    font: 8px/1 var(--mono);
+    letter-spacing: 0.1em;
+    color: var(--w-faint);
+    white-space: nowrap;
+  }
+
+  .loom-foot .left { display: flex; align-items: center; gap: 12px; }
+  .loom-foot .fdot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--w-teal);
+    box-shadow: 0 0 7px var(--w-glow-strong);
+  }
+  .loom-foot b { color: var(--w-muted); font-weight: 500; }
+  .loom-foot .right { letter-spacing: 0.14em; }
+
+  @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+
+  /* ── 说明栏 ─────────────────────────────────────────────── */
+  .notes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 30px;
+    margin-top: 40px;
+    padding-top: 30px;
+    border-top: 1px solid var(--line);
+  }
+
+  .note { display: flex; flex-direction: column; gap: 8px; }
+
+  .note .tag {
+    font: 500 9.5px/1 var(--mono);
+    letter-spacing: 0.14em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+
+  .note b { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+
+  .note p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+
+  /* ── 三种状态 ───────────────────────────────────────────── */
+  .section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 14px;
+  }
+
+  .section-head h2 {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .section-head p {
+    margin: 0;
+    max-width: 46ch;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--muted);
+    text-align: right;
+  }
+
+  .states {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .state {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    background: var(--paper-2);
+    min-width: 0;
+  }
+
+  .state-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line-soft);
+    font: 500 10px/1 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  .state-head .name {
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+    font-weight: 500;
+  }
+
+  .state-head .no { color: var(--accent); }
+
+  .state-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 170px;
+    align-items: center;
+    gap: 10px;
+    min-height: 208px;
+    overflow: hidden;
+    padding: 16px;
+    background:
+      radial-gradient(70% 90% at 16% 66%, rgba(67, 193, 160, 0.10), transparent 60%),
+      #090b0a;
+    color: #eef3f0;
+  }
+
+  .mini-copy {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .mini-eyebrow {
+    font: 500 7.5px/1 var(--mono);
+    letter-spacing: 0.16em;
+    color: #5c665f;
+    text-transform: uppercase;
+  }
+
+  .mini-copy h4 {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.26;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: #eef3f0;
+  }
+
+  .mini-copy h4 em {
+    font-style: normal;
+    color: #43c1a0;
+  }
+
+  .mini-quote {
+    font: 7.5px/1.45 var(--mono);
+    color: #5c665f;
+    letter-spacing: 0.02em;
+  }
+
+  /* 状态卡里的小光纤图 */
+  .mini-loom {
+    width: 100%;
+    max-width: 170px;
+    height: 176px;
+    background: #090b0a;
+    border: 1px solid #242b26;
+    border-radius: 4px;
+    overflow: hidden;
+    box-shadow: 0 14px 34px -24px #000;
+  }
+
+  .mini-loom svg { width: 100%; height: 100%; display: block; }
+
+  .mini-fiber {
+    fill: none;
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    opacity: 0.9;
+  }
+
+  .mini-fiber-glow {
+    fill: none;
+    stroke-width: 5;
+    stroke-linecap: round;
+    opacity: 0.4;
+    filter: url(#miniBlur);
+  }
+
+  .mini-fiber .coral, .mini-fiber.coral, .mini-fiber-glow .coral, .mini-fiber-glow.coral { stroke: #c27e65; }
+  .mini-fiber .teal, .mini-fiber.teal, .mini-fiber-glow .teal, .mini-fiber-glow.teal { stroke: #43c1a0; }
+  .mini-fiber .sky, .mini-fiber.sky, .mini-fiber-glow .sky, .mini-fiber-glow.sky { stroke: #4c8dc0; }
+
+  .mini-origin { fill: #eef3f0; }
+  .mini-origin-halo { fill: rgba(67, 193, 160, 0.22); }
+
+  .mini-tick { stroke: #3a423c; stroke-width: 1; }
+  .mini-tick.on { stroke: #43c1a0; stroke-width: 1.5; }
+  .mini-tick-dot { fill: #43c1a0; }
+  .mini-tick-dot.off { fill: #242b26; }
+
+  .state-cap {
+    margin: 0;
+    padding: 11px 14px 13px;
+    border-top: 1px solid var(--line-soft);
+    font-size: 11.5px;
+    line-height: 1.65;
+    color: var(--muted);
+  }
+
+  /* ── 边界 ───────────────────────────────────────────────── */
+  .boundary-section { margin-top: 54px; padding-top: 30px; border-top: 1px solid var(--line); }
+
+  .boundary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 34px;
+    margin-top: 22px;
+  }
+
+  .boundary h3 { margin: 0 0 7px; font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; }
+
+  .boundary p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 56px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    font: 400 10px/1.5 var(--mono);
+    letter-spacing: 0.05em;
+    color: var(--faint);
+  }
+
+  .foot .dotsep { opacity: 0.5; }
+
+  /* ── 响应式 ─────────────────────────────────────────────── */
+  @media (max-width: 1040px) {
+    .page-head { grid-template-columns: 1fr; gap: 26px; }
+    .head-side { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .head-row { flex-direction: column; gap: 5px; align-items: flex-start; }
+    .head-row .v { text-align: left; }
+    .notes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 24px; }
+    .states { grid-template-columns: 1fr; }
+    .state-stage { min-height: 196px; grid-template-columns: minmax(0, 1fr) 190px; }
+    .mini-loom { max-width: 190px; justify-self: end; }
+    .boundary { grid-template-columns: 1fr; gap: 20px; }
+  }
+
+  @media (max-width: 700px) {
+    .sheet { padding-block: 30px 56px; }
+    .page-head h1 { font-size: 34px; }
+    .head-side { grid-template-columns: 1fr; }
+    .notes { grid-template-columns: 1fr; }
+    .section-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+    .section-head p { text-align: left; }
+    .stage-wrap { padding: 12px; }
+    .fig-note { display: none; }
+    .fig-head { gap: 8px 12px; }
+    .fig-rule { display: none; }
+    .foot { flex-direction: column; align-items: flex-start; }
+  }
+
+  @media (max-width: 520px) {
+    .state-stage { grid-template-columns: minmax(0, 1fr) 130px; padding: 13px; min-height: 190px; }
+    .mini-loom { max-width: 130px; height: 164px; }
+    .mini-copy h4 { font-size: 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+</style>
+
+<!-- 图标与品牌标记 -->
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+  <defs>
+    <linearGradient id="gLogo" x1="100" y1="130" x2="245" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <filter id="miniBlur"><feGaussianBlur stdDeviation="2.4"/></filter>
+  </defs>
+  <symbol id="i-logo" viewBox="0 0 512 512">
+    <path d="M 122 148 L 226 212 L 122 276" fill="none" stroke="url(#gLogo)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="368" cy="212" rx="28" ry="58" fill="currentColor"/>
+    <path d="M 96 322 C 168 396 324 396 432 274 C 330 376 186 376 96 322 Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.4-2.9 7.4-7 9-4.1-1.6-7-4.6-7-9V6z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H21M17 12v3M20 12v2"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-wc-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-wc-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></symbol>
+  <symbol id="i-wc-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+
+<div class="sheet">
+  <header class="page-head">
+    <div>
+      <div class="eyebrow"><span class="pulse"></span>WinSSH Pro · 欢迎页提案 · Proposal 04</div>
+      <h1>把距离，<br><em>接成一根线。</em></h1>
+      <p class="lede">上一版太安静了。欢迎页需要一个自己的乐器：六台主机是六根光纤，三个分组是三束颜色，十种协议是右侧的端口排。光标是它们共同的起点。星图仍然不要，冲击力来自连接本身。</p>
+    </div>
+    <div class="head-side">
+      <div class="head-row"><span class="k">Material</span><span class="v"><b>fiber · port · prompt</b></span></div>
+      <div class="head-row"><span class="k">Data</span><span class="v">hosts · host_groups · HostKind</span></div>
+      <div class="head-row"><span class="k">Not used</span><span class="v">最近连接 · 延迟读数 · 假 LIVE</span></div>
+    </div>
+  </header>
+
+  <figure class="figure" style="margin-top:36px">
+    <div class="fig-head">
+      <span class="fig-id">FIG. 01</span>
+      <span class="fig-title">全窗 · ONE LINE / 6 台主机 · 3 个分组 · 4 个亮端口</span>
+      <span class="fig-rule"></span>
+      <span class="fig-note">1440 × 900 · 100%</span>
+      <div class="seg" role="group" aria-label="切换应用预览主题">
+        <button type="button" class="is-on" data-mock-theme="dark" aria-pressed="true">深色</button>
+        <button type="button" data-mock-theme="light" aria-pressed="false">浅色</button>
+      </div>
+    </div>
+
+    <div class="stage-wrap">
+      <div class="stage-viewport" id="stageViewport">
+        <div class="stage-scaler" id="stageScaler">
+          <div class="app" id="appMock" data-app="dark">
+            <!-- 标题栏 -->
+            <div class="tb">
+              <div class="brand">
+                <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+                <span>WinSSH Pro</span>
+              </div>
+              <div class="cmdpill">
+                <span class="pill-search">
+                  <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+                  <span class="txt">搜索主机、视图与动作</span>
+                  <span class="kbd">Ctrl K</span>
+                </span>
+                <span class="pill-sep"></span>
+                <span class="pill-term" title="本地 Shell">
+                  <svg class="ic" aria-hidden="true"><use href="#i-terminal"/></svg>
+                </span>
+              </div>
+              <div class="winctl" aria-hidden="true">
+                <span class="wc"><svg><use href="#i-wc-min"/></svg></span>
+                <span class="wc"><svg><use href="#i-wc-max"/></svg></span>
+                <span class="wc close"><svg><use href="#i-wc-close"/></svg></span>
+              </div>
+            </div>
+
+            <div class="workspace">
+              <!-- 活动栏 -->
+              <div class="activity" aria-hidden="true">
+                <span class="act-btn active"><svg class="ic"><use href="#i-server"/></svg></span>
+                <span class="act-btn"><svg class="ic"><use href="#i-terminal"/></svg></span>
+                <span class="act-btn"><svg class="ic"><use href="#i-key"/></svg></span>
+                <span class="act-btn"><svg class="ic"><use href="#i-globe"/></svg></span>
+                <span class="act-btn bottom"><svg class="ic"><use href="#i-sliders"/></svg></span>
+              </div>
+
+              <!-- 侧栏 -->
+              <div class="sidebar">
+                <div class="side-head">
+                  <span>主机</span>
+                  <span class="tools">
+                    <svg class="ic" style="width:13px;height:13px" aria-hidden="true"><use href="#i-plus"/></svg>
+                    <svg class="ic" style="width:13px;height:13px" aria-hidden="true"><use href="#i-chevron"/></svg>
+                  </span>
+                </div>
+                <div class="side-search">
+                  <svg class="ic" style="width:12px;height:12px" aria-hidden="true"><use href="#i-search"/></svg>
+                  <span>搜索主机</span>
+                  <span class="kbd">Ctrl F</span>
+                </div>
+                <div class="side-filters">
+                  <span class="side-pill on">全部 <b>6</b></span>
+                  <span class="side-pill">SSH <b>3</b></span>
+                  <span class="side-pill">S3 <b>1</b></span>
+                  <span class="side-pill more">+2 ▾</span>
+                </div>
+
+                <div class="tree-head"><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg><span>生产环境</span></div>
+                <div class="host-line"><span class="dot"></span><span>demo-web-01</span></div>
+                <div class="host-line"><span class="dot"></span><span>demo-db-01</span></div>
+                <div class="host-line"><span class="dot"></span><span>win-dev</span><span class="kind">RDP</span></div>
+
+                <div class="tree-head"><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg><span>边缘节点</span></div>
+                <div class="host-line"><span class="dot"></span><span>tokyo-01</span></div>
+                <div class="host-line"><span class="dot"></span><span>s3-archive</span><span class="kind">S3</span></div>
+
+                <div class="tree-head"><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg><span>实验室</span></div>
+                <div class="host-line"><span class="dot"></span><span>lab-gpu-02</span><span class="kind">VNC</span></div>
+
+                <div class="side-foot"><span class="pip"></span><span>6 台主机 · 3 个分组</span></div>
+              </div>
+
+              <!-- 主区 -->
+              <div class="main">
+                <div class="tabs">
+                  <span class="tab active"><span class="dot teal"></span>欢迎<span class="x">×</span></span>
+                  <span class="tab-add"><svg class="ic" style="width:13px;height:13px" aria-hidden="true"><use href="#i-plus"/></svg></span>
+                </div>
+
+                <div class="welcome">
+                  <div class="loom-bg"></div>
+                  <div class="loom-dots"></div>
+
+                  <!-- 光纤：每一条都从提示符的光口出发 -->
+                  <svg class="loom-svg" viewBox="0 0 1144 822" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <filter id="fiberBlur" x="-20%" y="-20%" width="140%" height="140%">
+                        <feGaussianBlur stdDeviation="5"/>
+                      </filter>
+                    </defs>
+
+                    <g class="fiber-glow">
+                      <path class="coral" d="M478 624 C 590 250, 790 180, 1000 158"/>
+                      <path class="coral" d="M478 624 C 610 280, 810 205, 1000 166"/>
+                      <path class="teal" d="M478 624 C 630 305, 830 230, 1000 174"/>
+                      <path class="teal" d="M478 624 C 650 470, 830 340, 1000 314"/>
+                      <path class="sky" d="M478 624 C 670 590, 840 455, 1000 418"/>
+                      <path class="coral" d="M478 624 C 690 665, 860 505, 1000 470"/>
+                    </g>
+
+                    <g class="fiber">
+                      <path class="coral" d="M478 624 C 590 250, 790 180, 1000 158"/>
+                      <path class="coral" d="M478 624 C 610 280, 810 205, 1000 166"/>
+                      <path class="teal" d="M478 624 C 630 305, 830 230, 1000 174"/>
+                      <path class="teal" d="M478 624 C 650 470, 830 340, 1000 314"/>
+                      <path class="sky" d="M478 624 C 670 590, 840 455, 1000 418"/>
+                      <path class="coral" d="M478 624 C 690 665, 860 505, 1000 470"/>
+                    </g>
+
+                    <!-- 沿线走的一粒光 -->
+                    <circle class="pulse coral" r="1.8">
+                      <animateMotion dur="9s" repeatCount="indefinite" path="M478 624 C 590 250, 790 180, 1000 158"/>
+                    </circle>
+                    <circle class="pulse coral" r="1.6">
+                      <animateMotion dur="11s" repeatCount="indefinite" path="M478 624 C 610 280, 810 205, 1000 166"/>
+                    </circle>
+                    <circle class="pulse teal" r="1.7">
+                      <animateMotion dur="10s" repeatCount="indefinite" path="M478 624 C 630 305, 830 230, 1000 174"/>
+                    </circle>
+                    <circle class="pulse teal" r="1.6">
+                      <animateMotion dur="12s" repeatCount="indefinite" path="M478 624 C 650 470, 830 340, 1000 314"/>
+                    </circle>
+                    <circle class="pulse sky" r="1.7">
+                      <animateMotion dur="10.5s" repeatCount="indefinite" path="M478 624 C 670 590, 840 455, 1000 418"/>
+                    </circle>
+                    <circle class="pulse coral" r="1.6">
+                      <animateMotion dur="11.5s" repeatCount="indefinite" path="M478 624 C 690 665, 860 505, 1000 470"/>
+                    </circle>
+                  </svg>
+
+                  <!-- 句子 -->
+                  <div class="loom-head">
+                    <div class="loom-eyebrow">
+                      <span class="dot"></span>
+                      <span>Welcome back</span>
+                      <span class="meta">v0.9.4</span>
+                    </div>
+                    <h2 class="loom-title">把距离，<br>接成<em>一根线</em>。</h2>
+                    <p class="loom-sub"><b>6</b> 台主机、<b>3</b> 个分组、<b>4</b> 种协议，已经就位。<br><span class="thin">光标是它们的起点。</span></p>
+                    <div class="loom-actions">
+                      <button class="loom-action" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>新建主机</button>
+                      <button class="loom-action" type="button"><svg aria-hidden="true"><use href="#i-terminal"/></svg>本地 Shell</button>
+                      <button class="loom-action" type="button"><svg aria-hidden="true"><use href="#i-layers"/></svg>会话组</button>
+                    </div>
+                  </div>
+
+                  <!-- 三束颜色 -->
+                  <div class="loom-legend">
+                    <div class="legend-head">
+                      <span class="label">Bundles</span>
+                      <span class="name">三束颜色</span>
+                      <span class="count">6 HOSTS</span>
+                    </div>
+                    <div class="legend-row">
+                      <span class="legend-dot coral"></span>
+                      <span class="legend-name">生产环境</span>
+                      <span class="legend-count">3 台</span>
+                      <span class="legend-mix">SSH 2 · RDP 1</span>
+                    </div>
+                    <div class="legend-row">
+                      <span class="legend-dot teal"></span>
+                      <span class="legend-name">边缘节点</span>
+                      <span class="legend-count">2 台</span>
+                      <span class="legend-mix">SSH 1 · S3 1</span>
+                    </div>
+                    <div class="legend-row">
+                      <span class="legend-dot sky"></span>
+                      <span class="legend-name">实验室</span>
+                      <span class="legend-count">1 台</span>
+                      <span class="legend-mix">VNC 1</span>
+                    </div>
+                  </div>
+
+                  <p class="loom-note">没有“最近”。<b>每一根线，都是你存的。</b></p>
+
+                  <!-- 提示符：起点与输入 -->
+                  <div class="loom-prompt">
+                    <span class="prompt-glyph">❯</span>
+                    <span class="caret"></span>
+                    <span class="placeholder">搜索主机、分组或动作</span>
+                    <span class="kbd prompt-kbd">Ctrl K</span>
+                    <span class="prompt-port" title="LOCAL ORIGIN"></span>
+                  </div>
+                  <div class="loom-hint">
+                    <span>输入即筛选</span>
+                    <span class="sep">·</span>
+                    <span class="kbd">↑↓</span><span>选择</span>
+                    <span class="kbd">↵</span><span>连接</span>
+                  </div>
+
+                  <!-- 六台主机沿各自的线 -->
+                  <div class="loom-label" style="left: 560px; top: 372px;"><i class="coral"></i><b>demo-web-01</b><span>SSH</span></div>
+                  <div class="loom-label" style="left: 650px; top: 300px;"><i class="coral"></i><b>demo-db-01</b><span>SSH</span></div>
+                  <div class="loom-label" style="left: 742px; top: 258px;"><i class="teal"></i><b>tokyo-01</b><span>SSH</span></div>
+                  <div class="loom-label" style="left: 690px; top: 398px;"><i class="teal"></i><b>s3-archive</b><span>S3</span></div>
+                  <div class="loom-label" style="left: 724px; top: 496px;"><i class="sky"></i><b>lab-gpu-02</b><span>VNC</span></div>
+                  <div class="loom-label" style="left: 700px; top: 580px;"><i class="coral"></i><b>win-dev</b><span>RDP</span></div>
+
+                  <!-- 右侧端口排 -->
+                  <div class="port-rail">
+                    <div class="rail-head"><span>PORTS</span><em>4 / 10</em></div>
+                    <div class="rail-row on"><span class="socket"></span><span class="rail-name">SSH</span><span class="rail-count">3</span></div>
+                    <div class="rail-row"><span class="socket"></span><span class="rail-name">SFTP</span><span class="rail-count">—</span></div>
+                    <div class="rail-row"><span class="socket"></span><span class="rail-name">FTP</span><span class="rail-count">—</span></div>
+                    <div class="rail-row on"><span class="socket"></span><span class="rail-name">S3</span><span class="rail-count">1</span></div>
+                    <div class="rail-row"><span class="socket"></span><span class="rail-name">WebDAV</span><span class="rail-count">—</span></div>
+                    <div class="rail-row on"><span class="socket"></span><span class="rail-name">VNC</span><span class="rail-count">1</span></div>
+                    <div class="rail-row on"><span class="socket"></span><span class="rail-name">RDP</span><span class="rail-count">1</span></div>
+                    <div class="rail-row"><span class="socket"></span><span class="rail-name">Telnet</span><span class="rail-count">—</span></div>
+                    <div class="rail-row"><span class="socket"></span><span class="rail-name">Serial</span><span class="rail-count">—</span></div>
+                    <div class="rail-row last"><span class="socket"></span><span class="rail-name">EasyTier</span><span class="rail-count">—</span></div>
+                    <div class="rail-foot">Ten kinds · fixed order</div>
+                  </div>
+
+                  <div class="loom-foot">
+                    <span class="left">
+                      <span class="fdot"></span>
+                      <span><b>06</b> HOSTS</span>
+                      <span><b>03</b> BUNDLES</span>
+                      <span><b>04 / 10</b> PORTS</span>
+                    </span>
+                    <span class="right">WELCOME / ONE LINE</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <figcaption class="fig-foot">
+      <span><b>光纤</b> 6 根</span>
+      <span><b>分组</b> 3 束</span>
+      <span><b>端口</b> 10 个 · 4 亮</span>
+      <span><b>起点</b> 提示符光口 (478, 624)</span>
+      <span><b>端口排</b> 120 × 584</span>
+      <span><b>数据</b> hosts · host_groups · HostKind</span>
+    </figcaption>
+  </figure>
+
+  <div class="notes">
+    <div class="note">
+      <span class="tag">01 / One Origin</span>
+      <b>六根线，一个起点</b>
+      <p>所有光纤都从本地提示符的光口出发，不是主机互连；这是 SSH 的真实拓扑。左边是句子，右边是由数据长出来的画。</p>
+    </div>
+    <div class="note">
+      <span class="tag">02 / Color = Group</span>
+      <b>光纤的颜色只讲分组</b>
+      <p>珊瑚是生产环境，青是边缘节点，天蓝是实验室；右侧端口排只讲协议。光纤的颜色和端口的状态是两种编码，不混用。</p>
+    </div>
+    <div class="note">
+      <span class="tag">03 / Lit = Present</span>
+      <b>亮的必须是真的</b>
+      <p>十种 HostKind 按固定顺序铺开，亮的四种是库里真有的协议，数字是主机数。没有流量、没有延迟、没有假的 LIVE。</p>
+    </div>
+    <div class="note">
+      <span class="tag">04 / Click = Connect</span>
+      <b>线是导航，不是装饰</b>
+      <p>每根光纤都带主机名，点它就是连接；输入时只有匹配的那根还亮着，其余退到背景。可视化的每一笔都能点。</p>
+    </div>
+  </div>
+
+  <section class="figure" style="margin-top:54px" aria-labelledby="statesTitle">
+    <div class="section-head">
+      <h2 id="statesTitle">三种状态</h2>
+      <p>同一张连接图，只换亮着的线。空库时起点独亮，输入时只剩一根，就绪时六根各归其组。</p>
+    </div>
+
+    <div class="states">
+      <!-- A · 空库 -->
+      <article class="state">
+        <header class="state-head"><span class="no">A</span><span class="name">空库</span><span style="margin-left:auto">Empty</span></header>
+        <div class="state-stage">
+          <div class="mini-copy">
+            <span class="mini-eyebrow">First Run</span>
+            <h4>起点亮了，<br><em>线还没有。</em></h4>
+            <div class="mini-quote">十个端口都空着。</div>
+          </div>
+          <div class="mini-loom">
+            <svg viewBox="0 0 170 180" aria-hidden="true">
+              <circle class="mini-origin-halo" cx="14" cy="118" r="12"/>
+              <circle class="mini-origin" cx="14" cy="118" r="3"/>
+              <g>
+                <line class="mini-tick" x1="154" x2="164" y1="24" y2="24"/><circle class="mini-tick-dot off" cx="159" cy="24" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="40" y2="40"/><circle class="mini-tick-dot off" cx="159" cy="40" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="56" y2="56"/><circle class="mini-tick-dot off" cx="159" cy="56" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="72" y2="72"/><circle class="mini-tick-dot off" cx="159" cy="72" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="88" y2="88"/><circle class="mini-tick-dot off" cx="159" cy="88" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="104" y2="104"/><circle class="mini-tick-dot off" cx="159" cy="104" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="120" y2="120"/><circle class="mini-tick-dot off" cx="159" cy="120" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="136" y2="136"/><circle class="mini-tick-dot off" cx="159" cy="136" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="152" y2="152"/><circle class="mini-tick-dot off" cx="159" cy="152" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="168" y2="168"/><circle class="mini-tick-dot off" cx="159" cy="168" r="2"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <p class="state-cap">空库不是空白：起点在发光，十个端口全暗，第一根线等你接上。</p>
+      </article>
+
+      <!-- B · 输入 -->
+      <article class="state">
+        <header class="state-head"><span class="no">B</span><span class="name">输入</span><span style="margin-left:auto">Filter</span></header>
+        <div class="state-stage">
+          <div class="mini-copy">
+            <span class="mini-eyebrow">Query · tok</span>
+            <h4>六根线里，<br><em>只剩一根还亮。</em></h4>
+            <div class="mini-quote">回车直接连接。</div>
+          </div>
+          <div class="mini-loom">
+            <svg viewBox="0 0 170 180" aria-hidden="true">
+              <circle class="mini-origin-halo" cx="14" cy="118" r="12"/>
+              <path class="mini-fiber-glow teal" d="M14 118 C 50 60, 110 20, 158 24"/>
+              <path class="mini-fiber teal" d="M14 118 C 50 60, 110 20, 158 24"/>
+              <circle class="mini-origin" cx="14" cy="118" r="3"/>
+              <g>
+                <line class="mini-tick on" x1="154" x2="164" y1="24" y2="24"/><circle class="mini-tick-dot" cx="159" cy="24" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="40" y2="40"/><circle class="mini-tick-dot off" cx="159" cy="40" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="56" y2="56"/><circle class="mini-tick-dot off" cx="159" cy="56" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="72" y2="72"/><circle class="mini-tick-dot off" cx="159" cy="72" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="88" y2="88"/><circle class="mini-tick-dot off" cx="159" cy="88" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="104" y2="104"/><circle class="mini-tick-dot off" cx="159" cy="104" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="120" y2="120"/><circle class="mini-tick-dot off" cx="159" cy="120" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="136" y2="136"/><circle class="mini-tick-dot off" cx="159" cy="136" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="152" y2="152"/><circle class="mini-tick-dot off" cx="159" cy="152" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="168" y2="168"/><circle class="mini-tick-dot off" cx="159" cy="168" r="2"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <p class="state-cap">输入 tok，只有 tokyo-01 那根线还亮着；十种端口里也只剩 SSH 一个端点。</p>
+      </article>
+
+      <!-- C · 就绪 -->
+      <article class="state">
+        <header class="state-head"><span class="no">C</span><span class="name">就绪</span><span style="margin-left:auto">Ready</span></header>
+        <div class="state-stage">
+          <div class="mini-copy">
+            <span class="mini-eyebrow">Home</span>
+            <h4>六台机器，<br><em>三束颜色。</em></h4>
+            <div class="mini-quote">四个端口亮着。</div>
+          </div>
+          <div class="mini-loom">
+            <svg viewBox="0 0 170 180" aria-hidden="true">
+              <circle class="mini-origin-halo" cx="14" cy="118" r="12"/>
+              <g class="mini-fiber-glow">
+                <path class="coral" d="M14 118 C 50 60, 110 20, 158 24"/>
+                <path class="coral" d="M14 118 C 55 70, 115 30, 158 34"/>
+                <path class="teal" d="M14 118 C 60 80, 120 40, 158 44"/>
+                <path class="teal" d="M14 118 C 65 105, 120 78, 158 72"/>
+                <path class="sky" d="M14 118 C 60 130, 120 110, 158 104"/>
+                <path class="coral" d="M14 118 C 65 140, 120 126, 158 120"/>
+              </g>
+              <g class="mini-fiber">
+                <path class="coral" d="M14 118 C 50 60, 110 20, 158 24"/>
+                <path class="coral" d="M14 118 C 55 70, 115 30, 158 34"/>
+                <path class="teal" d="M14 118 C 60 80, 120 40, 158 44"/>
+                <path class="teal" d="M14 118 C 65 105, 120 78, 158 72"/>
+                <path class="sky" d="M14 118 C 60 130, 120 110, 158 104"/>
+                <path class="coral" d="M14 118 C 65 140, 120 126, 158 120"/>
+              </g>
+              <circle class="mini-origin" cx="14" cy="118" r="3"/>
+              <g>
+                <line class="mini-tick on" x1="154" x2="164" y1="24" y2="24"/><circle class="mini-tick-dot" cx="159" cy="24" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="40" y2="40"/><circle class="mini-tick-dot off" cx="159" cy="40" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="56" y2="56"/><circle class="mini-tick-dot off" cx="159" cy="56" r="2"/>
+                <line class="mini-tick on" x1="154" x2="164" y1="72" y2="72"/><circle class="mini-tick-dot" cx="159" cy="72" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="88" y2="88"/><circle class="mini-tick-dot off" cx="159" cy="88" r="2"/>
+                <line class="mini-tick on" x1="154" x2="164" y1="104" y2="104"/><circle class="mini-tick-dot" cx="159" cy="104" r="2"/>
+                <line class="mini-tick on" x1="154" x2="164" y1="120" y2="120"/><circle class="mini-tick-dot" cx="159" cy="120" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="136" y2="136"/><circle class="mini-tick-dot off" cx="159" cy="136" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="152" y2="152"/><circle class="mini-tick-dot off" cx="159" cy="152" r="2"/>
+                <line class="mini-tick" x1="154" x2="164" y1="168" y2="168"/><circle class="mini-tick-dot off" cx="159" cy="168" r="2"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <p class="state-cap">四个端口亮着，六根线各归其组；这就是这一页的全部数据，没有一条是编的。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="boundary-section" aria-labelledby="boundaryTitle">
+    <div class="section-head">
+      <h2 id="boundaryTitle">克制的部分</h2>
+      <p>这一版很亮，但只亮该亮的东西。</p>
+    </div>
+    <div class="boundary">
+      <div>
+        <h3>不造星图</h3>
+        <p>没有轨道、星点、星座。线是连接，起点是光标。未来感来自一根从你手边出发的光纤，不来自一片星空。</p>
+      </div>
+      <div>
+        <h3>不造读数</h3>
+        <p>没有最近连接，也没有延迟；端口排只统计保存过的东西。线上的光在走，但它不代表带宽或流量，只是“这里有一条路”。</p>
+      </div>
+      <div>
+        <h3>不造热闹</h3>
+        <p>六根光纤，四个亮端口，一个光标。静止帧完整；动画只是沿线走的一粒光，不抢键盘的注意力。</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>WINSSH PRO <span class="dotsep">/</span> WELCOME PROPOSAL 04 · ONE LINE</span>
+    <span>1440 × 900 <span class="dotsep">·</span> 2026.12 <span class="dotsep">·</span> 视觉稿，待实现</span>
+  </footer>
+</div>
+
+<script>
+  (function () {
+    var viewport = document.getElementById('stageViewport');
+    var scaler = document.getElementById('stageScaler');
+
+    function fit() {
+      if (!viewport || !scaler) return;
+      var available = viewport.clientWidth;
+      var scale = Math.min(1, available / 1440);
+      scaler.style.transform = 'scale(' + scale + ')';
+      viewport.style.height = Math.round(900 * scale) + 'px';
+    }
+
+    if (typeof ResizeObserver !== 'undefined' && viewport) {
+      new ResizeObserver(fit).observe(viewport);
+    }
+    window.addEventListener('resize', fit);
+    fit();
+
+    var app = document.getElementById('appMock');
+    var buttons = document.querySelectorAll('[data-mock-theme]');
+
+    function setTheme(mode, persist) {
+      if (!app) return;
+      app.setAttribute('data-app', mode);
+      buttons.forEach(function (button) {
+        var on = button.getAttribute('data-mock-theme') === mode;
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      if (persist) {
+        try { localStorage.setItem('winssh-welcome-mock-theme', mode); } catch (e) {}
+      }
+    }
+
+    buttons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        setTheme(button.getAttribute('data-mock-theme'), true);
+      });
+    });
+
+    try {
+      var saved = localStorage.getItem('winssh-welcome-mock-theme');
+      if (saved === 'light' || saved === 'dark') setTheme(saved, false);
+    } catch (e) {}
+
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.querySelectorAll('svg').forEach(function (svg) {
+        if (typeof svg.pauseAnimations === 'function') svg.pauseAnimations();
+      });
+    }
+  })();
+</script>

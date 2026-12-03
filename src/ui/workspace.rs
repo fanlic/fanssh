@@ -229,8 +229,8 @@ impl Workspace {
         cx.subscribe_in(
             &welcome,
             window,
-            |this, welcome, event: &WelcomeEvent, window, cx| {
-                if matches!(event, WelcomeEvent::Close) {
+            |this, welcome, event: &WelcomeEvent, window, cx| match event {
+                WelcomeEvent::Close => {
                     let dock_area = this.dock_area.clone();
                     let welcome = welcome.clone();
                     window.defer(cx, move |window, cx| {
@@ -239,6 +239,18 @@ impl Workspace {
                         });
                     });
                 }
+                WelcomeEvent::OpenHost(host) => this
+                    .host_explorer
+                    .update(cx, |explorer, cx| explorer.open_host(host, window, cx)),
+                WelcomeEvent::OpenCommandPalette => this.open_command_palette(window, cx),
+                WelcomeEvent::NewHost => this
+                    .host_explorer
+                    .update(cx, |explorer, cx| explorer.new_host(window, cx)),
+                WelcomeEvent::OpenLocalShell => this.open_local_shell(window, cx),
+                WelcomeEvent::NewSessionGroup => {
+                    this.open_new_session_group(Vec::new(), window, cx);
+                }
+                WelcomeEvent::ShowHosts => this.show_view(SidebarView::Hosts, cx),
             },
         )
         .detach();
@@ -251,17 +263,27 @@ impl Workspace {
                 cx,
             )
         });
+        let welcome_for_hosts = welcome.clone();
         cx.subscribe_in(
             &host_explorer,
             window,
-            |this, _, event: &HostExplorerEvent, window, cx| match event {
+            move |this, _, event: &HostExplorerEvent, window, cx| match event {
                 HostExplorerEvent::Collapse => this.toggle_sidebar(cx),
                 HostExplorerEvent::NewHost => this
                     .host_explorer
                     .update(cx, |explorer, cx| explorer.new_host(window, cx)),
+                HostExplorerEvent::HostsChanged => {
+                    let groups = this.host_explorer.read(cx).groups().to_vec();
+                    welcome_for_hosts
+                        .update(cx, |welcome, cx| welcome.set_groups(groups, cx));
+                }
             },
         )
         .detach();
+        // 首次加载是异步的，HostsChanged 会把它递过来；这里先喂一份当前快照，
+        // 免得面板在事件到达前的一两帧里还是空的。
+        let groups = host_explorer.read(cx).groups().to_vec();
+        welcome.update(cx, |welcome, cx| welcome.set_groups(groups, cx));
 
         let credential_vault =
             cx.new(|cx| CredentialVaultView::new(credential_service.clone(), window, cx));
