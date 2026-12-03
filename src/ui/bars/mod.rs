@@ -3,21 +3,21 @@
 //! 它们的位置、尺寸与条目顺序不随内容变化，只表达"现在在哪儿"和"能做什么"，
 //! 本身不放业务内容：[`ActivityBar`] 是窗口最左边那条全局导航，
 //! [`SessionActivityBar`] 是它镜像到最右边的会话导航，
-//! [`CommandCenterBar`] 是标题栏正中那一段入口，
+//! [`CommandBar`] 是标题栏正中那一段入口（命令中心 + 本地 Shell），
 //! [`SessionInfoBar`] 与 [`SessionStatusBar`] 是终端的上下两沿。
 //!
 //! 后两条贴的是面板的边缘而不是窗口的，但性质是一样的：它们是那个面板的
 //! chrome，内容再怎么滚、终端再怎么刷屏，它们都待在原处。
 
 mod activity_bar;
-mod command_center;
+mod command_bar;
 mod session_activity_bar;
 mod session_group;
 mod session_info;
 mod session_status;
 
 pub use activity_bar::{ActivityAction, ActivityBar};
-pub use command_center::CommandCenterBar;
+pub use command_bar::CommandBar;
 pub use session_activity_bar::SessionActivityBar;
 pub use session_group::{GroupLayoutMode, SessionGroupBar};
 pub use session_info::SessionInfoBar;

@@ -1,7 +1,7 @@
-//! 命令面板：标题栏 [`crate::ui::bars::CommandCenterBar`]（看起来像输入框的按钮）
+//! 命令面板：标题栏 [`crate::ui::bars::CommandBar`] 的搜索段（看起来像输入框的按钮）
 //! 打开的那一层，严格按组件库文档「In a Dialog」模式实现。
 //!
-//! 触发器为 `Button` 样式组件（模拟输入框外观，`ButtonCustomVariant` 压色），
+//! 搜索段是 `Button` 样式组件（`ButtonCustomVariant` 压色，模拟输入框外观），
 //! 弹层按文档 In a Dialog 模式 window.open_dialog + dialog.content +
 //! Command::new + bordered(false) 等实现，详见
 //! <https://gpui-kit.com/docs/components/command>。
@@ -29,7 +29,9 @@ use crate::{
     ui::{
         theme::{AppIcon, palette},
         views::{SessionTool, SidebarView},
-        workspace::{OpenLlmConfigWindow, OpenSettingsWindow, OpenVaultWindow, ToggleSidebar},
+        workspace::{
+            OpenLlmConfigWindow, OpenLocalShell, OpenSettingsWindow, OpenVaultWindow, ToggleSidebar,
+        },
     },
 };
 use rust_i18n::t;
@@ -313,8 +315,8 @@ fn view_commands() -> Vec<PaletteCommand> {
         .collect()
 }
 
-/// 全局动作。前三条这个应用还没有 Action，走事件；后三条已经有绑定，
-/// 挂 Action 交给组件派发，行尾那个键位提示也就跟着来了。
+/// 全局动作。新建类还没有 Action，走事件；其余已经绑定，挂 Action 交给
+/// 组件派发，行尾那个键位提示也就跟着来了。
 fn action_commands() -> Vec<PaletteCommand> {
     vec![
         PaletteCommand::new(
@@ -344,6 +346,15 @@ fn action_commands() -> Vec<PaletteCommand> {
                 .icon(AppIcon::CodeXml)
                 .keywords(["new", "snippet", "command", "script", "片段", "命令"]),
             CommandPaletteEvent::NewSnippet,
+        ),
+        // 标题栏的终端段现在只剩一颗图标，把"本地 Shell"在这里补一条，
+        // 键盘用户与第一次用的人还能从命令面板找到它。
+        PaletteCommand::dispatching(
+            CommandItem::new()
+                .label(t!("workspace.local_shell"))
+                .icon(AppIcon::Terminal)
+                .keywords(["local", "shell", "terminal", "pty", "本地", "终端"])
+                .action(Box::new(OpenLocalShell)),
         ),
         PaletteCommand::dispatching(
             CommandItem::new()

@@ -19,11 +19,9 @@ use gpui_fps::fps_monitor;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, ResizableState, Root, Sizable as _, StyledExt as _, TitleBar,
     WindowExt as _,
-    button::{Button, ButtonVariants as _, DropdownButton},
     dock::{DockArea, DockEvent, DockLayout, DockPlacement, DockSkin, PanelStyle, panel_handle},
     h_flex, h_resizable,
     kbd::Kbd,
-    menu::PopupMenuItem,
     resizable_panel,
 };
 use gpui_kit::{
@@ -37,7 +35,7 @@ use crate::service::{
     TrustedHostService,
 };
 use crate::ui::{
-    bars::{ActivityAction, ActivityBar, CommandCenterBar, SessionActivityBar},
+    bars::{ActivityAction, ActivityBar, CommandBar, SessionActivityBar},
     dialogs::{
         CommandPaletteDialog, CommandPaletteEvent, SessionGroupCandidate,
         SessionGroupCreateRequest, SessionGroupDialog,
@@ -86,13 +84,17 @@ const DOCK_ID: &str = "winssh-main-dock";
 /// 4：智能助手从右侧 dock 搬进右侧边栏，Dock 不再设右 dock。
 const DOCK_VERSION: usize = 4;
 
-/// 标题栏左端让给窗口按钮的宽度：macOS 上是红绿灯占的那一段（与
-/// [`TitleBar`] 内部的留白同宽），其余平台的窗口按钮在右边，标题栏左端不留位置。
-/// 右侧补上同样的宽度，中间那一段才落在两侧 chrome 的正中。
+/// `TitleBar` 内部给 macOS 红绿灯留的左内边距。与
+/// `refs/gpui-kit/crates/component/src/title_bar.rs` 里的同名常量保持一致：
+/// macOS 是 80px，其余平台是 12px。命令栏要落在整窗中轴上，得把这个
+/// 偏移从内容区里补回来。
 #[cfg(target_os = "macos")]
-const WINDOW_CONTROLS_INSET: gpui_kit::Pixels = px(80.);
+const TITLE_BAR_LEFT_PADDING: gpui_kit::Pixels = px(80.);
 #[cfg(not(target_os = "macos"))]
-const WINDOW_CONTROLS_INSET: gpui_kit::Pixels = px(0.);
+const TITLE_BAR_LEFT_PADDING: gpui_kit::Pixels = px(12.);
+
+/// 每颗窗口控制按钮的宽度。`TitleBar` 用标题栏高度（34px）作按钮宽。
+const WINDOW_CONTROL_WIDTH: f32 = 34.;
 
 const SIDEBAR_WIDTH: gpui_kit::Pixels = px(300.);
 
@@ -101,6 +103,45 @@ const SIDEBAR_WIDTH: gpui_kit::Pixels = px(300.);
 const RIGHT_SIDEBAR_WIDTH: gpui_kit::Pixels = px(380.);
 const RIGHT_SIDEBAR_MIN: gpui_kit::Pixels = px(280.);
 const RIGHT_SIDEBAR_MAX: gpui_kit::Pixels = px(860.);
+
+/// 标题栏正中命令栏相对内容区中心的补偿量。
+///
+/// `TitleBar` 的内容区从 `TITLE_BAR_LEFT_PADDING` 之后开始，到窗口按钮之前
+/// 结束，所以内容区中心相对整窗中心偏 `(左内边距 − 按钮宽) / 2`。给中间
+/// 这一组加一条 `(按钮宽 − 左内边距)` 的外边距：flex 会把左右两份空白
+/// 平分，外边距只把命令栏挪动一半，正好抵消这个偏移。
+fn title_bar_center_shift(window: &Window) -> gpui_kit::Pixels {
+    let left_padding = TITLE_BAR_LEFT_PADDING
+        + if window.is_fullscreen() {
+            // `TitleBar` 在内容区里再补 12px，左内边距随之加宽。
+            px(12.)
+        } else {
+            px(0.)
+        };
+
+    window_controls_width(window) - left_padding
+}
+
+/// 与 `TitleBar` 的 `WindowControls` 同口径：34px 一颗，最小化与最大化按
+/// 平台实际支持决定，关闭键始终画；macOS 与 wasm 没有按钮；Linux 在
+/// 服务端装饰下也不画。
+fn window_controls_width(window: &Window) -> gpui_kit::Pixels {
+    if cfg!(target_os = "macos") || cfg!(target_family = "wasm") {
+        return px(0.);
+    }
+
+    #[cfg(target_os = "linux")]
+    if !matches!(
+        window.window_decorations(),
+        gpui_kit::Decorations::Client { .. }
+    ) {
+        return px(0.);
+    }
+
+    let controls = window.window_controls();
+    let count = controls.minimize as usize + controls.maximize as usize + 1;
+    px(WINDOW_CONTROL_WIDTH * count as f32)
+}
 
 pub struct Workspace {
     dock_area: Entity<DockArea>,
@@ -334,8 +375,8 @@ impl Workspace {
         .detach();
 
         // WSL 发行版探测放后台：`wsl.exe --list` 要起一个子进程，慢的话
-        // 几百毫秒，堵在开窗这一帧不值得。探完（多半是空表）回来把标题栏
-        // 那颗 Shell 按钮换成带下拉的分裂钮；没有 WSL 就还是原样。
+        // 几百毫秒，堵在开窗这一帧不值得。探完（多半是空表）回来给标题栏
+        // 命令栏的终端段补上 caret；没有 WSL 就保持单粒。
         cx.spawn_in(window, async move |workspace, cx| {
             let distros = cx
                 .background_executor()
@@ -837,11 +878,14 @@ impl Workspace {
         self.open_llm_config_window(cx);
     }
 
-    /// 标题栏：左边应用名，正中命令中心与本地 Shell，右侧留空补窗口按钮。
+    /// 标题栏：左边应用名，正中一体命令栏，右侧留空补窗口按钮。
     ///
-    /// 两侧 `flex_1` 把中间这组（搜索框＋本地 Shell）夹在正中，
-    /// 右侧 `WINDOW_CONTROLS_INSET` 把 macOS 红绿灯那段补回来，整体仍居中。
+    /// 命令栏是唯一的中轴锚点。`TitleBar` 的内容区左边让出红绿灯留白、
+    /// 右边让给窗口按钮，内容区正中并不等于整窗中轴；给中间这一组补一条
+    /// [`title_bar_center_shift`] 算出的外边距，命令栏中心才回到整窗中轴。
     fn render_title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let center_shift = title_bar_center_shift(window);
+
         TitleBar::new()
             // Linux 上标题栏那个 × 是自绘的，点下去直接 `remove_window()` ——
             // 不经平台的关闭请求，所以 `main.rs` 挂在窗口上的
@@ -871,81 +915,33 @@ impl Workspace {
             .child(
                 h_flex()
                     .items_center()
-                    .gap_2()
+                    .flex_shrink_0()
                     // 标题栏空白处拖窗口，这一组是按钮，点下去不能顺手把窗口拖走。
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .when(center_shift > px(0.), |this| this.ml(center_shift))
+                    .when(center_shift < px(0.), |this| this.mr(px(0.) - center_shift))
                     .child(
-                        CommandCenterBar::new()
+                        CommandBar::new()
                             .shortcut(Kbd::binding_for_action(&ToggleCommandPalette, None, window))
                             .on_search(cx.listener(|this, _, window, cx| {
                                 this.open_command_palette(window, cx);
-                            })),
-                    )
-                    .child(self.render_shell_button(cx)),
-            )
-            .child(h_flex().flex_1().min_w_0().pr(WINDOW_CONTROLS_INSET))
-    }
-
-    /// 标题栏那颗 Shell 钮。
-    ///
-    /// 机器上有 WSL 发行版时是一颗分裂钮：左半边照旧一键开本地 Shell，
-    /// 右侧 caret 拉开一列 —— 首项仍是本地 Shell，隔一条分隔线，底下每个
-    /// WSL 发行版各占一项，点哪条进哪条。没有 WSL（或还没探完）就是原来
-    /// 的独粒按钮，不多出那个 caret。
-    fn render_shell_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let button = Button::new("title-bar-local-shell")
-            .ghost()
-            .small()
-            .icon(Icon::new(AppIcon::Terminal))
-            .label(t!("workspace.local_shell"))
-            .tooltip(t!("workspace.local_shell_tooltip"))
-            .accessibility_id(t!("workspace.local_shell_a11y"))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.open_local_shell(window, cx);
-            }));
-
-        // `self` 的引用进不了 'static 的菜单构建器，发行版表拿一份自己的。
-        let Some(distros) = self
-            .wsl_distros
-            .clone()
-            .filter(|distros| !distros.is_empty())
-        else {
-            return button.into_any_element();
-        };
-
-        let workspace = cx.weak_entity();
-        DropdownButton::new("title-bar-shell-split")
-            .button(button)
-            .menu_accessibility_label(t!("workspace.local_shell_menu_tooltip"))
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                let shell_menu = workspace.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(t!("workspace.local_shell"))
-                        .icon(Icon::new(AppIcon::Terminal))
-                        .on_click(move |_, window, cx| {
-                            shell_menu
-                                .update(cx, |this, cx| this.open_local_shell(window, cx))
-                                .ok();
-                        }),
-                );
-                menu = menu.separator();
-                for distro in &distros {
-                    let distro_menu = workspace.clone();
-                    let distro = distro.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(t!("terminal.wsl_shell", distro => distro))
-                            .on_click(move |_, window, cx| {
-                                distro_menu
-                                    .update(cx, |this, cx| {
-                                        this.open_wsl_shell(&distro, window, cx)
-                                    })
-                                    .ok();
+                            }))
+                            .on_shell(cx.listener(|this, _, window, cx| {
+                                this.open_local_shell(window, cx);
+                            }))
+                            .wsl_shells(self.wsl_distros.clone().unwrap_or_default(), {
+                                let workspace = cx.weak_entity();
+                                move |distro, window, cx| {
+                                    workspace
+                                        .update(cx, |this, cx| {
+                                            this.open_wsl_shell(distro, window, cx)
+                                        })
+                                        .ok();
+                                }
                             }),
-                    );
-                }
-                menu
-            })
-            .into_any_element()
+                    ),
+            )
+            .child(h_flex().flex_1().min_w_0())
     }
 
     /// 侧边栏当前那个视图。三个视图都常驻一个 `Entity`，切换只换渲染的那一个。
