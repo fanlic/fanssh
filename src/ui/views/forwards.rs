@@ -560,8 +560,9 @@ impl ForwardsView {
             )
     }
 
-    /// 拓扑行：本机一端 → 管子 → 对端一端。
+    /// 拓扑：监听那一端在上，管子朝下，对端一端在下。
     ///
+    /// 竖排而不是横排 —— 右栏就那么宽，横排的"地址 → 地址"一挤就互相盖字。
     /// 端口显示的是**真正绑到的那个**（规则里写 0 时两者不同），因为这一行
     /// 回答的是"我该连哪儿"。
     fn render_topology(
@@ -575,15 +576,13 @@ impl ForwardsView {
             true => runtime.listen_port,
             false => rule.listen_port,
         };
-        // 左边画的永远是**监听那一端**。`-L` / `-D` 监听在本机（笔记本图标），
+        // 上面画的永远是**监听那一端**。`-L` / `-D` 监听在本机（笔记本图标），
         // `-R` 监听在对端（机架图标）—— 两个图标一换，方向就不必再靠读字看懂。
         let listens_locally = rule.kind.listens_locally();
 
-        h_flex()
+        v_flex()
             .w_full()
-            .items_center()
-            .justify_between()
-            .gap_2()
+            .gap_1()
             .p_2()
             .rounded(cx.theme().radius)
             .bg(palette::recessed(cx))
@@ -607,27 +606,34 @@ impl ForwardsView {
                     )
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .text_color(palette::idle(cx))
                             .child(format!("{}:", rule.bind_address)),
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .font_semibold()
                             .text_color(palette::teal())
                             .child(listen_port.to_string()),
                     ),
             )
+            // 中间一行回答"往哪儿走"：竖线接住上下两端，档位写明这条管子是什么，
+            // 向下箭头指方向。缩进到地址文字的左沿，和两个端点对齐成一条竖轴。
             .child(
                 h_flex()
-                    .flex_shrink_0()
+                    .min_w_0()
                     .items_center()
                     .gap_1()
-                    .px_2()
+                    .pl(px(19.))
                     .text_color(palette::idle(cx))
-                    .child(div().child(rule.kind.pipe()))
+                    .child(div().w(px(1.)).h(px(10.)).bg(tone.opacity(0.6)))
+                    .child(div().px_0p5().truncate().child(rule.kind.pipe()))
                     .child(
-                        Icon::new(IconName::ArrowRight)
-                            .with_size(px(13.))
+                        Icon::new(IconName::ArrowDown)
+                            .with_size(px(12.))
+                            .flex_shrink_0()
                             .text_color(tone),
                     ),
             )
@@ -649,17 +655,22 @@ impl ForwardsView {
                         Some(_) => side
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_color(palette::idle(cx))
                                     .child(format!("{}:", rule.target_host)),
                             )
                             .child(
                                 div()
+                                    .flex_shrink_0()
                                     .font_semibold()
                                     .text_color(palette::coral())
                                     .child(rule.target_port.to_string()),
                             ),
                         None => side.child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .text_color(palette::magenta())
                                 .child(SharedString::from(t!("port_forward.dynamic_target"))),
                         ),
