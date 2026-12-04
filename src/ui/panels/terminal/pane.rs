@@ -1529,12 +1529,18 @@ impl TerminalPane {
             return;
         }
 
-        // 右键粘贴档把剪贴板送进终端；中键没有本地含义，右键也不能清掉选区。
+        // 右键复制/粘贴档（VSCode 同款）：有选中的文字就复制并收掉选区，
+        // 好让下一次右键走粘贴；没有选区才把剪贴板送进终端。中键没有本地含义。
         if event.button != MouseButton::Left {
             if event.button == MouseButton::Right
                 && right_click::global() == RightClickMode::Paste
             {
-                self.paste_clipboard(cx);
+                if let Some(text) = emulator.read(cx).selected_text() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    emulator.update(cx, |emulator, cx| emulator.deselect(cx));
+                } else {
+                    self.paste_clipboard(cx);
+                }
             }
             return;
         }
@@ -1637,7 +1643,7 @@ impl TerminalPane {
             return;
         }
         if pressed != Some(MouseButton::Left) {
-            self.finish_selection(cx);
+            self.finish_selection();
             return;
         }
         let Some(emulator) = self.emulator.clone() else {
@@ -1716,14 +1722,11 @@ impl TerminalPane {
         true
     }
 
-    /// 结束一次鼠标选择；自动复制档在松手时复制最终选区。
-    fn finish_selection(&mut self, cx: &mut Context<Self>) {
-        let completed = self.selecting;
+    /// 结束一次鼠标选择。选中的那一段留在屏幕上，复制不在这儿发生 ——
+    /// 右键复制档等下一次右键来取，菜单档等菜单里的"复制"。
+    fn finish_selection(&mut self) {
         self.selecting = false;
         self.drag_scroll = None;
-        if completed && right_click::global() == RightClickMode::Paste {
-            self.copy_selection(cx);
-        }
     }
 
     /// 松手：选中的那一段留在屏幕上，但不再跟着鼠标走。
@@ -1737,7 +1740,7 @@ impl TerminalPane {
                 emulator.mouse_release(event.button, column, line, &mods);
             });
         }
-        self.finish_selection(cx);
+        self.finish_selection();
     }
 
     /// 指针位置落在网格的哪个格子上、以及那格的哪半边（缓冲坐标，供选区用）。

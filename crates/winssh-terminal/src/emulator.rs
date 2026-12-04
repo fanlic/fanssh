@@ -1802,6 +1802,13 @@ impl Emulator {
         }
     }
 
+    /// 收掉选区并重画。右键复制档复制完用它收高亮 —— 选区留着的话，
+    /// 下一次右键还会走复制而不是粘贴（VSCode 同款手感）。
+    pub fn deselect(&mut self, cx: &mut Context<Self>) {
+        self.clear_selection();
+        self.refresh(cx);
+    }
+
     fn clear_selection(&mut self) {
         self.term.lock().selection = None;
     }

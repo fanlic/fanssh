@@ -69,20 +69,18 @@
         assert!(!pane.read_with(cx, |pane, cx| pane.connected(cx)));
     }
 
-    /// 自动复制档在鼠标选择完成时复制最终选区。
+    /// 右键复制档松手不再自动复制：选区留在屏幕上、剪贴板不动，
+    /// 等下一次右键来取（VSCode 同款）。
     #[gpui_kit::test]
-    fn selection_is_copied_on_mouse_up_in_paste_mode(cx: &mut gpui_kit::TestAppContext) {
+    fn selection_is_not_copied_on_mouse_up_in_paste_mode(cx: &mut gpui_kit::TestAppContext) {
         let _guard = right_click::exclusive_for_test();
         right_click::set_global(RightClickMode::Paste);
         let (_root, pane, cx) = detached_pane(cx);
-        let expected = pane
-            .update(cx, |pane, cx| {
-                let emulator = pane.emulator.clone().expect("空终端也该有内核");
-                emulator.update(cx, |emulator, cx| emulator.select_all(cx));
-                pane.selecting = true;
-                emulator.read(cx).selected_text()
-            })
-            .expect("全选之后该有选区文本");
+        pane.update(cx, |pane, cx| {
+            let emulator = pane.emulator.clone().expect("空终端也该有内核");
+            emulator.update(cx, |emulator, cx| emulator.select_all(cx));
+            pane.selecting = true;
+        });
         cx.write_to_clipboard(ClipboardItem::new_string("unchanged".to_owned()));
 
         let event = MouseUpEvent {
@@ -96,8 +94,65 @@
         });
 
         let copied = cx.read_from_clipboard().and_then(|item| item.text());
-        assert_eq!(copied.as_deref(), Some(expected.as_str()));
+        assert_eq!(copied.as_deref(), Some("unchanged"), "松手不该动剪贴板");
         pane.read_with(cx, |pane, _| assert!(!pane.selecting));
+    }
+
+    /// 右键复制档的两次右键（VSCode 同款）：第一下复制选区并收掉选区，
+    /// 第二下没了选区，把剪贴板粘进终端。
+    #[gpui_kit::test]
+    fn right_click_copies_selection_then_pastes_in_paste_mode(cx: &mut gpui_kit::TestAppContext) {
+        let _guard = right_click::exclusive_for_test();
+        right_click::set_global(RightClickMode::Paste);
+        let (_root, pane, cx) = detached_pane(cx);
+        let emulator = pane.read_with(cx, |pane, _| {
+            pane.emulator.clone().expect("空终端也该有内核")
+        });
+        let expected = cx.update(|_, cx| {
+            emulator.update(cx, |emulator, cx| {
+                emulator.write_output(b"copy me\r\n$ ", cx);
+                emulator.select_all(cx);
+            });
+            emulator.read(cx).selected_text()
+        });
+        let expected = expected.expect("全选之后该有选区文本");
+        cx.write_to_clipboard(ClipboardItem::new_string("unchanged".to_owned()));
+
+        let right_down = MouseDownEvent {
+            button: MouseButton::Right,
+            position: point(px(8.), px(8.)),
+            modifiers: gpui_kit::Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        };
+        cx.update(|window, cx| {
+            pane.update(cx, |pane, cx| pane.on_mouse_down(&right_down, window, cx));
+        });
+
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(expected.as_str()), "第一下右键该复制选区");
+        // 问 `selected_text` 而不是 `has_selection`：后者读渲染快照，测试里
+        // 没有重绘就不会刷新；前者直读 Term，正是右键分支拿来做决定的那个。
+        assert!(
+            emulator
+                .read_with(cx, |emulator, _| emulator.selected_text())
+                .is_none(),
+            "复制完该收掉选区，下一下右键才走粘贴"
+        );
+
+        // 占位终端没有远端 shell：多行粘贴被 `paste_bytes` 换成 \r，本地回显
+        // 只会原地覆盖同一行，屏幕上留不住整段选区。换单行标记验粘贴这条路
+        // —— 剪贴板里是选区本身，上面已经断言过了。
+        cx.write_to_clipboard(ClipboardItem::new_string("pasted marker".to_owned()));
+        cx.update(|window, cx| {
+            pane.update(cx, |pane, cx| pane.on_mouse_down(&right_down, window, cx));
+        });
+        assert!(
+            emulator
+                .read_with(cx, |emulator, _| emulator.text())
+                .contains("pasted marker"),
+            "第二下右键该把剪贴板粘进终端"
+        );
     }
 
     /// ⌘K / Ctrl+K 清屏：焦点在窗格里时 `Clear` 把回卷区一起丢掉，只留光标
@@ -179,7 +234,7 @@
         );
     }
 
-    /// 自动复制档的右键粘贴后，焦点仍留在终端而不是不可见菜单上。
+    /// 右键复制/粘贴档无选区时右键粘贴，粘贴后焦点仍留在终端而不是不可见菜单上。
     #[gpui_kit::test]
     fn right_click_pastes_and_keeps_focus_in_paste_mode(cx: &mut gpui_kit::TestAppContext) {
         let _guard = right_click::exclusive_for_test();

@@ -170,7 +170,7 @@
         });
     }
 
-    /// 终端右键行为默认弹菜单，自动复制与右键粘贴档能落库并同步缓存。
+    /// 终端右键行为默认弹菜单，右键复制/粘贴档能落库并同步缓存。
     #[test]
     fn the_terminal_right_click_round_trips_into_its_own_row() {
         let _guard = right_click::exclusive_for_test();

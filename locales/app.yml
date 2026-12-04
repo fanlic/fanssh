@@ -978,8 +978,8 @@ settings.terminal_right_click_menu:
   en: Context menu
   zh-CN: 右键菜单
 settings.terminal_right_click_paste:
-  en: Auto-copy selection, paste on right-click
-  zh-CN: 选中后复制，右键粘贴
+  en: Right-click copies selection, pastes when none
+  zh-CN: 右键复制选中内容，无选中时粘贴
 settings.tab_proxy:
   en: Network Proxy
   zh-CN: 网络代理

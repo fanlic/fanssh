@@ -6,7 +6,7 @@ use std::sync::{LazyLock, RwLock};
 pub enum RightClickMode {
     #[default]
     Menu,
-    /// 鼠标选中后自动复制，右键直接粘贴。
+    /// 右键复制选区（复制后收掉选区），无选区时右键粘贴（VSCode 同款）。
     Paste,
 }
 
