@@ -32,7 +32,7 @@ mod pane;
 mod scrollbar;
 mod split;
 
-pub use pane::{BackTab, CloseSearch, CopySelection, Find, PasteClipboard, Tab};
+pub use pane::{BackTab, Clear, CloseSearch, CopySelection, Find, PasteClipboard, Tab};
 // 容器详情标签页要内嵌一个真的终端窗格（Share 同一条连接 + 待发送的 docker exec）。
 pub use pane::{InputInterceptor, PaneInput, PaneOrigin, TerminalPane};
 pub use split::SplitLayout;

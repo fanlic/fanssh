@@ -143,3 +143,28 @@
             Some(ToggleCommandPalette.name())
         );
     }
+
+    /// 终端清屏的 ⌘K / Ctrl+K 绑在 `Terminal` 上下文：焦点在终端网格上时清屏，
+    /// 出了终端同一个键仍是命令面板。无上下文的绑定按 gpui 的算法命中在栈的
+    /// 最深处（`contexts.len()`），所以网格上两条同深度、注册在后的清屏居上；
+    /// 搜索框里 `Input` 比 `Terminal` 更深，全局那条反而压过清屏 —— ⌘K 在
+    /// 搜索框里保持命令面板的本义。
+    #[test]
+    fn terminal_clear_shadows_the_palette_only_inside_the_terminal() {
+        assert_eq!(
+            dispatch(&["Root", "Terminal"], CMD_K).as_deref(),
+            Some(Clear.name())
+        );
+        assert_eq!(
+            dispatch(&["Root", "Terminal", "Input"], CMD_K).as_deref(),
+            Some(ToggleCommandPalette.name())
+        );
+        assert_eq!(
+            dispatch(&["Root"], CMD_K).as_deref(),
+            Some(ToggleCommandPalette.name())
+        );
+        assert_eq!(
+            dispatch(&["Root", "HostExplorer"], CMD_K).as_deref(),
+            Some(ToggleCommandPalette.name())
+        );
+    }

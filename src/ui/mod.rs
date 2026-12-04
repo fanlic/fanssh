@@ -49,7 +49,7 @@ use gpui_kit::{App, KeyBinding, NoAction};
 use views::FocusSearch;
 
 use panels::{
-    BackTab, CloseGoToLine, CloseSearch, CopySelection, ExitPaneZoom, ExtendSelectionDown,
+    BackTab, Clear, CloseGoToLine, CloseSearch, CopySelection, ExitPaneZoom, ExtendSelectionDown,
     ExtendSelectionUp, Find, GoToLine, OpenSelection, PasteClipboard, SaveFile, SelectAllEntries,
     Tab, ToggleBroadcast, ToggleForwards, ToggleHistory, ToggleMonitor, ToggleSftp,
 };
@@ -147,6 +147,10 @@ fn bindings() -> Vec<KeyBinding> {
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-f", Find, Some("Terminal")),
         KeyBinding::new("escape", CloseSearch, Some("Terminal")),
+        // 终端内清屏（iTerm2 / zed 同款键位）。⌘K 全局是命令面板：焦点在网格上
+        // 时两条同深度命中（无上下文的绑定命中在栈最深处），注册在后的这条居上；
+        // 搜索框里 `Input` 更深，⌘K 仍归面板。出了终端照旧开面板。
+        KeyBinding::new(CMD_K, Clear, Some("Terminal")),
         // 会话组快捷切换命令广播与退出单窗格最大化。Esc 在未放大时由 `on_exit_pane_zoom`
         // 调用 `cx.propagate()` 放行，避免影响底层终端里的 vim / shell。
         #[cfg(target_os = "macos")]

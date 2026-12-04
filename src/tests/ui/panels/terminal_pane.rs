@@ -100,6 +100,58 @@
         pane.read_with(cx, |pane, _| assert!(!pane.selecting));
     }
 
+    /// ⌘K / Ctrl+K 清屏：焦点在窗格里时 `Clear` 把回卷区一起丢掉，只留光标
+    /// 所在那一行 —— 提示符还在屏上，不用再多敲一次回车。键位归谁派在
+    /// `tests/ui.rs` 里钉着，这里钉动作本身干的事。
+    #[gpui_kit::test]
+    fn clear_action_keeps_only_the_cursor_line(cx: &mut gpui_kit::TestAppContext) {
+        let (_root, pane, cx) = detached_pane(cx);
+        let emulator = pane.read_with(cx, |pane, _| {
+            pane.emulator.clone().expect("空终端也该有内核")
+        });
+        cx.update(|window, cx| {
+            emulator.update(cx, |emulator, cx| {
+                emulator.write_output(b"hello\r\nworld\r\nuser@host$ ", cx);
+            });
+            pane.update(cx, |_, cx| cx.focus_self(window));
+        });
+        assert!(emulator.read_with(cx, |emulator, _| emulator.text()).contains("hello"));
+
+        cx.update(|window, cx| {
+            pane.update(cx, |pane, cx| pane.on_clear(&Clear, window, cx));
+        });
+
+        let text = emulator.read_with(cx, |emulator, _| emulator.text());
+        assert!(!text.contains("hello"), "清屏该把回卷区一起丢掉");
+        // 行尾的空白会被 `bounds_to_string` 剪掉，提示符别带尾空格来比。
+        assert!(text.contains("user@host$"), "光标所在的提示符行该留在屏上");
+    }
+
+    /// 焦点不在这个窗格里时 `Clear` 不响应 —— 和 `on_find` 同一道门，
+    /// 免得程序式派发把没聚焦的那半屏清掉。
+    #[gpui_kit::test]
+    fn clear_action_ignores_an_unfocused_pane(cx: &mut gpui_kit::TestAppContext) {
+        let (_root, pane, cx) = detached_pane(cx);
+        let emulator = pane.read_with(cx, |pane, _| {
+            pane.emulator.clone().expect("空终端也该有内核")
+        });
+        cx.update(|window, cx| {
+            emulator.update(cx, |emulator, cx| {
+                emulator.write_output(b"keep me\r\n$ ", cx);
+            });
+            window.blur(cx);
+        });
+
+        cx.update(|window, cx| {
+            pane.update(cx, |pane, cx| pane.on_clear(&Clear, window, cx));
+        });
+
+        assert!(
+            emulator.read_with(cx, |emulator, _| emulator.text()).contains("keep me"),
+            "没聚焦的窗格不该被清屏"
+        );
+    }
+
     /// 默认档的右键仍然只弹菜单，不把剪贴板送进终端。
     #[gpui_kit::test]
     fn menu_mode_keeps_right_click_menu(cx: &mut gpui_kit::TestAppContext) {

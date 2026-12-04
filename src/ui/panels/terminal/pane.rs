@@ -90,6 +90,8 @@ actions!(
         Find,
         /// 关掉搜索栏（Esc）。
         CloseSearch,
+        /// 清屏（Cmd/Ctrl-K）：回卷区一起丢掉，光标所在那一行留在屏上。
+        Clear,
     ]
 );
 
@@ -1958,6 +1960,15 @@ impl TerminalPane {
         self.open_search(window, cx);
     }
 
+    /// Cmd/Ctrl+K 清屏。和 [`Self::on_find`] 同一道门：焦点在这个窗格里
+    /// （含搜索框）才响应；焦点在别处时这一下归全局命令面板。
+    fn on_clear(&mut self, _: &Clear, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.terminal_is_focused(window) && self.search_input.is_none() {
+            return;
+        }
+        self.clear(cx);
+    }
+
     /// Esc 关掉搜索栏。搜索栏没开着时放行 —— `cx.propagate()` 让这一下
     /// 继续走正常的按键派发，最终落到 `on_key_down` → `Emulator::key_down`，
     /// 把 `\x1b` 送进终端，vim 之类的程序才收得到 Esc。
@@ -2374,6 +2385,7 @@ impl Render for TerminalPane {
             .on_action(cx.listener(Self::on_back_tab))
             .on_action(cx.listener(Self::on_find))
             .on_action(cx.listener(Self::on_close_search))
+            .on_action(cx.listener(Self::on_clear))
             .on_key_down(cx.listener(Self::on_key_down))
             // 指针样式不在这儿定。`cursor_text()` 是无条件挂在这块 `div` 上的，
             // 而它该不该是 I 形取决于对端有没有打开鼠标模式 —— 那件事只有

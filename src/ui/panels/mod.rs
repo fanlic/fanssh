@@ -51,7 +51,7 @@ pub use sftp_host::DockedSftpPanel;
 pub use sftp_editor::SftpEditorPanel;
 pub use sftp_editor::{CloseGoToLine, GoToLine, SaveFile};
 pub use terminal::{
-    ActiveCenterPanel, BackTab, CloseSearch, CopySelection, Find, InputInterceptor,
+    ActiveCenterPanel, BackTab, Clear, CloseSearch, CopySelection, Find, InputInterceptor,
     OpenTerminalSession, PaneInput, PaneOrigin, PasteClipboard, SessionEvent, SplitLayout, Tab,
     TerminalGroupEvent, TerminalPane, TerminalPanel, ToggleForwards, ToggleHistory, ToggleMonitor,
     ToggleSftp,
