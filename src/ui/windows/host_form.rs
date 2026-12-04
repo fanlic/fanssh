@@ -3094,6 +3094,42 @@ impl HostFormWindow {
         vault: &[Credential],
         cx: &mut App,
     ) {
+        Self::open_inner(service, host_explorer, groups, editing, None, vault, cx);
+    }
+
+    /// 以预填草稿打开「新建主机」窗口（例如欢迎页速连框按 `⌘↵` 保存时使用）。
+    ///
+    /// 字段初值从 `prefill` 读取，但窗口仍按新建模式提交（调用 `create_host`、
+    /// 标题为「新建主机」）。
+    pub fn open_prefilled(
+        service: HostService,
+        host_explorer: Entity<HostExplorerView>,
+        groups: &[HostGroup],
+        prefill: Host,
+        vault: &[Credential],
+        cx: &mut App,
+    ) {
+        let default_group: SharedString = t!("host_form.default_group").into();
+        Self::open_inner(
+            service,
+            host_explorer,
+            groups,
+            None,
+            Some((prefill, default_group)),
+            vault,
+            cx,
+        );
+    }
+
+    fn open_inner(
+        service: HostService,
+        host_explorer: Entity<HostExplorerView>,
+        groups: &[HostGroup],
+        editing: Option<EditedHost>,
+        prefill: Option<EditedHost>,
+        vault: &[Credential],
+        cx: &mut App,
+    ) {
         if let Some(handle) = cx.try_global::<ActiveHostFormWindow>().map(|open| open.0) {
             _ = cx.update_window(handle.into(), |_, window, _| window.remove_window());
         }
@@ -3128,7 +3164,16 @@ impl HostFormWindow {
 
         let opened = cx.open_window(options, |window, cx| {
             let shell = cx.new(|cx| {
-                HostFormWindow::new(&groups, service, host_explorer, editing, &vault, window, cx)
+                HostFormWindow::new(
+                    &groups,
+                    service,
+                    host_explorer,
+                    editing,
+                    prefill,
+                    &vault,
+                    window,
+                    cx,
+                )
             });
             // 每个窗口的第一层必须是 Root，它承载对话框、通知与侧板 ——
             // 这一屏的校验与落库失败通知因此都落在它自己身上，不飘回主窗口。
@@ -3152,17 +3197,20 @@ impl HostFormWindow {
         cx.set_global(ActiveHostFormWindow(handle));
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn new(
         groups: &[HostGroup],
         service: HostService,
         host_explorer: Entity<HostExplorerView>,
         editing: Option<EditedHost>,
+        prefill: Option<EditedHost>,
         vault: &[Credential],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let _appearance = appearance::observe(window, cx);
-        let form = cx.new(|cx| HostForm::new(groups, editing.as_ref(), vault, window, cx));
+        let initial = editing.as_ref().or(prefill.as_ref());
+        let form = cx.new(|cx| HostForm::new(groups, initial, vault, window, cx));
         // 表单里任何一处 notify（换认证档、加删标签、从保险箱取用回填）都要让这一屏
         // 重画一遍 —— 条件区段露不露、标签 chips 少不少，都是从表单现读出来的。
         cx.observe(&form, |_, _, cx| cx.notify()).detach();

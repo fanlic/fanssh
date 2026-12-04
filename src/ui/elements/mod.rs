@@ -14,7 +14,6 @@ mod boxdraw;
 mod frame;
 mod smooth_list;
 mod terminal_grid;
-mod welcome_loom;
 
 pub use frame::{
     DesktopScale, FrameCursor, FrameElement, PointerOverlay, cursor_overlay, native_frame_size,
@@ -22,8 +21,3 @@ pub use frame::{
 };
 pub use smooth_list::{SmoothListElement, SmoothScrollState, is_list_scrolled_up};
 pub use terminal_grid::{HoverLink, TerminalGridElement, cell_at, point_at};
-pub use welcome_loom::{
-    FiberSpec, LoomColors, ORIGIN_X, PROMPT_HEIGHT, PROMPT_TOP, RAIL_FOOTER, RAIL_HEADER,
-    RAIL_HEIGHT, RAIL_RIGHT, RAIL_ROW, RAIL_TOP, RAIL_WIDTH, WelcomeLoomElement, endpoint_y,
-    label_slot,
-};

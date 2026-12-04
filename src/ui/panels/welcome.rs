@@ -1,83 +1,91 @@
 //! 欢迎面板：中心区还没有会话时的那一页。
 //!
-//! 设计稿（`design/sketches/welcome_redesign.html`）把这一页叫 **ONE LINE**：
-//! 左边是标题、分组图例与一句诚实的说明，右边是从提示符光口出发的光纤。
-//! 每根光纤的颜色来自主机所属分组，落点来自主机的协议 —— SSH 落在端口排
-//! 第一行，S3 落在第四行，VNC 落在第六行。这里没有"最近连接"，也没有
-//! 延迟读数；画出来的每一个数都能在库里找到。
+//! 视觉稿见 `design/sketches/welcome_v2.html`（极简单轴版）：
+//! 520px 单轴光学居中，只留四层 —— 品牌标识、一行速连框、三个起手动作、
+//! 以及无边框的最近主机列表（首次启动 0 主机时退成示例直连提示与协议一览）；
+//! 最底下一行极轻的快捷键提示。
 //!
-//! 这一层不自己扫描全部主机：主机视图加载完会发
-//! [`HostExplorerEvent::HostsChanged`]，外壳把分组快照递进来，这里只留一份
-//! 预先算好的小快照（最多六根光纤、三行图例）。
-//!
-//! 宽窗走设计稿的绝对版式；窄窗退成一条竖向流，图例压成一行。两种版式
-//! 共用同一组事件，宿主（[`crate::ui::Workspace`]）决定每个动作怎么落地。
+//! 这一层不自己读库也不持有会话：宿主（[`crate::ui::Workspace`]）在主机列表或
+//! 活跃会话变动时把快照推进来，面板只负责展示、过滤与发出意图 [`WelcomeEvent`]。
 
-use std::ops::Range;
+use std::collections::HashSet;
 
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
     dock::{BasePanel, Panel, PanelEvent},
     h_flex,
+    input::{Input, InputEvent, InputState},
     kbd::Kbd,
     v_flex,
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, Keystroke,
+    Focusable, FontWeight, Hsla, InteractiveElement as _, IntoElement, Keystroke, MouseButton,
     ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledText, Window, div, linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px,
-    relative, rgb,
+    Window, deferred, div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder as _,
+    px, rgb, transparent_black,
 };
 use rust_i18n::t;
 
 use crate::{
-    host::{Host, HostGroup, HostKind},
+    host::{AuthMethod, Host, HostGroup, HostKind, MonitorIntervals},
     ui::{
-        elements::{
-            FiberSpec, LoomColors, PROMPT_HEIGHT, PROMPT_TOP, RAIL_FOOTER, RAIL_HEADER,
-            RAIL_HEIGHT, RAIL_RIGHT, RAIL_ROW, RAIL_TOP, RAIL_WIDTH, WelcomeLoomElement,
-            endpoint_y, label_slot,
-        },
+        cards::protocol_icon,
         theme::{AppIcon, palette},
     },
 };
 
-/// 左栏距窗口左缘的距离。标题、图例、提示符共用同一条竖线。
-const CONTENT_LEFT: Pixels = px(48.);
-/// 左栏上沿。
-const HEAD_TOP: Pixels = px(44.);
-/// 设计稿里提示符右缘在画布的 41.8% 处，也是光纤的起点。
-/// 用 `right()` 的百分比让提示符右缘始终落在这条线上。
-const ORIGIN_RIGHT: f32 = 1. - crate::ui::elements::ORIGIN_X;
-
-/// 设计稿里图例的上沿。图例与说明是一个整体，跟着这条线往下流。
-const LEGEND_TOP: f32 = 356. / 822.;
-/// 设计稿里提示符下方那行操作提示的位置。
-const HINT_TOP: f32 = 658. / 822.;
-/// 底部薄栏高度。
-const FOOTER_HEIGHT: Pixels = px(32.);
-
-/// 宽版只在窗口容得下完整画布时才出现。窄一档就退成竖向流，
-/// 不把光纤与标签挤成一团。
-const FULL_MIN_WIDTH: Pixels = px(1280.);
-const FULL_MIN_HEIGHT: Pixels = px(720.);
+/// 单轴主内容最大宽度。与视觉稿 520px 对齐，宽窗下留出呼吸感。
+const CONTENT_MAX_WIDTH: Pixels = px(520.);
+/// 品牌徽标边长。
+const LOGO_SIZE: Pixels = px(44.);
+/// 速连输入框高度。
+const CONSOLE_HEIGHT: Pixels = px(44.);
+/// 起手动作按钮高度。
+const ACTION_HEIGHT: Pixels = px(36.);
+/// 最近主机列表单行定高（固定高度便于排版缓存命中）。
+const RECENT_ROW_HEIGHT: Pixels = px(38.);
+/// 速连浮层单行定高。
+const POPOVER_ROW_HEIGHT: Pixels = px(36.);
+/// 最近主机列表最多展示的条目数。
+const MAX_RECENT_HOSTS: usize = 5;
+/// 速连浮层最多展示的匹配主机数。
+const MAX_POPOVER_MATCHES: usize = 5;
+/// 首次启动空态下展示的示例直连地址。
+const EMPTY_EXAMPLES: [&str; 3] = [
+    "ops@10.0.1.11",
+    "sftp://deploy@192.168.10.8",
+    "rdp://192.168.50.18",
+];
 
 pub struct WelcomePanel {
     focus_handle: FocusHandle,
-    data: WelcomeData,
+    quick_input: Entity<InputState>,
+    input_focused: bool,
+    popover_open: bool,
+    groups: Vec<HostGroup>,
+    live_ids: HashSet<SharedString>,
+    recent_ids: Vec<SharedString>,
+    total_hosts: usize,
+    recent_hosts: Vec<Host>,
 }
 
-/// 欢迎页上的动作。面板不知道宿主怎么开主机、怎么开面板，
-/// 只把"要做什么"发出去。
+/// 欢迎页对外发出的用户意图。面板不知道宿主如何打开标签页或弹窗，
+/// 只把“要做什么”交给 [`crate::ui::Workspace`] 落地。
 #[derive(Clone, Debug)]
 pub enum WelcomeEvent {
     /// 关闭欢迎页。
     Close,
-    /// 打开这台主机的会话。
+    /// 打开或切到这台已保存主机的会话。
     OpenHost(Host),
-    /// 打开命令面板。
+    /// 直接以独立 SFTP 面板打开这台 SSH 主机。
+    OpenHostSftp(Host),
+    /// 按速连框解析出的临时目标发起直连。
+    QuickConnect(Host),
+    /// 以速连框解析出的目标预填「新建主机」窗口。
+    NewHostPrefilled(Host),
+    /// 打开全局命令面板。
     OpenCommandPalette,
     /// 新建一台主机。
     NewHost,
@@ -85,543 +93,540 @@ pub enum WelcomeEvent {
     OpenLocalShell,
     /// 新建一个会话组。
     NewSessionGroup,
-    /// 侧边栏切回主机列表。
+    /// 展开或聚焦左侧主机列表。
     ShowHosts,
+    /// 切换左侧边栏显隐。
+    ToggleSidebar,
+    /// 打开凭据保险箱窗口。
+    OpenVault,
+    /// 打开应用设置窗口。
+    OpenSettings,
+}
+
+/// 速连框解析出的临时直连目标。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct QuickTarget {
+    pub kind: HostKind,
+    pub user: String,
+    pub hostname: String,
+    pub port: u16,
+}
+
+impl QuickTarget {
+    /// 面向界面展示的紧凑目标文本（例如 `ops@10.0.1.11:2222` 或 `/dev/ttyUSB0`）。
+    pub(crate) fn display_label(&self) -> String {
+        if matches!(
+            self.kind,
+            HostKind::Serial | HostKind::S3 | HostKind::Webdav | HostKind::EasyTier
+        ) {
+            return self.hostname.clone();
+        }
+        let default_port = self.kind.default_port();
+        let port_suffix = if self.port != 0 && self.port != default_port {
+            format!(":{}", self.port)
+        } else {
+            String::new()
+        };
+        if self.user.is_empty() {
+            format!("{}{}", self.hostname, port_suffix)
+        } else {
+            format!("{}@{}{}", self.user, self.hostname, port_suffix)
+        }
+    }
+
+    /// 组装为可直接交给会话面板或「新建主机」表单预填的临时 [`Host`]。
+    pub(crate) fn to_host(&self) -> Host {
+        let name = if self.hostname.is_empty() {
+            self.kind.label()
+        } else {
+            SharedString::from(self.hostname.clone())
+        };
+        let user = if self.user.is_empty() && matches!(self.kind, HostKind::Ssh | HostKind::Sftp) {
+            "root".to_string()
+        } else {
+            self.user.clone()
+        };
+        let port = if self.port == 0 {
+            self.kind.default_port()
+        } else {
+            self.port
+        };
+
+        Host {
+            id: SharedString::default(),
+            name,
+            kind: self.kind,
+            user: SharedString::from(user),
+            hostname: SharedString::from(self.hostname.clone()),
+            port,
+            platform: SharedString::default(),
+            auth_method: AuthMethod::Password,
+            password: SharedString::default(),
+            key_content: SharedString::default(),
+            key_passphrase: SharedString::default(),
+            jump_host_id: None,
+            monitor_intervals: MonitorIntervals::default(),
+            forwards: Vec::new(),
+            tags: Vec::new(),
+            proxy: Default::default(),
+            vnc: Default::default(),
+            rdp: Default::default(),
+            serial: Default::default(),
+            easytier: Default::default(),
+            s3: Default::default(),
+            ftp: Default::default(),
+            webdav: Default::default(),
+            sftp: Default::default(),
+            terminal_scheme: SharedString::default(),
+            shell_integration: false,
+            favorites: Vec::new(),
+        }
+    }
 }
 
 impl WelcomePanel {
-    pub fn new(_: &mut Window, cx: &mut App) -> Entity<Self> {
-        cx.new(|cx| Self {
-            focus_handle: cx.focus_handle(),
-            data: WelcomeData::default(),
+    pub fn new(window: &mut Window, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| {
+            let quick_input = cx.new(|cx| {
+                InputState::new(window, cx).placeholder(t!("welcome.quick_placeholder"))
+            });
+            cx.subscribe_in(
+                &quick_input,
+                window,
+                |this: &mut Self, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => {
+                        this.popover_open = !this.query(cx).is_empty();
+                        cx.notify();
+                    }
+                    InputEvent::Focus => {
+                        this.input_focused = true;
+                        this.popover_open = !this.query(cx).is_empty();
+                        cx.notify();
+                    }
+                    InputEvent::Blur => {
+                        this.input_focused = false;
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { secondary, .. } => {
+                        this.submit_query(*secondary, window, cx);
+                    }
+                },
+            )
+            .detach();
+
+            Self {
+                focus_handle: cx.focus_handle(),
+                quick_input,
+                input_focused: false,
+                popover_open: false,
+                groups: Vec::new(),
+                live_ids: HashSet::new(),
+                recent_ids: Vec::new(),
+                total_hosts: 0,
+                recent_hosts: Vec::new(),
+            }
         })
     }
 
-    /// 主机视图加载或刷新之后递进来的一份分组快照。
+    /// 同步主机分组快照。
     pub fn set_groups(&mut self, groups: Vec<HostGroup>, cx: &mut Context<Self>) {
-        self.data = WelcomeData::build(&groups);
+        self.total_hosts = groups.iter().map(|group| group.hosts.len()).sum();
+        self.groups = groups;
+        self.rebuild_recent();
         cx.notify();
     }
 
+    /// 同步活跃会话主机集合与本次运行最近打开顺序。
+    pub fn set_sessions(
+        &mut self,
+        live_ids: HashSet<SharedString>,
+        recent_ids: Vec<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.live_ids = live_ids;
+        self.recent_ids = recent_ids;
+        self.rebuild_recent();
+        cx.notify();
+    }
+
+    fn rebuild_recent(&mut self) {
+        self.recent_hosts = select_recent_hosts(
+            &self.groups,
+            &self.live_ids,
+            &self.recent_ids,
+            MAX_RECENT_HOSTS,
+        );
+    }
+
     fn is_empty(&self) -> bool {
-        self.data.total_hosts == 0
+        self.total_hosts == 0
     }
 
-    fn title_size(window: &Window) -> Pixels {
-        // 侧边栏默认 300、两根活动栏各 48，先按这个口径估中心区宽度。
-        // 右栏展开时会再窄一截，文字仍能换行，不至于溢出。
-        let viewport = window.viewport_size().width.as_f32();
-        let center = (viewport - 48. * 2. - 300.).max(700.);
-        let head = center * (1. - ORIGIN_RIGHT) - CONTENT_LEFT.as_f32();
-        px((head / 430. * 56.).clamp(38., 56.))
+    fn query(&self, cx: &App) -> String {
+        self.quick_input.read(cx).value().trim().to_string()
     }
 
-    fn head(&self, title_size: Pixels, colors: &WelcomeColors, cx: &Context<Self>) -> AnyElement {
-        v_flex()
-            .absolute()
-            .left(CONTENT_LEFT)
-            .right(relative(ORIGIN_RIGHT))
-            .top(HEAD_TOP)
-            .child(self.eyebrow(colors))
-            .child(self.title_block(title_size, colors).mt(px(18.)))
-            .child(self.subtitle(colors).mt(px(17.)))
-            .child(self.actions(colors, cx).mt(px(19.)))
-            .into_any_element()
+    fn clear_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.popover_open = false;
+        self.quick_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
     }
 
-    fn eyebrow(&self, colors: &WelcomeColors) -> AnyElement {
-        let label = if self.is_empty() {
-            t!("welcome.eyebrow_empty")
-        } else {
-            t!("welcome.eyebrow_ready")
-        };
-
-        h_flex()
-            .items_center()
-            .gap(px(8.))
-            .child(
-                div()
-                    .size(px(11.))
-                    .rounded_full()
-                    .bg(colors.accent.opacity(0.16))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().size(px(5.)).rounded_full().bg(colors.accent)),
-            )
-            .child(
-                div()
-                    .font_family(colors.mono.clone())
-                    .text_size(px(9.))
-                    .text_color(colors.accent)
-                    .child(SharedString::from(label)),
-            )
-            .child(
-                div()
-                    .ml_auto()
-                    .font_family(colors.mono.clone())
-                    .text_size(px(9.))
-                    .text_color(colors.faint)
-                    .child(SharedString::from(format!(
-                        "v{}",
-                        env!("CARGO_PKG_VERSION")
-                    ))),
-            )
-            .into_any_element()
+    fn fill_query(&mut self, value: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.quick_input.update(cx, |input, cx| {
+            input.set_value(value, window, cx);
+            input.focus(window, cx);
+        });
+        self.popover_open = true;
+        cx.notify();
     }
 
-    fn title_block(&self, size: Pixels, colors: &WelcomeColors) -> gpui_kit::Div {
-        let (lead, line2, accent_start, accent_end) = if self.is_empty() {
-            let lead = t!("welcome.hero_empty_lead").to_string();
-            let accent = t!("welcome.hero_empty_accent").to_string();
-            (lead, accent.clone(), 0, accent.len())
-        } else {
-            let join = t!("welcome.hero_join").to_string();
-            let accent = t!("welcome.hero_accent").to_string();
-            let tail = t!("welcome.hero_tail").to_string();
-            let line2 = format!("{join}{accent}{tail}");
-            let start = join.len();
-            let end = start + accent.len();
-            (t!("welcome.hero_lead").to_string(), line2, start, end)
-        };
-
-        v_flex()
-            .text_size(size)
-            .font_weight(FontWeight::BOLD)
-            .line_height(relative(1.08))
-            .text_color(colors.fg)
-            .child(div().child(SharedString::from(lead)))
-            .child(div().child(
-                StyledText::new(SharedString::from(line2)).with_highlights([(
-                    accent_start..accent_end,
-                    HighlightStyle {
-                        color: Some(colors.accent),
-                        ..Default::default()
-                    },
-                )]),
-            ))
-    }
-
-    fn subtitle(&self, colors: &WelcomeColors) -> gpui_kit::Div {
-        let (line1, line2) = if self.is_empty() {
-            (
-                t!("welcome.sub_empty").to_string(),
-                t!("welcome.sub_empty_hint").to_string(),
-            )
-        } else {
-            (
-                t!(
-                    "welcome.sub_ready",
-                    hosts => self.data.total_hosts,
-                    groups => self.data.total_groups,
-                    kinds => self.data.present_kinds()
-                )
-                .to_string(),
-                t!("welcome.sub_ready_hint").to_string(),
-            )
-        };
-        let highlights = digit_highlights(&line1, colors.soft);
-
-        v_flex()
-            .max_w(px(390.))
-            .text_size(px(12.5))
-            .line_height(relative(1.8))
-            .text_color(colors.muted)
-            .child(
-                div().child(StyledText::new(SharedString::from(line1)).with_highlights(highlights)),
-            )
-            .child(
-                div()
-                    .text_color(colors.faint)
-                    .child(SharedString::from(line2)),
-            )
-    }
-
-    fn actions(&self, colors: &WelcomeColors, cx: &Context<Self>) -> gpui_kit::Div {
-        h_flex()
-            .flex_wrap()
-            .gap(px(7.))
-            .child(action_button(
-                "welcome-new-host",
-                IconName::Plus,
-                SharedString::from(t!("welcome.action_new_host")),
-                true,
-                colors,
-                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::NewHost)),
-            ))
-            .child(action_button(
-                "welcome-local-shell",
-                AppIcon::Terminal,
-                SharedString::from(t!("welcome.action_local_shell")),
-                false,
-                colors,
-                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::OpenLocalShell)),
-            ))
-            .child(action_button(
-                "welcome-session-group",
-                AppIcon::Layers,
-                SharedString::from(t!("welcome.action_session_group")),
-                false,
-                colors,
-                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::NewSessionGroup)),
-            ))
-    }
-
-    fn prompt(&self, colors: &WelcomeColors, with_port: bool, cx: &Context<Self>) -> AnyElement {
-        let keystroke = {
-            #[cfg(target_os = "macos")]
-            let keys = "cmd-k";
-            #[cfg(not(target_os = "macos"))]
-            let keys = "ctrl-k";
-            Keystroke::parse(keys).ok()
-        };
-
-        h_flex()
-            .id("welcome-prompt")
-            .relative()
-            .w_full()
-            .h(PROMPT_HEIGHT)
-            .items_center()
-            .gap(px(10.))
-            .px(px(14.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(colors.line)
-            .bg(colors.bg.opacity(0.72))
-            .shadow_lg()
-            .text_color(colors.faint)
-            .cursor_pointer()
-            .hover({
-                let border = colors.accent.opacity(0.5);
-                let background = colors.bg.opacity(0.9);
-                move |this| this.border_color(border).bg(background)
-            })
-            .child(
-                div()
-                    .font_family(colors.mono.clone())
-                    .text_size(px(19.))
-                    .text_color(colors.accent)
-                    .child("❯"),
-            )
-            .child(
-                div()
-                    .w(px(2.))
-                    .h(px(18.))
-                    .rounded(px(1.))
-                    .bg(colors.accent.opacity(0.85)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.5))
-                    .text_color(colors.faint)
-                    .child(SharedString::from(t!("welcome.search_placeholder"))),
-            )
-            .children(keystroke.map(|stroke| {
-                Kbd::new(stroke)
-                    .outline()
-                    .text_size(px(9.))
-                    .px(px(5.))
-                    .py(px(2.))
-                    .text_color(colors.faint)
-            }))
-            .when(with_port, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .right(px(-9.))
-                        .top(px(15.))
-                        .size(px(18.))
-                        .rounded_full()
-                        .bg(colors.accent.opacity(0.16))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().size(px(8.)).rounded_full().bg(colors.origin)),
-                )
-            })
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::OpenCommandPalette)))
-            .into_any_element()
-    }
-
-    fn hint(&self, colors: &WelcomeColors) -> AnyElement {
-        h_flex()
-            .items_center()
-            .gap(px(8.))
-            .font_family(colors.mono.clone())
-            .text_size(px(8.5))
-            .text_color(colors.faint)
-            .child(SharedString::from(t!("welcome.hint_filter")))
-            .child(div().opacity(0.45).child("·"))
-            .child(key_hint("↑↓", colors))
-            .child(SharedString::from(t!("welcome.hint_select")))
-            .child(key_hint("↵", colors))
-            .child(SharedString::from(t!("welcome.hint_connect")))
-            .into_any_element()
-    }
-
-    fn legend(&self, colors: &WelcomeColors) -> AnyElement {
-        let mut block = v_flex()
-            .absolute()
-            .left(CONTENT_LEFT)
-            .right(relative(ORIGIN_RIGHT))
-            .top(relative(LEGEND_TOP));
-
-        if self.is_empty() {
-            return block
-                .child(
-                    div()
-                        .max_w(px(330.))
-                        .text_size(px(11.))
-                        .line_height(relative(1.75))
-                        .text_color(colors.faint)
-                        .child(SharedString::from(t!("welcome.note_empty"))),
-                )
-                .into_any_element();
+    /// 确认速连输入：
+    /// - 若有匹配到同一台已保存主机，直接打开已保存配置（带凭据与转发规则）；
+    /// - 否则若能解析为直连目标，`secondary`（`⌘↵` / `Ctrl+↵`）预填新建主机，普通回车直接发起连接；
+    /// - 若是普通关键词且命中已有主机，打开第一条匹配项。
+    fn submit_query(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.query(cx);
+        if query.is_empty() {
+            self.quick_input
+                .update(cx, |input, cx| input.focus(window, cx));
+            return;
         }
 
-        block = block.child(
-            h_flex()
-                .h(px(20.))
-                .items_center()
-                .gap(px(9.))
-                .border_b_1()
-                .border_color(colors.line_soft)
-                .child(
-                    div()
-                        .font_family(colors.mono.clone())
-                        .text_size(px(8.5))
-                        .text_color(colors.accent)
-                        .child(SharedString::from(t!("welcome.bundles"))),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.5))
-                        .text_color(colors.muted)
-                        .child(SharedString::from(t!("welcome.bundles_hint"))),
-                )
-                .child(
-                    div()
-                        .ml_auto()
-                        .font_family(colors.mono.clone())
-                        .text_size(px(8.5))
-                        .text_color(colors.faint)
-                        .child(SharedString::from(t!(
-                            "welcome.hosts_count",
-                            n => self.data.total_hosts
-                        ))),
-                ),
-        );
-
-        block = block.children(self.data.groups.iter().map(|group| {
-            let mix = group
-                .mix
-                .iter()
-                .map(|(kind, count)| format!("{} {}", kind.label(), count))
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let mix = if group.more_kinds > 0 {
-                format!("{mix}  +{}", group.more_kinds)
+        let parsed = parse_quick_target(&query);
+        if let Some(target) = parsed {
+            if !save {
+                if let Some(existing) = find_exact_host(&self.groups, &target) {
+                    self.clear_query(window, cx);
+                    cx.emit(WelcomeEvent::OpenHost(existing));
+                    return;
+                }
+                self.clear_query(window, cx);
+                cx.emit(WelcomeEvent::QuickConnect(target.to_host()));
             } else {
-                mix
-            };
-            let count = if group.count == 1 {
-                t!("welcome.group_count_one").to_string()
-            } else {
-                t!("welcome.group_count", n => group.count).to_string()
-            };
+                self.clear_query(window, cx);
+                cx.emit(WelcomeEvent::NewHostPrefilled(target.to_host()));
+            }
+            return;
+        }
 
+        let matches = match_hosts(&self.groups, &query, 1);
+        if let Some(host) = matches.into_iter().next() {
+            self.clear_query(window, cx);
+            cx.emit(WelcomeEvent::OpenHost(host));
+        }
+    }
+
+    // ─── 1. 品牌标识 ────────────────────────────────────────────────────────
+
+    fn render_brand(&self, colors: &WelcomeColors) -> AnyElement {
+        v_flex()
+            .items_center()
+            .gap(px(12.))
+            .mb(px(26.))
+            .child(
+                div()
+                    .size(LOGO_SIZE)
+                    .rounded(px(12.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(colors.logo_border)
+                    .shadow_md()
+                    .child(img("app-icon.png").size(LOGO_SIZE)),
+            )
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.fg)
+                    .child("WinSSH Pro"),
+            )
+            .into_any_element()
+    }
+
+    // ─── 2. 一行速连框与浮动解析层 ──────────────────────────────────────────
+
+    fn render_console(&self, colors: &WelcomeColors, cx: &Context<Self>) -> AnyElement {
+        let query = self.query(cx);
+        let has_query = !query.is_empty();
+        let border = if self.input_focused {
+            colors.teal_ring
+        } else {
+            colors.border_strong
+        };
+
+        let go_variant = if has_query {
+            ButtonCustomVariant::new(cx)
+                .color(palette::blue())
+                .foreground(palette::on_accent())
+                .hover(colors.blue_hover)
+                .active(palette::blue())
+        } else {
+            ButtonCustomVariant::new(cx)
+                .color(transparent_black())
+                .foreground(colors.faint)
+                .hover(colors.surface)
+                .active(colors.surface_hover)
+        };
+
+        let mut wrap = div().relative().w_full().mb(px(14.)).child(
             h_flex()
-                .h(px(40.))
+                .id("welcome-console-box")
+                .h(CONSOLE_HEIGHT)
+                .w_full()
                 .items_center()
-                .gap(px(9.))
-                .border_b_1()
-                .border_color(colors.line_soft)
+                .gap(px(8.))
+                .pl(px(13.))
+                .pr(px(6.))
+                .rounded(px(10.))
+                .bg(if self.input_focused {
+                    colors.console_focus
+                } else {
+                    colors.console_bg
+                })
+                .border_1()
+                .border_color(border)
+                .shadow_sm()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                    cx.stop_propagation();
+                })
                 .child(
-                    div().w(px(12.)).flex().items_center().child(
-                        div()
-                            .size(px(6.))
-                            .rounded_full()
-                            .bg(colors.tone(group.tone)),
-                    ),
+                    Icon::new(IconName::ChevronRight)
+                        .with_size(px(14.))
+                        .flex_shrink_0()
+                        .text_color(colors.teal),
                 )
                 .child(
-                    v_flex()
+                    div()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(3.))
+                        .font_family(colors.mono.clone())
                         .child(
-                            div()
-                                .truncate()
-                                .text_size(px(11.5))
-                                .text_color(colors.soft)
-                                .child(group.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .font_family(colors.mono.clone())
-                                .text_size(px(8.))
-                                .text_color(colors.faint)
-                                .child(SharedString::from(mix)),
+                            Input::new(&self.quick_input)
+                                .appearance(false)
+                                .cleanable(true),
                         ),
                 )
                 .child(
-                    div()
-                        .flex_shrink_0()
-                        .font_family(colors.mono.clone())
-                        .text_size(px(9.))
-                        .text_color(colors.muted)
-                        .child(SharedString::from(count)),
-                )
-        }));
+                    Button::new("welcome-console-go")
+                        .custom(go_variant)
+                        .h(px(30.))
+                        .px(px(10.))
+                        .rounded(px(7.))
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap(px(5.))
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(SharedString::from(t!("welcome.connect")))
+                                .child(
+                                    div()
+                                        .font_family(colors.mono.clone())
+                                        .text_size(px(11.))
+                                        .opacity(0.8)
+                                        .child("↵"),
+                                ),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.submit_query(false, window, cx);
+                        })),
+                ),
+        );
 
-        let lead = t!("welcome.note_lead").to_string();
-        let emphasis = t!("welcome.note_emphasis").to_string();
-        let note = format!("{lead}{emphasis}");
-        block
-            .child(
-                div()
-                    .mt(px(10.))
-                    .max_w(px(330.))
-                    .text_size(px(11.))
-                    .line_height(relative(1.75))
-                    .text_color(colors.faint)
-                    .child(StyledText::new(SharedString::from(note)).with_highlights([(
-                        lead.len()..lead.len() + emphasis.len(),
-                        HighlightStyle {
-                            color: Some(colors.muted),
-                            font_weight: Some(FontWeight::MEDIUM),
-                            ..Default::default()
-                        },
-                    )])),
-            )
-            .into_any_element()
+        if self.popover_open && has_query {
+            wrap = wrap.child(self.render_popover(&query, colors, cx));
+        }
+
+        wrap.into_any_element()
     }
 
-    fn labels(&self, colors: &WelcomeColors, cx: &Context<Self>) -> Vec<AnyElement> {
-        let count = self.data.strands.len();
-        self.data
-            .strands
-            .iter()
-            .enumerate()
-            .map(|(index, strand)| {
-                let (left, top) = label_slot(index, count);
-                let host = strand.host.clone();
-                let name = strand.host.name.clone();
-                let kind = strand.host.kind.label();
-                let tone = colors.tone(strand.tone);
+    fn render_popover(
+        &self,
+        query: &str,
+        colors: &WelcomeColors,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let parsed = parse_quick_target(query);
+        let matches = match_hosts(&self.groups, query, MAX_POPOVER_MATCHES);
+        let exact_match = parsed
+            .as_ref()
+            .and_then(|target| find_exact_host(&self.groups, target));
 
-                div()
-                    .id(SharedString::from(format!("welcome-host-{index}")))
-                    .absolute()
-                    .left(relative(left))
-                    .top(relative(top))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .h(px(18.))
-                    .px(px(7.))
-                    .rounded(px(4.))
-                    .border_1()
-                    .border_color(colors.line)
-                    .bg(colors.chip)
-                    .shadow_sm()
-                    .cursor_pointer()
-                    .text_size(px(9.5))
-                    .text_color(colors.soft)
-                    .hover(move |this| this.border_color(tone.opacity(0.55)))
-                    .child(div().size(px(5.)).rounded_full().bg(tone))
-                    .child(div().max_w(px(110.)).truncate().child(name))
-                    .child(
-                        div()
-                            .font_family(colors.mono.clone())
-                            .text_size(px(7.5))
-                            .text_color(colors.faint)
-                            .child(SharedString::from(kind)),
-                    )
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| {
-                            cx.emit(WelcomeEvent::OpenHost(host.clone()))
-                        }),
-                    )
-                    .into_any_element()
-            })
-            .collect()
-    }
-
-    fn rail(&self, colors: &WelcomeColors) -> AnyElement {
-        let present = self.data.present_kinds();
-        let row_height = relative(RAIL_ROW / RAIL_HEIGHT);
-
-        v_flex()
+        let mut list = div()
+            .id("welcome-console-popover")
             .absolute()
-            .right(relative(RAIL_RIGHT))
-            .top(relative(RAIL_TOP))
-            .w(relative(RAIL_WIDTH))
-            .h(relative(RAIL_HEIGHT))
-            // 插口是骑在端口排左沿上的半圆光点（设计稿里 left:-4），不能裁掉。
-            .rounded(px(6.))
+            .top(CONSOLE_HEIGHT + px(6.))
+            .left_0()
+            .right_0()
+            .rounded(px(9.))
+            .bg(colors.popover_bg)
             .border_1()
-            .border_color(colors.line)
-            .bg(colors.bg.opacity(0.72))
+            .border_color(colors.border_strong)
             .shadow_lg()
-            .child(
+            .overflow_hidden()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                cx.stop_propagation();
+            });
+
+        let mut has_rows = false;
+
+        if let Some(target) = parsed
+            && exact_match.is_none()
+        {
+            has_rows = true;
+            let host_connect = target.to_host();
+            let host_save = host_connect.clone();
+            let label = target.display_label();
+            let proto = target.kind.label();
+            let mod_key = if cfg!(target_os = "macos") {
+                "⌘"
+            } else {
+                "Ctrl+"
+            };
+
+            list = list.child(
                 h_flex()
-                    .h(relative(RAIL_HEADER / RAIL_HEIGHT))
-                    .px(px(10.))
+                    .id("welcome-popover-direct")
+                    .h(px(40.))
+                    .px(px(12.))
                     .items_center()
                     .justify_between()
-                    .border_b_1()
-                    .border_color(colors.line)
-                    .font_family(colors.mono.clone())
-                    .text_size(px(8.5))
-                    .text_color(colors.muted)
-                    .child(SharedString::from(t!("welcome.ports")))
-                    .child(
-                        div()
-                            .text_color(colors.accent)
-                            .child(SharedString::from(format!("{present} / 10"))),
-                    ),
-            )
-            .children(HostKind::ALL.iter().enumerate().map(|(index, kind)| {
-                let count = self.data.kind_counts[index];
-                let on = count > 0;
-                let last = index + 1 == HostKind::ALL.len();
-
-                h_flex()
-                    .relative()
-                    .h(row_height)
-                    .items_center()
-                    .gap(px(7.))
-                    .pl(px(15.))
-                    .pr(px(9.))
-                    .when(!last, |this| {
-                        this.border_b_1().border_color(colors.line_soft)
+                    .gap(px(10.))
+                    .bg(colors.teal_soft)
+                    .cursor_pointer()
+                    .hover({
+                        let hover = colors.teal_soft_hover;
+                        move |s| s.bg(hover)
                     })
-                    .when(on, |this| this.bg(colors.fg.opacity(0.032)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.clear_query(window, cx);
+                            cx.emit(WelcomeEvent::QuickConnect(host_connect.clone()));
+                        }),
+                    )
                     .child(
-                        div()
-                            .absolute()
-                            .left(px(-8.))
-                            .top(relative(0.5))
-                            .mt(px(-8.))
-                            .size(px(16.))
-                            .flex()
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
                             .items_center()
-                            .justify_center()
-                            .when(on, |this| this.bg(colors.accent.opacity(0.16)))
-                            .rounded_full()
+                            .gap(px(8.))
                             .child(
                                 div()
-                                    .size(px(7.))
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(if on { colors.origin } else { colors.faint })
-                                    .bg(if on { colors.origin } else { colors.bg }),
+                                    .flex_shrink_0()
+                                    .px(px(6.))
+                                    .py(px(2.))
+                                    .rounded(px(4.))
+                                    .bg(colors.sky_soft)
+                                    .font_family(colors.mono.clone())
+                                    .text_size(px(10.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(colors.sky)
+                                    .child(proto),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(colors.mono.clone())
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(colors.fg)
+                                    .child(SharedString::from(label)),
                             ),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(colors.idle)
+                                    .child(SharedString::from(t!(
+                                        "welcome.direct_hint",
+                                        mod_key => mod_key
+                                    ))),
+                            )
+                            .child(
+                                div()
+                                    .id("welcome-popover-save")
+                                    .h(px(22.))
+                                    .px(px(7.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded(px(5.))
+                                    .border_1()
+                                    .border_color(colors.border_strong)
+                                    .bg(colors.bg)
+                                    .text_size(px(11.))
+                                    .text_color(colors.soft)
+                                    .cursor_pointer()
+                                    .hover({
+                                        let fg = colors.fg;
+                                        let hover = colors.surface_hover;
+                                        move |s| s.text_color(fg).bg(hover)
+                                    })
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, window, cx| {
+                                            cx.stop_propagation();
+                                            this.clear_query(window, cx);
+                                            cx.emit(WelcomeEvent::NewHostPrefilled(
+                                                host_save.clone(),
+                                            ));
+                                        }),
+                                    )
+                                    .child(SharedString::from(t!("welcome.save"))),
+                            ),
+                    ),
+            );
+        }
+
+        for (index, host) in matches.into_iter().enumerate() {
+            let show_sep = has_rows || index > 0;
+            has_rows = true;
+            let host_click = host.clone();
+            let addr = display_address(&host);
+            let live = self.live_ids.contains(&host.id);
+
+            list = list.child(
+                h_flex()
+                    .id(SharedString::from(format!("welcome-popover-host-{index}")))
+                    .h(POPOVER_ROW_HEIGHT)
+                    .px(px(12.))
+                    .items_center()
+                    .gap(px(9.))
+                    .when(show_sep, |this| {
+                        this.border_t_1().border_color(colors.hairline)
+                    })
+                    .cursor_pointer()
+                    .hover({
+                        let hover = colors.row_hover;
+                        move |s| s.bg(hover)
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.clear_query(window, cx);
+                            cx.emit(WelcomeEvent::OpenHost(host_click.clone()));
+                        }),
+                    )
+                    .child(render_host_icon(host.kind, live, colors))
+                    .child(
+                        div()
+                            .max_w(px(140.))
+                            .truncate()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(colors.fg)
+                            .child(host.name.clone()),
                     )
                     .child(
                         div()
@@ -629,275 +634,416 @@ impl WelcomePanel {
                             .min_w_0()
                             .truncate()
                             .font_family(colors.mono.clone())
-                            .text_size(px(8.5))
-                            .text_color(if on { colors.soft } else { colors.faint })
-                            .child(kind.label()),
+                            .text_size(px(11.5))
+                            .text_color(colors.idle)
+                            .child(SharedString::from(addr)),
                     )
                     .child(
                         div()
                             .flex_shrink_0()
                             .font_family(colors.mono.clone())
-                            .text_size(px(8.))
-                            .text_color(if on { colors.soft } else { colors.faint })
-                            .child(SharedString::from(if on {
-                                count.to_string()
+                            .text_size(px(10.5))
+                            .text_color(if live {
+                                palette::magenta()
                             } else {
-                                "—".to_string()
-                            })),
-                    )
-                    .when(on, |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .left(px(15.))
-                                .right(px(9.))
-                                .bottom(px(10.))
-                                .h(px(1.))
-                                .bg(linear_gradient(
-                                    90.,
-                                    linear_color_stop(colors.fg.opacity(0.08), 0.),
-                                    linear_color_stop(colors.fg.opacity(0.), 1.),
-                                )),
-                        )
-                    })
-            }))
-            .child(
-                h_flex()
-                    .h(relative(RAIL_FOOTER / RAIL_HEIGHT))
-                    .px(px(10.))
-                    .items_center()
-                    .border_t_1()
-                    .border_color(colors.line)
-                    .font_family(colors.mono.clone())
-                    .text_size(px(7.))
-                    .text_color(colors.faint)
-                    .child(SharedString::from(t!("welcome.ports_fixed"))),
-            )
-            .into_any_element()
-    }
-
-    fn more_hosts(&self, colors: &WelcomeColors, cx: &Context<Self>) -> Option<AnyElement> {
-        let hidden = self.data.hidden_hosts();
-        if hidden == 0 {
-            return None;
+                                colors.faint
+                            })
+                            .child(if live {
+                                SharedString::from(t!("welcome.live"))
+                            } else {
+                                host.kind.label()
+                            }),
+                    ),
+            );
         }
 
-        Some(
-            div()
-                .id("welcome-more-hosts")
-                .absolute()
-                .left(relative(0.64))
-                .top(relative(0.69))
-                .flex()
-                .items_center()
-                .h(px(18.))
-                .px(px(7.))
-                .rounded(px(4.))
-                .border_1()
-                .border_color(colors.line)
-                .bg(colors.chip)
-                .cursor_pointer()
-                .font_family(colors.mono.clone())
-                .text_size(px(8.5))
-                .text_color(colors.muted)
-                .hover({
-                    let border = colors.accent.opacity(0.5);
-                    move |this| this.border_color(border)
-                })
-                .child(SharedString::from(t!(
-                    "welcome.more_hosts",
-                    n => hidden
-                )))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::ShowHosts)))
-                .into_any_element(),
-        )
+        if !has_rows {
+            list = list.child(
+                h_flex()
+                    .h(POPOVER_ROW_HEIGHT)
+                    .px(px(12.))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(colors.idle)
+                            .child(SharedString::from(t!("welcome.no_match"))),
+                    )
+                    .child(
+                        div()
+                            .id("welcome-popover-new")
+                            .h(px(22.))
+                            .px(px(7.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(colors.border)
+                            .text_size(px(11.))
+                            .text_color(colors.soft)
+                            .cursor_pointer()
+                            .hover({
+                                let fg = colors.fg;
+                                let border = colors.border_strong;
+                                move |s| s.text_color(fg).border_color(border)
+                            })
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.clear_query(window, cx);
+                                    cx.emit(WelcomeEvent::NewHost);
+                                }),
+                            )
+                            .child(SharedString::from(t!("welcome.action_new_host"))),
+                    ),
+            );
+        }
+
+        deferred(list).with_priority(1).into_any_element()
     }
 
-    fn footer(&self, colors: &WelcomeColors) -> AnyElement {
+    // ─── 3. 三个起手动作 ────────────────────────────────────────────────────
+
+    fn render_quick_actions(&self, colors: &WelcomeColors, cx: &Context<Self>) -> AnyElement {
+        let empty = self.is_empty();
         h_flex()
-            .absolute()
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(0.))
-            .h(FOOTER_HEIGHT)
-            .items_center()
-            .justify_between()
-            .gap(px(18.))
-            .px(px(20.))
-            .border_t_1()
-            .border_color(colors.line_soft)
-            .bg(colors.bg.opacity(0.82))
-            .font_family(colors.mono.clone())
-            .text_size(px(8.))
-            .text_color(colors.faint)
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(div().size(px(5.)).rounded_full().bg(colors.accent))
-                    .child(footer_stat(
-                        format!("{:02}", self.data.total_hosts),
-                        SharedString::from(t!("welcome.foot_hosts")),
-                        colors,
-                    ))
-                    .child(footer_stat(
-                        format!("{:02}", self.data.total_groups),
-                        SharedString::from(t!("welcome.foot_bundles")),
-                        colors,
-                    ))
-                    .child(footer_stat(
-                        format!("{:02} / 10", self.data.present_kinds()),
-                        SharedString::from(t!("welcome.foot_ports")),
-                        colors,
-                    )),
-            )
-            .child(SharedString::from(t!("welcome.signature")))
+            .w_full()
+            .gap(px(8.))
+            .mb(px(34.))
+            .child(quick_action_button(
+                "welcome-action-new-host",
+                IconName::Plus,
+                SharedString::from(t!("welcome.action_new_host")),
+                empty,
+                colors,
+                cx,
+                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::NewHost)),
+            ))
+            .child(quick_action_button(
+                "welcome-action-local-shell",
+                AppIcon::Terminal,
+                SharedString::from(t!("welcome.action_local_shell")),
+                false,
+                colors,
+                cx,
+                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::OpenLocalShell)),
+            ))
+            .child(quick_action_button(
+                "welcome-action-session-group",
+                AppIcon::Layers,
+                SharedString::from(t!("welcome.action_session_group")),
+                false,
+                colors,
+                cx,
+                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::NewSessionGroup)),
+            ))
             .into_any_element()
     }
 
-    fn render_loom(
+    // ─── 4A. 常规态：无边框最近列表 ─────────────────────────────────────────
+
+    fn render_recent(&self, colors: &WelcomeColors, cx: &Context<Self>) -> AnyElement {
+        let header = h_flex()
+            .items_center()
+            .justify_between()
+            .pb(px(8.))
+            .mb(px(4.))
+            .border_b_1()
+            .border_color(colors.hairline)
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.faint)
+                    .child(SharedString::from(t!("welcome.recent"))),
+            )
+            .child(
+                div()
+                    .id("welcome-all-hosts")
+                    .text_size(px(11.5))
+                    .text_color(colors.faint)
+                    .cursor_pointer()
+                    .hover({
+                        let fg = colors.fg;
+                        move |s| s.text_color(fg)
+                    })
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::ShowHosts)))
+                    .child(SharedString::from(t!(
+                        "welcome.all_hosts",
+                        n => self.total_hosts
+                    ))),
+            );
+
+        let mut rows = div();
+        for (index, host) in self.recent_hosts.iter().enumerate() {
+            rows = rows.child(self.render_recent_row(index, host, colors, cx));
+        }
+
+        div().w_full().child(header).child(rows).into_any_element()
+    }
+
+    fn render_recent_row(
         &self,
-        window: &Window,
+        index: usize,
+        host: &Host,
         colors: &WelcomeColors,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let fibers = self
-            .data
-            .strands
-            .iter()
-            .map(|strand| FiberSpec {
-                color: colors.tone(strand.tone),
-                end_y: strand.end_y,
-            })
-            .collect::<Vec<_>>();
-        let loom = WelcomeLoomElement::new(
-            fibers,
-            LoomColors {
-                dot: colors.dot,
-                origin: colors.origin,
-                accent: colors.accent,
-                fiber_glow: if colors.is_dark { 0.5 } else { 0.16 },
-            },
-        );
+        let group_name: SharedString = format!("welcome-recent-row-{index}").into();
+        let live = self.live_ids.contains(&host.id);
+        let addr = display_address(host);
+        let is_ssh = host.kind == HostKind::Ssh;
 
-        let mut root = div()
-            .size_full()
-            .child(loom)
-            .children(self.labels(colors, cx));
+        let host_open = host.clone();
+        let host_btn = host.clone();
+        let host_sftp = host.clone();
 
-        if let Some(more) = self.more_hosts(colors, cx) {
-            root = root.child(more);
-        }
+        let hover_bg = colors.row_hover;
+        let act_border = colors.border;
+        let act_border_hover = colors.border_strong;
+        let act_bg = colors.bg;
+        let act_fg = colors.soft;
+        let act_fg_hover = colors.fg;
 
-        root.child(self.rail(colors))
-            .child(self.head(Self::title_size(window), colors, cx))
-            .child(self.legend(colors))
+        h_flex()
+            .id(SharedString::from(format!("welcome-recent-{index}")))
+            .group(group_name.clone())
+            .relative()
+            .h(RECENT_ROW_HEIGHT)
+            .mx(px(-10.))
+            .px(px(10.))
+            .rounded(px(7.))
+            .items_center()
+            .gap(px(10.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover_bg))
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(WelcomeEvent::OpenHost(host_open.clone()));
+            }))
+            .child(render_host_icon(host.kind, live, colors))
             .child(
                 div()
-                    .absolute()
-                    .left(CONTENT_LEFT)
-                    .right(relative(ORIGIN_RIGHT))
-                    .top(relative(PROMPT_TOP))
-                    .child(self.prompt(colors, true, cx)),
+                    .w(px(138.))
+                    .flex_shrink_0()
+                    .truncate()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.fg)
+                    .child(host.name.clone()),
             )
             .child(
                 div()
-                    .absolute()
-                    .left(CONTENT_LEFT)
-                    .top(relative(HINT_TOP))
-                    .child(self.hint(colors)),
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(colors.mono.clone())
+                    .text_size(px(12.))
+                    .text_color(colors.idle)
+                    .child(SharedString::from(addr)),
             )
-            .child(self.footer(colors))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .font_family(colors.mono.clone())
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if live {
+                        palette::magenta()
+                    } else {
+                        colors.faint
+                    })
+                    .group_hover(group_name.clone(), |s| s.invisible())
+                    .child(if live {
+                        SharedString::from(t!("welcome.live"))
+                    } else {
+                        host.kind.label()
+                    }),
+            )
+            .child(
+                h_flex()
+                    .absolute()
+                    .right(px(8.))
+                    .top_0()
+                    .bottom_0()
+                    .pl(px(12.))
+                    .items_center()
+                    .gap(px(4.))
+                    .bg(hover_bg)
+                    .invisible()
+                    .group_hover(group_name, |s| s.visible())
+                    .when(is_ssh, |this| {
+                        this.child(
+                            div()
+                                .id(SharedString::from(format!("welcome-recent-sftp-{index}")))
+                                .h(px(22.))
+                                .px(px(7.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(5.))
+                                .border_1()
+                                .border_color(act_border)
+                                .bg(act_bg)
+                                .text_size(px(11.))
+                                .text_color(act_fg)
+                                .cursor_pointer()
+                                .hover(move |s| {
+                                    s.text_color(act_fg_hover).border_color(act_border_hover)
+                                })
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.emit(WelcomeEvent::OpenHostSftp(host_sftp.clone()));
+                                }))
+                                .child("SFTP"),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("welcome-recent-open-{index}")))
+                            .h(px(22.))
+                            .px(px(7.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(act_border)
+                            .bg(act_bg)
+                            .text_size(px(11.))
+                            .text_color(act_fg)
+                            .cursor_pointer()
+                            .hover(move |s| {
+                                s.text_color(act_fg_hover).border_color(act_border_hover)
+                            })
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                cx.emit(WelcomeEvent::OpenHost(host_btn.clone()));
+                            }))
+                            .child(SharedString::from(if live {
+                                t!("welcome.switch")
+                            } else {
+                                t!("welcome.connect")
+                            })),
+                    ),
+            )
             .into_any_element()
     }
 
-    fn render_compact(&self, colors: &WelcomeColors, cx: &Context<Self>) -> AnyElement {
-        let mut legend = v_flex().gap(px(8.));
-        if self.is_empty() {
-            legend = legend.child(
-                div()
-                    .text_size(px(11.))
-                    .line_height(relative(1.6))
-                    .text_color(colors.faint)
-                    .child(SharedString::from(t!("welcome.note_empty"))),
-            );
-        } else {
-            legend = legend.child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_x(px(14.))
-                    .gap_y(px(6.))
-                    .children(self.data.groups.iter().map(|group| {
-                        h_flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .font_family(colors.mono.clone())
-                            .text_size(px(9.))
-                            .text_color(colors.muted)
-                            .child(
-                                div()
-                                    .size(px(6.))
-                                    .rounded_full()
-                                    .bg(colors.tone(group.tone)),
-                            )
-                            .child(group.name.clone())
-                            .child(
-                                div()
-                                    .text_color(colors.faint)
-                                    .child(SharedString::from(format!("{}", group.count))),
-                            )
-                    }))
-                    .when(self.data.hidden_hosts() > 0, |this| {
-                        this.child(
-                            div()
-                                .font_family(colors.mono.clone())
-                                .text_size(px(9.))
-                                .text_color(colors.faint)
-                                .child(SharedString::from(t!(
-                                    "welcome.more_hosts",
-                                    n => self.data.hidden_hosts()
-                                ))),
-                        )
-                    }),
-            );
-        }
+    // ─── 4B. 首次空态：示例直连 + 协议一览 ──────────────────────────────────
 
-        let footer = h_flex()
+    fn render_empty_hint(&self, colors: &WelcomeColors, cx: &Context<Self>) -> AnyElement {
+        let protocols = HostKind::ALL
+            .iter()
+            .map(|kind| kind.label().to_string())
+            .collect::<Vec<_>>()
+            .join(" · ");
+
+        let chips = h_flex()
+            .flex_wrap()
             .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .pt(px(10.))
-            .border_t_1()
-            .border_color(colors.line_soft)
-            .font_family(colors.mono.clone())
-            .text_size(px(8.))
-            .text_color(colors.faint)
-            .child(SharedString::from(format!(
-                "{} {}  ·  {} {}  ·  {} / 10 {}",
-                self.data.total_hosts,
-                t!("welcome.foot_hosts"),
-                self.data.total_groups,
-                t!("welcome.foot_bundles"),
-                self.data.present_kinds(),
-                t!("welcome.foot_ports"),
-            )))
-            .child(SharedString::from(t!("welcome.signature")));
+            .justify_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(colors.faint)
+                    .child(SharedString::from(t!("welcome.try_direct"))),
+            )
+            .children(EMPTY_EXAMPLES.iter().enumerate().map(|(index, sample)| {
+                let text = *sample;
+                let border = colors.border;
+                let hover_border = colors.teal_ring;
+                let hover_bg = colors.teal_soft;
+                let hover_fg = colors.teal;
+
+                div()
+                    .id(SharedString::from(format!("welcome-example-{index}")))
+                    .px(px(8.))
+                    .py(px(3.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(border)
+                    .font_family(colors.mono.clone())
+                    .text_size(px(11.))
+                    .text_color(colors.idle)
+                    .cursor_pointer()
+                    .hover(move |s| {
+                        s.text_color(hover_fg)
+                            .border_color(hover_border)
+                            .bg(hover_bg)
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.fill_query(text, window, cx);
+                    }))
+                    .child(text)
+            }));
 
         v_flex()
-            .size_full()
-            .overflow_hidden()
-            .p(px(24.))
+            .items_center()
             .gap(px(14.))
-            .text_color(colors.fg)
-            .child(self.eyebrow(colors))
-            .child(self.title_block(px(34.), colors))
-            .child(self.subtitle(colors))
-            .child(self.actions(colors, cx))
-            .child(legend)
-            .child(div().flex_1())
-            .child(self.prompt(colors, false, cx))
-            .child(self.hint(colors))
-            .child(footer)
+            .pt(px(6.))
+            .child(chips)
+            .child(
+                div()
+                    .text_center()
+                    .font_family(colors.mono.clone())
+                    .text_size(px(11.))
+                    .text_color(colors.faint)
+                    .child(SharedString::from(protocols)),
+            )
+            .into_any_element()
+    }
+
+    // ─── 5. 底栏：极轻快捷键提示 ────────────────────────────────────────────
+
+    fn render_footer(&self, colors: &WelcomeColors, cx: &Context<Self>) -> AnyElement {
+        #[cfg(target_os = "macos")]
+        let (k_palette, k_sidebar, k_settings) = ("cmd-k", "cmd-b", "cmd-,");
+        #[cfg(not(target_os = "macos"))]
+        let (k_palette, k_sidebar, k_settings) = ("ctrl-k", "ctrl-b", "ctrl-,");
+
+        h_flex()
+            .flex_shrink_0()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .gap_x(px(18.))
+            .gap_y(px(8.))
+            .px(px(24.))
+            .pb(px(18.))
+            .child(footer_shortcut(
+                "welcome-foot-palette",
+                k_palette,
+                SharedString::from(t!("welcome.shortcut_palette")),
+                colors,
+                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::OpenCommandPalette)),
+            ))
+            .child(footer_shortcut(
+                "welcome-foot-sidebar",
+                k_sidebar,
+                SharedString::from(t!("welcome.shortcut_sidebar")),
+                colors,
+                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::ToggleSidebar)),
+            ))
+            .child(footer_shortcut(
+                "welcome-foot-vault",
+                "alt-3",
+                SharedString::from(t!("welcome.shortcut_vault")),
+                colors,
+                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::OpenVault)),
+            ))
+            .child(footer_shortcut(
+                "welcome-foot-settings",
+                k_settings,
+                SharedString::from(t!("welcome.shortcut_settings")),
+                colors,
+                cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::OpenSettings)),
+            ))
             .into_any_element()
     }
 }
@@ -947,51 +1093,212 @@ impl Panel for WelcomePanel {
 }
 
 impl Render for WelcomePanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = WelcomeColors::new(cx);
-        let full = viewport.width >= FULL_MIN_WIDTH && viewport.height >= FULL_MIN_HEIGHT;
-        let content = if full {
-            self.render_loom(window, &colors, cx)
-        } else {
-            self.render_compact(&colors, cx)
-        };
 
-        div()
+        v_flex()
             .id("welcome-panel")
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(linear_gradient(
-                180.,
-                linear_color_stop(colors.bg, 0.),
-                linear_color_stop(colors.bg2, 1.),
-            ))
+            .bg(colors.bg)
             .text_color(colors.fg)
-            .child(content)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.popover_open {
+                        this.popover_open = false;
+                        cx.notify();
+                    }
+                }),
+            )
+            // 极淡的一抹顶光，给画布留一点空间纵深，无点阵无噪音。
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(240.))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(colors.top_glow, 0.),
+                        linear_color_stop(colors.bg.opacity(0.), 1.),
+                    )),
+            )
+            .child(
+                div()
+                    .id("welcome-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .min_h_full()
+                            .items_center()
+                            .justify_center()
+                            .px(px(24.))
+                            .pt(px(24.))
+                            .pb(px(40.))
+                            .child(
+                                // 主列用 block div 而不是额外套一层 v_flex，减少排版遍数。
+                                div()
+                                    .w_full()
+                                    .max_w(CONTENT_MAX_WIDTH)
+                                    .child(self.render_brand(&colors))
+                                    .child(self.render_console(&colors, cx))
+                                    .child(self.render_quick_actions(&colors, cx))
+                                    .child(if self.is_empty() {
+                                        self.render_empty_hint(&colors, cx)
+                                    } else {
+                                        self.render_recent(&colors, cx)
+                                    }),
+                            ),
+                    ),
+            )
+            .child(self.render_footer(&colors, cx))
     }
 }
 
-/// 这一页要用的颜色。结构色跟主题走，品牌色按明暗取设计稿里那两档。
+// ─── 视觉组件辅助 ────────────────────────────────────────────────────────────
+
+fn render_host_icon(kind: HostKind, live: bool, colors: &WelcomeColors) -> AnyElement {
+    div()
+        .relative()
+        .size(px(18.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            Icon::new(protocol_icon(kind))
+                .with_size(px(14.))
+                .text_color(colors.idle),
+        )
+        .when(live, |this| {
+            this.child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .size(px(5.5))
+                    .rounded_full()
+                    .bg(palette::magenta()),
+            )
+        })
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn quick_action_button(
+    id: &'static str,
+    icon: impl Into<Icon>,
+    label: SharedString,
+    primary: bool,
+    colors: &WelcomeColors,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let variant = if primary {
+        ButtonCustomVariant::new(cx)
+            .color(palette::blue())
+            .foreground(palette::on_accent())
+            .hover(colors.blue_hover)
+            .active(palette::blue())
+    } else {
+        ButtonCustomVariant::new(cx)
+            .color(colors.surface)
+            .foreground(colors.soft)
+            .hover(colors.surface_hover)
+            .active(colors.surface_strong)
+    };
+    let icon_color = if primary {
+        palette::on_accent()
+    } else {
+        colors.idle
+    };
+
+    Button::new(id)
+        .custom(variant)
+        .flex_1()
+        .h(ACTION_HEIGHT)
+        .rounded(px(8.))
+        .when(!primary, |this| {
+            this.border_1().border_color(colors.border)
+        })
+        .child(
+            h_flex()
+                .items_center()
+                .justify_center()
+                .gap(px(7.))
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .child(Icon::new(icon).with_size(px(14.)).text_color(icon_color))
+                .child(label),
+        )
+        .on_click(on_click)
+        .into_any_element()
+}
+
+fn footer_shortcut(
+    id: &'static str,
+    keys: &'static str,
+    label: SharedString,
+    colors: &WelcomeColors,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let keystroke = Keystroke::parse(keys).ok();
+    let hover_fg = colors.fg;
+
+    h_flex()
+        .id(id)
+        .items_center()
+        .gap(px(5.))
+        .text_size(px(11.))
+        .text_color(colors.faint)
+        .cursor_pointer()
+        .hover(move |s| s.text_color(hover_fg))
+        .on_click(on_click)
+        .children(keystroke.map(|stroke| {
+            Kbd::new(stroke)
+                .outline()
+                .text_size(px(10.))
+                .px(px(5.))
+                .py(px(1.5))
+                .text_color(colors.idle)
+        }))
+        .child(label)
+        .into_any_element()
+}
+
+/// 这一页用到的主题派生色。结构色跟主题走，品牌语义色对齐 [`palette`]。
 #[derive(Clone)]
 struct WelcomeColors {
     bg: Hsla,
-    bg2: Hsla,
+    console_bg: Hsla,
+    console_focus: Hsla,
+    popover_bg: Hsla,
+    surface: Hsla,
+    surface_hover: Hsla,
+    surface_strong: Hsla,
+    row_hover: Hsla,
+    border: Hsla,
+    border_strong: Hsla,
+    hairline: Hsla,
+    logo_border: Hsla,
     fg: Hsla,
     soft: Hsla,
-    muted: Hsla,
+    idle: Hsla,
     faint: Hsla,
-    line: Hsla,
-    line_soft: Hsla,
-    panel: Hsla,
-    chip: Hsla,
-    accent: Hsla,
-    coral: Hsla,
     teal: Hsla,
+    teal_soft: Hsla,
+    teal_soft_hover: Hsla,
+    teal_ring: Hsla,
     sky: Hsla,
-    origin: Hsla,
-    dot: Hsla,
-    is_dark: bool,
+    sky_soft: Hsla,
+    blue_hover: Hsla,
+    top_glow: Hsla,
     mono: SharedString,
 }
 
@@ -1002,272 +1309,394 @@ impl WelcomeColors {
         let bg = theme.background;
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
-        let teal = if is_dark {
+
+        let teal: Hsla = if is_dark {
             palette::teal()
         } else {
-            rgb(0x0f7a62).into()
+            rgb(0x128568).into()
         };
-        let coral = if is_dark {
-            palette::coral()
-        } else {
-            rgb(0xb06a4f).into()
-        };
-        let sky = if is_dark {
+        let sky: Hsla = if is_dark {
             palette::sky()
         } else {
-            rgb(0x2f6f9e).into()
+            rgb(0x2f72a8).into()
+        };
+        let blue_hover: Hsla = if is_dark {
+            rgb(0x1574d8).into()
+        } else {
+            rgb(0x0a55a6).into()
+        };
+
+        // 悬停底色预混合到背景上，行右缘浮层不会产生半透明叠厚色差。
+        let row_hover = bg.blend(fg.opacity(if is_dark { 0.068 } else { 0.055 }));
+        let console_bg = if is_dark {
+            bg.blend(fg.opacity(0.032))
+        } else {
+            bg
+        };
+        let console_focus = if is_dark {
+            bg.blend(fg.opacity(0.048))
+        } else {
+            bg
+        };
+        let popover_bg = if is_dark {
+            bg.blend(fg.opacity(0.045))
+        } else {
+            bg
         };
 
         Self {
             bg,
-            bg2: if is_dark {
-                rgb(0x080a09).into()
+            console_bg,
+            console_focus,
+            popover_bg,
+            surface: fg.opacity(if is_dark { 0.042 } else { 0.032 }),
+            surface_hover: fg.opacity(if is_dark { 0.072 } else { 0.058 }),
+            surface_strong: fg.opacity(if is_dark { 0.095 } else { 0.08 }),
+            row_hover,
+            border: theme.border,
+            border_strong: if is_dark {
+                fg.opacity(0.14)
             } else {
-                rgb(0xf1f3f0).into()
+                fg.opacity(0.16)
+            },
+            hairline: theme.border.opacity(0.6),
+            logo_border: if is_dark {
+                Hsla::from(rgb(0x38bdf8)).opacity(0.22)
+            } else {
+                fg.opacity(0.1)
             },
             fg,
-            soft: fg.opacity(0.82),
-            muted,
-            faint: muted.opacity(0.62),
-            line: theme.border,
-            line_soft: theme.border.opacity(0.55),
-            panel: fg.opacity(0.035),
-            chip: bg.opacity(0.84),
-            accent: teal,
-            coral,
+            soft: fg.opacity(if is_dark { 0.78 } else { 0.74 }),
+            idle: muted,
+            faint: muted.opacity(0.68),
             teal,
+            teal_soft: teal.opacity(if is_dark { 0.11 } else { 0.09 }),
+            teal_soft_hover: teal.opacity(if is_dark { 0.16 } else { 0.13 }),
+            teal_ring: teal.opacity(if is_dark { 0.42 } else { 0.36 }),
             sky,
-            origin: fg,
-            dot: fg.opacity(if is_dark { 0.06 } else { 0.075 }),
-            is_dark,
+            sky_soft: sky.opacity(if is_dark { 0.14 } else { 0.11 }),
+            blue_hover,
+            top_glow: teal.opacity(if is_dark { 0.048 } else { 0.042 }),
             mono: theme.mono_font_family.clone(),
         }
     }
+}
 
-    fn tone(&self, index: usize) -> Hsla {
-        [self.coral, self.teal, self.sky][index % 3]
+// ─── 纯逻辑：直连解析、主机检索与最近排序 ────────────────────────────────────
+
+/// 列表里展示的地址串：SSH/SFTP 等带用户名时拼成 `user@host[:port]`，
+/// 串口 / S3 / WebDAV / EasyTier 直接用原始地址。
+pub(crate) fn display_address(host: &Host) -> String {
+    let addr = host.address();
+    if matches!(
+        host.kind,
+        HostKind::Serial | HostKind::S3 | HostKind::Webdav | HostKind::EasyTier
+    ) || host.user.is_empty()
+    {
+        addr
+    } else {
+        format!("{}@{addr}", host.user)
     }
 }
 
-/// 欢迎页左侧的快照。只留画得出来的东西：计数、最多三行图例、
-/// 最多六根光纤。
-#[derive(Clone, Debug, Default)]
-struct WelcomeData {
-    total_hosts: usize,
-    total_groups: usize,
-    kind_counts: [usize; 10],
-    groups: Vec<WelcomeGroup>,
-    strands: Vec<WelcomeStrand>,
-}
+/// 从速连框输入解析临时连接目标。
+///
+/// 支持：
+/// - 协议 URI：`ssh://`、`sftp://`、`ftp://`、`s3://`、`webdav://`、`vnc://`、`rdp://`、`telnet://`
+/// - `ssh [-p <port>] [user@]host` 简写
+/// - `[user@]host[:port]`（兼容 IPv6 `[::1]:2222`）
+/// - 串口路径：`/dev/tty*`、`/dev/cu.*`、`COM1`…
+///
+/// 纯关键词（例如 `prod`、`web`）返回 `None`，交给已有主机检索。
+pub(crate) fn parse_quick_target(raw: &str) -> Option<QuickTarget> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
 
-#[derive(Clone, Debug)]
-struct WelcomeGroup {
-    name: SharedString,
-    tone: usize,
-    count: usize,
-    mix: Vec<(HostKind, usize)>,
-    more_kinds: usize,
-}
+    if is_serial_path(trimmed) {
+        return Some(QuickTarget {
+            kind: HostKind::Serial,
+            user: String::new(),
+            hostname: trimmed.to_string(),
+            port: 0,
+        });
+    }
 
-#[derive(Clone, Debug)]
-struct WelcomeStrand {
-    host: Host,
-    tone: usize,
-    end_y: f32,
-}
-
-impl WelcomeData {
-    fn build(groups: &[HostGroup]) -> Self {
-        let total_hosts = groups.iter().map(|group| group.hosts.len()).sum();
-        let total_groups = groups
-            .iter()
-            .filter(|group| !group.hosts.is_empty())
-            .count();
-        let mut kind_counts = [0usize; 10];
-        for host in groups.iter().flat_map(|group| &group.hosts) {
-            kind_counts[host.kind.index()] += 1;
+    let (scheme_kind, body_after_scheme) = split_scheme(trimmed);
+    if let Some(kind @ (HostKind::S3 | HostKind::Webdav)) = scheme_kind {
+        if body_after_scheme.is_empty() {
+            return None;
         }
+        return Some(QuickTarget {
+            kind,
+            user: String::new(),
+            hostname: trimmed.to_string(),
+            port: 0,
+        });
+    }
 
-        let legend_groups = groups
-            .iter()
-            .enumerate()
-            .filter(|(_, group)| !group.hosts.is_empty())
-            .take(3)
-            .map(|(group_index, group)| {
-                let mut counts = [0usize; 10];
-                for host in &group.hosts {
-                    counts[host.kind.index()] += 1;
-                }
-                let mix = HostKind::ALL
+    let (ssh_cmd, mut explicit_port, body) = if scheme_kind.is_none() {
+        strip_ssh_prefix(trimmed)?
+    } else {
+        (false, None, body_after_scheme)
+    };
+
+    let body = body.trim().trim_end_matches('/');
+    if body.is_empty() || body.contains(char::is_whitespace) {
+        return None;
+    }
+
+    let (user, host_port) = match body.rsplit_once('@') {
+        Some((user, rest)) => (user.trim().to_string(), rest.trim()),
+        None => (String::new(), body),
+    };
+    if host_port.is_empty() {
+        return None;
+    }
+
+    let (hostname, inline_port) = split_host_port(host_port)?;
+    if explicit_port.is_none() {
+        explicit_port = inline_port;
+    }
+
+    let looks_like_target = scheme_kind.is_some()
+        || ssh_cmd
+        || !user.is_empty()
+        || explicit_port.is_some()
+        || looks_like_address(&hostname);
+    if !looks_like_target {
+        return None;
+    }
+
+    let kind = scheme_kind.unwrap_or(HostKind::Ssh);
+    let port = explicit_port.unwrap_or_else(|| kind.default_port());
+
+    Some(QuickTarget {
+        kind,
+        user,
+        hostname,
+        port,
+    })
+}
+
+fn is_serial_path(text: &str) -> bool {
+    if text.starts_with("/dev/tty") || text.starts_with("/dev/cu.") {
+        return true;
+    }
+    if text.len() >= 4 && text[..3].eq_ignore_ascii_case("com") {
+        return text[3..].bytes().all(|b| b.is_ascii_digit());
+    }
+    false
+}
+
+fn split_scheme(text: &str) -> (Option<HostKind>, &str) {
+    let Some((scheme, rest)) = text.split_once("://") else {
+        return (None, text);
+    };
+    let kind = match scheme.to_ascii_lowercase().as_str() {
+        "ssh" => Some(HostKind::Ssh),
+        "sftp" => Some(HostKind::Sftp),
+        "ftp" | "ftps" => Some(HostKind::Ftp),
+        "s3" => Some(HostKind::S3),
+        "webdav" | "dav" | "davs" => Some(HostKind::Webdav),
+        "vnc" => Some(HostKind::Vnc),
+        "rdp" => Some(HostKind::Rdp),
+        "telnet" => Some(HostKind::Telnet),
+        _ => None,
+    };
+    (kind, rest)
+}
+
+/// 剥离可选的 `ssh [-p <port>]` 前缀。若不是 `ssh ...` 形式则原样返回。
+fn strip_ssh_prefix(text: &str) -> Option<(bool, Option<u16>, &str)> {
+    let rest = text
+        .strip_prefix("ssh ")
+        .or_else(|| text.strip_prefix("SSH "));
+    let Some(rest) = rest else {
+        return Some((false, None, text));
+    };
+
+    let mut tokens = rest.split_whitespace();
+    let mut port = None;
+    let mut target = None;
+    while let Some(token) = tokens.next() {
+        if token == "-p" {
+            let value = tokens.next()?.parse::<u16>().ok()?;
+            if value == 0 {
+                return None;
+            }
+            port = Some(value);
+        } else if let Some(inline) = token.strip_prefix("-p") {
+            let value = inline.parse::<u16>().ok()?;
+            if value == 0 {
+                return None;
+            }
+            port = Some(value);
+        } else if target.is_none() {
+            target = Some(token);
+        } else {
+            return None;
+        }
+    }
+    Some((true, port, target?))
+}
+
+fn split_host_port(host_port: &str) -> Option<(String, Option<u16>)> {
+    if let Some(rest) = host_port.strip_prefix('[') {
+        let (host, tail) = rest.split_once(']')?;
+        if host.is_empty() {
+            return None;
+        }
+        if tail.is_empty() {
+            return Some((host.to_string(), None));
+        }
+        let port = tail.strip_prefix(':')?.parse::<u16>().ok()?;
+        if port == 0 {
+            return None;
+        }
+        return Some((host.to_string(), Some(port)));
+    }
+
+    if let Some((host, port_str)) = host_port.rsplit_once(':') {
+        // 裸 IPv6（含多个冒号）不拆端口，整串当主机地址。
+        if host.contains(':') {
+            return Some((host_port.to_string(), None));
+        }
+        if host.is_empty() {
+            return None;
+        }
+        let port = port_str.parse::<u16>().ok()?;
+        if port == 0 {
+            return None;
+        }
+        return Some((host.to_string(), Some(port)));
+    }
+
+    Some((host_port.to_string(), None))
+}
+
+fn looks_like_address(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") || host.contains(':') {
+        return true;
+    }
+    if let Some((left, right)) = host.split_once('.') {
+        return !left.is_empty() && !right.is_empty() && !host.ends_with('.');
+    }
+    false
+}
+
+/// 查找与速连目标完全吻合的已保存主机（避免重复建临时连接、丢掉已有凭据）。
+pub(crate) fn find_exact_host(groups: &[HostGroup], target: &QuickTarget) -> Option<Host> {
+    groups
+        .iter()
+        .flat_map(|group| group.hosts.iter())
+        .find(|host| {
+            host.kind == target.kind
+                && host.hostname.eq_ignore_ascii_case(&target.hostname)
+                && (target.port == 0 || host.port == target.port)
+                && (target.user.is_empty() || host.user.as_ref() == target.user)
+        })
+        .cloned()
+}
+
+/// 按名称、地址、用户名、协议、分组或标签筛选已有主机。
+pub(crate) fn match_hosts(groups: &[HostGroup], query: &str, limit: usize) -> Vec<Host> {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+
+    let mut out = Vec::new();
+    for group in groups {
+        let group_matches = group.name.to_ascii_lowercase().contains(&q);
+        for host in &group.hosts {
+            let hit = group_matches
+                || host.name.to_ascii_lowercase().contains(&q)
+                || host.hostname.to_ascii_lowercase().contains(&q)
+                || host.user.to_ascii_lowercase().contains(&q)
+                || host.kind.label().to_ascii_lowercase().contains(&q)
+                || host.address().to_ascii_lowercase().contains(&q)
+                || host
+                    .tags
                     .iter()
-                    .enumerate()
-                    .filter(|(index, _)| counts[*index] > 0)
-                    .take(3)
-                    .map(|(index, kind)| (*kind, counts[index]))
-                    .collect::<Vec<_>>();
-                let kinds = counts.iter().filter(|count| **count > 0).count();
-                WelcomeGroup {
-                    name: group.name.clone(),
-                    tone: group_index % 3,
-                    count: group.hosts.len(),
-                    mix,
-                    more_kinds: kinds.saturating_sub(3),
-                }
-            })
-            .collect::<Vec<_>>();
-
-        // 按组轮流取，最多六台：先让三束颜色都出现，再在同一组里加深。
-        let mut strands = Vec::new();
-        let max_hosts = groups
-            .iter()
-            .map(|group| group.hosts.len())
-            .max()
-            .unwrap_or(0);
-        'round_robin: for round in 0..max_hosts {
-            for (group_index, group) in groups.iter().enumerate() {
-                if group.hosts.is_empty() {
-                    continue;
-                }
-                if let Some(host) = group.hosts.get(round) {
-                    strands.push(WelcomeStrand {
-                        host: host.clone(),
-                        tone: group_index % 3,
-                        end_y: 0.,
-                    });
-                    if strands.len() == 6 {
-                        break 'round_robin;
-                    }
+                    .any(|tag| tag.to_ascii_lowercase().contains(&q));
+            if hit {
+                out.push(host.clone());
+                if out.len() >= limit {
+                    return out;
                 }
             }
         }
+    }
+    out
+}
 
-        // 光纤按协议行从上到下排，同一协议的主机在行心上下错开。
-        strands.sort_by_key(|strand| strand.host.kind.index());
-        let mut totals = [0usize; 10];
-        for strand in &strands {
-            totals[strand.host.kind.index()] += 1;
-        }
-        let mut ordinals = [0usize; 10];
-        for strand in &mut strands {
-            let index = strand.host.kind.index();
-            strand.end_y = endpoint_y(index, ordinals[index], totals[index]);
-            ordinals[index] += 1;
-        }
-
-        Self {
-            total_hosts,
-            total_groups,
-            kind_counts,
-            groups: legend_groups,
-            strands,
-        }
+/// 挑选欢迎页「最近」列表要展示的主机：
+/// 1. 当前活跃会话主机优先；
+/// 2. 其次是本次运行最近打开过的主机（最新在前）；
+/// 3. 其余按分组先后补齐到 `limit` 条，去重。
+pub(crate) fn select_recent_hosts(
+    groups: &[HostGroup],
+    live_ids: &HashSet<SharedString>,
+    recent_ids: &[SharedString],
+    limit: usize,
+) -> Vec<Host> {
+    if limit == 0 {
+        return Vec::new();
     }
 
-    fn present_kinds(&self) -> usize {
-        self.kind_counts.iter().filter(|count| **count > 0).count()
-    }
+    let all: Vec<&Host> = groups
+        .iter()
+        .flat_map(|group| group.hosts.iter())
+        .collect();
+    let mut picked: Vec<Host> = Vec::with_capacity(limit.min(all.len()));
+    let mut seen: HashSet<SharedString> = HashSet::new();
 
-    fn hidden_hosts(&self) -> usize {
-        self.total_hosts.saturating_sub(self.strands.len())
-    }
-}
-
-/// 动作药丸。设计稿里是一颗描边胶囊，不用主按钮的实底：
-/// 这一页的主操作是下面那个提示符，三颗动作是并行的次入口。
-fn action_button(
-    id: &'static str,
-    icon: impl Into<Icon>,
-    label: SharedString,
-    primary: bool,
-    colors: &WelcomeColors,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let icon_color = if primary { colors.accent } else { colors.faint };
-    let border = if primary {
-        colors.accent.opacity(0.38)
-    } else {
-        colors.line
-    };
-    let hover_border = if primary {
-        colors.accent.opacity(0.6)
-    } else {
-        colors.faint.opacity(0.5)
-    };
-    let hover_bg = colors.panel;
-
-    div()
-        .id(id)
-        .h(px(28.))
-        .px(px(10.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .rounded_full()
-        .border_1()
-        .border_color(border)
-        .text_size(px(10.5))
-        .text_color(colors.soft)
-        .cursor_pointer()
-        .hover(move |this| this.bg(hover_bg).border_color(hover_border))
-        .child(Icon::new(icon).with_size(px(11.)).text_color(icon_color))
-        .child(label)
-        .on_click(on_click)
-        .into_any_element()
-}
-
-fn key_hint(label: &'static str, colors: &WelcomeColors) -> AnyElement {
-    div()
-        .px(px(5.))
-        .py(px(2.))
-        .rounded(px(3.))
-        .border_1()
-        .border_color(colors.line)
-        .text_size(px(8.))
-        .text_color(colors.faint)
-        .child(label)
-        .into_any_element()
-}
-
-fn footer_stat(count: String, label: SharedString, colors: &WelcomeColors) -> AnyElement {
-    h_flex()
-        .items_center()
-        .gap(px(4.))
-        .child(
-            div()
-                .font_family(colors.mono.clone())
-                .text_color(colors.muted)
-                .child(SharedString::from(count)),
-        )
-        .child(label)
-        .into_any_element()
-}
-
-/// 把一串文本里连续的 ASCII 数字找出来，用更亮的颜色与中等字重标出。
-/// 副标题里的主机 / 分组 / 协议数都是真数，值得让眼睛先看到。
-fn digit_highlights(text: &str, color: Hsla) -> Vec<(Range<usize>, HighlightStyle)> {
-    let mut spans = Vec::new();
-    let mut start = None;
-    for (index, character) in text.char_indices() {
-        if character.is_ascii_digit() {
-            if start.is_none() {
-                start = Some(index);
-            }
-        } else if let Some(begin) = start.take() {
-            spans.push((begin..index, digit_style(color)));
+    // 1. 活跃会话优先（同时按最近打开顺序排活跃主机）
+    for id in recent_ids {
+        if picked.len() >= limit {
+            return picked;
+        }
+        if live_ids.contains(id)
+            && seen.insert(id.clone())
+            && let Some(host) = all.iter().find(|host| &host.id == id)
+        {
+            picked.push((*host).clone());
         }
     }
-    if let Some(begin) = start {
-        spans.push((begin..text.len(), digit_style(color)));
+    for host in &all {
+        if picked.len() >= limit {
+            return picked;
+        }
+        if live_ids.contains(&host.id) && seen.insert(host.id.clone()) {
+            picked.push((*host).clone());
+        }
     }
-    spans
-}
 
-fn digit_style(color: Hsla) -> HighlightStyle {
-    HighlightStyle {
-        color: Some(color),
-        font_weight: Some(FontWeight::MEDIUM),
-        ..Default::default()
+    // 2. 本次运行最近打开过的非活跃主机
+    for id in recent_ids {
+        if picked.len() >= limit {
+            return picked;
+        }
+        if seen.insert(id.clone())
+            && let Some(host) = all.iter().find(|host| &host.id == id)
+        {
+            picked.push((*host).clone());
+        }
     }
+
+    // 3. 其余已保存主机按顺序补齐
+    for host in all {
+        if picked.len() >= limit {
+            break;
+        }
+        if seen.insert(host.id.clone()) {
+            picked.push(host.clone());
+        }
+    }
+
+    picked
 }
 
 #[cfg(test)]

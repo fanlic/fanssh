@@ -102,7 +102,7 @@ fn right_meta(host: &Host) -> Option<RightMeta> {
 
 /// 每种协议对应的左侧矢量图标（同时给渲染与单测共用，单一事实来源）。
 #[derive(Clone)]
-enum ProtocolIcon {
+pub(crate) enum ProtocolIcon {
     App(AppIcon),
     BuiltIn(IconName),
 }
@@ -116,7 +116,7 @@ impl IconNamed for ProtocolIcon {
     }
 }
 
-fn protocol_icon(kind: HostKind) -> ProtocolIcon {
+pub(crate) fn protocol_icon(kind: HostKind) -> ProtocolIcon {
     match kind {
         HostKind::Ssh => ProtocolIcon::App(AppIcon::Terminal),
         HostKind::Sftp => ProtocolIcon::App(AppIcon::FolderSync),

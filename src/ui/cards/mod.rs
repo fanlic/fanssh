@@ -14,4 +14,5 @@ pub use credential_card::{
     CredentialAction, CredentialCard, CredentialField, kind_icon, kind_tone,
 };
 pub use host_card::{HOST_CARD_HEIGHT, HostCard};
+pub(crate) use host_card::protocol_icon;
 pub use snippet_card::{SnippetAction, SnippetCard};

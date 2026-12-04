@@ -239,9 +239,20 @@ impl Workspace {
                         });
                     });
                 }
-                WelcomeEvent::OpenHost(host) => this
+                WelcomeEvent::OpenHost(host) => this.host_explorer.update(cx, |explorer, cx| {
+                    explorer.focus_or_open_host(host, window, cx)
+                }),
+                WelcomeEvent::OpenHostSftp(host) => this.host_explorer.update(cx, |explorer, cx| {
+                    explorer.open_host_sftp(host, window, cx)
+                }),
+                WelcomeEvent::QuickConnect(host) => this
                     .host_explorer
                     .update(cx, |explorer, cx| explorer.open_host(host, window, cx)),
+                WelcomeEvent::NewHostPrefilled(host) => {
+                    this.host_explorer.update(cx, |explorer, cx| {
+                        explorer.new_host_prefilled(host.clone(), window, cx)
+                    })
+                }
                 WelcomeEvent::OpenCommandPalette => this.open_command_palette(window, cx),
                 WelcomeEvent::NewHost => this
                     .host_explorer
@@ -251,6 +262,9 @@ impl Workspace {
                     this.open_new_session_group(Vec::new(), window, cx);
                 }
                 WelcomeEvent::ShowHosts => this.show_view(SidebarView::Hosts, cx),
+                WelcomeEvent::ToggleSidebar => this.toggle_sidebar(cx),
+                WelcomeEvent::OpenVault => this.open_vault_window(cx),
+                WelcomeEvent::OpenSettings => this.open_settings_window(cx),
             },
         )
         .detach();
@@ -276,6 +290,18 @@ impl Workspace {
                     let groups = this.host_explorer.read(cx).groups().to_vec();
                     welcome_for_hosts
                         .update(cx, |welcome, cx| welcome.set_groups(groups, cx));
+                }
+                HostExplorerEvent::SessionsChanged => {
+                    let (live_ids, recent_ids) = {
+                        let explorer = this.host_explorer.read(cx);
+                        (
+                            explorer.live_host_ids(cx),
+                            explorer.recent_host_ids().to_vec(),
+                        )
+                    };
+                    welcome_for_hosts.update(cx, |welcome, cx| {
+                        welcome.set_sessions(live_ids, recent_ids, cx);
+                    });
                 }
             },
         )

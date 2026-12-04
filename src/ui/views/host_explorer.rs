@@ -380,8 +380,10 @@ pub enum HostExplorerEvent {
     Collapse,
     /// 新建一台主机。
     NewHost,
-    /// 分组快照换了（首次加载完成或重新读库）。欢迎页靠它重画光纤。
+    /// 分组快照换了（首次加载完成或重新读库）。欢迎页靠它刷新主机列表。
     HostsChanged,
+    /// 活跃会话集合或最近打开顺序变了。欢迎页靠它同步活跃指示点。
+    SessionsChanged,
 }
 
 pub struct HostExplorerView {
@@ -399,6 +401,8 @@ pub struct HostExplorerView {
     /// （[`TerminalPanel::alive`]）；关掉的那条会由它报一声 [`SessionEvent::Ended`]
     /// 从这里划掉。
     sessions: Vec<TrackedSession>,
+    /// 本次运行期间最近打开过的主机 id（最新在前），供欢迎页「最近」列表排序。
+    recent_host_ids: Vec<SharedString>,
     /// 当前选中的协议筛选条件。
     filter: HostFilter,
     /// 是否仅显示当前有活动会话的主机（底部状态栏「● N 已连接」切换）。
@@ -441,6 +445,7 @@ impl HostExplorerView {
             credentials,
             groups: Vec::new(),
             sessions: Vec::new(),
+            recent_host_ids: Vec::new(),
             filter: HostFilter::All,
             live_only: false,
             collapsed: HashSet::new(),
@@ -481,6 +486,7 @@ impl HostExplorerView {
             credentials,
             groups,
             sessions: Vec::new(),
+            recent_host_ids: Vec::new(),
             filter: HostFilter::All,
             live_only: false,
             collapsed: HashSet::new(),
@@ -652,10 +658,77 @@ impl HostExplorerView {
         cx.notify();
     }
 
+    /// 本次运行期间最近打开过的主机 id（最新在前）。
+    pub fn recent_host_ids(&self) -> &[SharedString] {
+        &self.recent_host_ids
+    }
+
+    fn record_recent(&mut self, host_id: &SharedString) {
+        if host_id.is_empty() {
+            return;
+        }
+        self.recent_host_ids.retain(|id| id != host_id);
+        self.recent_host_ids.insert(0, host_id.clone());
+        self.recent_host_ids.truncate(20);
+    }
+
+    /// 当前所有有活跃会话的主机 id 集合。欢迎页靠它点亮活跃指示点。
+    pub fn live_host_ids(&self, cx: &App) -> HashSet<SharedString> {
+        self.sessions
+            .iter()
+            .filter(|session| session.panel.alive(cx))
+            .map(|session| session.host.clone())
+            .collect()
+    }
+
     /// 打开一台主机：在中心区新开一个终端标签页。
     /// 列表里双击是这条路，命令面板选中一台主机也是。
     pub fn open_host(&mut self, host: &Host, window: &mut Window, cx: &mut Context<Self>) {
         let _ = self.open_host_returns(host, window, cx);
+    }
+
+    /// 已有活跃会话就直接切到那一扇标签页，否则照 [`Self::open_host`] 新开一扇。
+    /// 欢迎页点击最近列表里的活跃主机走这条路，不重复拨号。
+    pub fn focus_or_open_host(
+        &mut self,
+        host: &Host,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(dock_area) = self.dock_area.upgrade() {
+            let existing = self.sessions.iter().find_map(|session| {
+                if session.host != host.id || !session.panel.alive(cx) {
+                    return None;
+                }
+                let id = PanelId::from(session.panel.entity_id());
+                dock_area.read(cx).panel(id).is_some().then_some(id)
+            });
+            if let Some(id) = existing {
+                self.select_host(host, cx);
+                self.record_recent(&host.id);
+                dock_area.update(cx, |area, cx| area.select_panel(id, window, cx));
+                cx.emit(HostExplorerEvent::SessionsChanged);
+                return;
+            }
+        }
+        self.open_host(host, window, cx);
+    }
+
+    /// 直接以独立 SFTP 面板打开一台 SSH/SFTP 主机的远端文件。
+    pub fn open_host_sftp(&mut self, host: &Host, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_host(host, cx);
+        self.record_recent(&host.id);
+        if let Some(network) = self.network_of(host) {
+            self.join_network(&network, window, cx);
+        }
+        let panel = DockedSftpPanel::new(host.clone(), self.dock_area.clone(), window, cx);
+        self.track_panel(host.id.clone(), &panel, TrackedPanel::Sftp, window, cx);
+        let handle = panel_handle(panel);
+        _ = self.dock_area.update(cx, |area, cx| {
+            area.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.rebuild_rows(cx);
+        cx.emit(HostExplorerEvent::SessionsChanged);
     }
 
     /// 按主机 id 在中心区打开一台已保存的 SSH 主机，并返回新开的 [`TerminalPanel`] 实体，
@@ -683,12 +756,14 @@ impl HostExplorerView {
             window,
             cx,
         );
+        self.record_recent(&host.id);
         self.track_panel(host.id.clone(), &panel, TrackedPanel::Terminal, window, cx);
         let handle = panel_handle(panel.clone());
         _ = self.dock_area.update(cx, |area, cx| {
             area.add_panel_view(handle, DockPlacement::Center, None, window, cx);
         });
         self.rebuild_rows(cx);
+        cx.emit(HostExplorerEvent::SessionsChanged);
         Some(panel)
     }
 
@@ -804,6 +879,7 @@ impl HostExplorerView {
         cx: &mut Context<Self>,
     ) -> Option<PanelId> {
         self.select_host(host, cx);
+        self.record_recent(&host.id);
 
         // 主机的类型决定开哪一扇会话窗：SSH / Telnet / 串口都进终端面板
         //（字节流同一套），底下协议在 [`crate::ui::panels::TerminalPane::dial`]
@@ -882,6 +958,7 @@ impl HostExplorerView {
         });
 
         self.rebuild_rows(cx);
+        cx.emit(HostExplorerEvent::SessionsChanged);
         Some(id)
     }
 
@@ -1074,6 +1151,7 @@ impl HostExplorerView {
         } else {
             cx.notify();
         }
+        cx.emit(HostExplorerEvent::SessionsChanged);
     }
 
     /// 卡片菜单里选中的那一项。开会话是这个视图自己的事（它连着 Dock）；
@@ -1096,6 +1174,25 @@ impl HostExplorerView {
     /// 新建一台主机：空表单，提交后由 [`Self::host_created`] 收尾。
     pub fn new_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_host_form(None, window, cx);
+    }
+
+    /// 以预填草稿新建主机（欢迎页速连框按 `⌘↵` 或点保存时使用）。
+    pub fn new_host_prefilled(
+        &mut self,
+        prefill: Host,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let credentials = self.credentials.clone();
+        let service = self.service.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let vault = credentials.load_all().await.unwrap_or_default();
+            _ = this.update_in(cx, |this, _window, cx| {
+                let groups = this.groups.clone();
+                HostFormWindow::open_prefilled(service, cx.entity(), &groups, prefill, &vault, cx);
+            });
+        })
+        .detach();
     }
 
     /// 编辑一台主机：表单对话框按现有配置预填，提交后由 [`Self::host_updated`]
