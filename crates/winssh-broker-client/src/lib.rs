@@ -667,7 +667,7 @@ mod broker_macos_tests;
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use anyhow::{Context as _, Result, bail};
+    use anyhow::{Result, bail};
     use tokio::net::UnixStream;
 
     /// Linux 这半边没做完 —— systemd（`--unit-file` + `systemctl enable`）与

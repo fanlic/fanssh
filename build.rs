@@ -34,6 +34,9 @@
 //! 后者会把参数加到**每一个** crate 的编译上，一改就是整棵依赖树重编；
 //! 这个只作用在最终那个可执行文件上，依赖的缓存一个都不掉。
 
+// 只有 Windows（copy_wintun / copy_sidecar）与 macOS（copy_broker_sidecar）
+// 那几段用得到路径类型，Linux 上它们整段被 cfg 门掉，导入也得跟着门。
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::path::{Path, PathBuf};
 
 fn main() {
