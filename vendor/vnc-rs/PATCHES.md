@@ -39,7 +39,7 @@ MIT OR Apache-2.0，两份 LICENSE 与 `.cargo_vcs_info.json` 都原样留着）
 
 ## 想改成 `refs/` 那样的子模块
 
-`refs/` 下的 gpui-kit / alacritty / tty7 都是浅克隆的子模块，而这里放不下一个
+`refs/` 下的 gpui-kit / alacritty 都是浅克隆的子模块，而这里放不下一个
 子模块 —— 上游没有这个补丁，本仓库也没有对应的 fork 仓库。要挪过去：
 
 1. 把这份目录推成一个仓库（自己 fork 一份 `HsuJv/vnc-rs`，把上面的改动提上去）；
