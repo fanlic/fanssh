@@ -106,11 +106,17 @@ pub struct WaylandWindowState {
     /// Child surfaces mapped to whether they block this window's input (dialogs
     /// block, popups don't). Children are closed before this window closes.
     children: FxHashMap<ObjectId, bool>,
-    pub surface: wl_surface::WlSurface,
+    pub surface: Option<wl_surface::WlSurface>,
+    title: Option<String>,
     app_id: Option<String>,
+    min_size: Option<Size<Pixels>>,
+    is_floating_or_dialog: bool,
+    is_modal_dialog: bool,
+    requested_decorations: Option<WindowDecorations>,
     appearance: WindowAppearance,
     kde_blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
     background_effects: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
+    fractional_scale: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
     viewport: Option<wp_viewport::WpViewport>,
     outputs: HashMap<ObjectId, Output>,
     display: Option<(ObjectId, Output)>,
@@ -147,6 +153,10 @@ pub struct WaylandWindowState {
 
 pub enum WaylandSurfaceState {
     Xdg(WaylandXdgSurfaceState),
+    /// Local patch (see `PATCHES.md`): an `Xdg` toplevel currently hidden off-screen.
+    /// Its Wayland surface and xdg role objects have been destroyed and `WgpuRenderer`
+    /// is unconfigured, while the GPUI window and GPU device/atlas remain alive.
+    Hidden,
     LayerShell(WaylandLayerSurfaceState),
     Popup(WaylandPopupSurfaceState),
 }
@@ -381,6 +391,7 @@ impl WaylandSurfaceState {
             WaylandSurfaceState::Xdg(WaylandXdgSurfaceState { xdg_surface, .. }) => {
                 xdg_surface.ack_configure(serial);
             }
+            WaylandSurfaceState::Hidden => {}
             WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) => {
                 layer_surface.ack_configure(serial);
             }
@@ -414,7 +425,7 @@ impl WaylandSurfaceState {
             WaylandSurfaceState::Popup(WaylandPopupSurfaceState { xdg_surface, .. }) => {
                 Some(xdg_surface)
             }
-            WaylandSurfaceState::LayerShell(_) => None,
+            WaylandSurfaceState::LayerShell(_) | WaylandSurfaceState::Hidden => None,
         }
     }
 
@@ -433,6 +444,7 @@ impl WaylandSurfaceState {
             WaylandSurfaceState::Xdg(WaylandXdgSurfaceState { xdg_surface, .. }) => {
                 xdg_surface.set_window_geometry(x, y, width, height);
             }
+            WaylandSurfaceState::Hidden => {}
             WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) => {
                 // cannot set window position of a layer surface
                 layer_surface.set_size(width as u32, height as u32);
@@ -529,6 +541,7 @@ impl WaylandSurfaceState {
                 toplevel.destroy();
                 xdg_surface.destroy();
             }
+            WaylandSurfaceState::Hidden => {}
             WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) => {
                 layer_surface.destroy();
             }
@@ -560,6 +573,7 @@ impl WaylandWindowState {
         surface: wl_surface::WlSurface,
         surface_state: WaylandSurfaceState,
         appearance: WindowAppearance,
+        fractional_scale: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
         viewport: Option<wp_viewport::WpViewport>,
         client: WaylandClientStatePtr,
         globals: Globals,
@@ -590,9 +604,17 @@ impl WaylandWindowState {
             WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
         };
 
+        let title = options
+            .titlebar
+            .and_then(|titlebar| titlebar.title)
+            .map(|title| title.to_string());
+        let is_floating_or_dialog =
+            options.kind == WindowKind::Floating || options.kind == WindowKind::Dialog;
+        let is_modal_dialog = options.kind == WindowKind::Dialog;
+
         if let WaylandSurfaceState::Xdg(ref xdg_state) = surface_state {
-            if let Some(title) = options.titlebar.and_then(|titlebar| titlebar.title) {
-                xdg_state.toplevel.set_title(title.to_string());
+            if let Some(title) = title.as_ref() {
+                xdg_state.toplevel.set_title(title.clone());
             }
 
             if let Some(app_id) = options.app_id.as_ref() {
@@ -611,10 +633,16 @@ impl WaylandWindowState {
             surface_state,
             parent,
             children: FxHashMap::default(),
-            surface,
+            surface: Some(surface),
+            title,
             app_id: options.app_id,
+            min_size: options.window_min_size,
+            is_floating_or_dialog,
+            is_modal_dialog,
+            requested_decorations: None,
             kde_blur: None,
             background_effects: None,
+            fractional_scale,
             viewport,
             globals,
             outputs: HashMap::default(),
@@ -755,6 +783,10 @@ mod presentation_state_tests {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FrameLoop {
     Unconfigured,
+    /// Local patch (see `PATCHES.md`): hidden off-screen without an active `wl_surface`.
+    /// Ignores frame scheduling and callbacks until `show_window` transitions back to
+    /// `Unconfigured`.
+    Hidden,
     Ticking,
     RescheduleRequested,
     PresentationFailed,
@@ -762,6 +794,53 @@ enum FrameLoop {
     Scheduled,
     RetryScheduled,
     Parked,
+}
+
+impl WaylandWindowState {
+    /// Local patch (see `PATCHES.md`): tears down all Wayland protocol objects bound
+    /// to the current `wl_surface` in protocol-required dependency order and flushes
+    /// the connection. Callers must drop or unconfigure `renderer` beforehand so Vulkan
+    /// WSI releases its swapchain before `wl_surface.destroy()`.
+    fn destroy_surface_objects(&mut self) -> Option<ObjectId> {
+        // Destroy blur first, this has no dependencies.
+        if let Some(blur) = self.kde_blur.take() {
+            blur.release();
+        }
+
+        // Destroy background effects, this has no dependencies.
+        if let Some(background_effects) = self.background_effects.take() {
+            background_effects.destroy();
+        }
+
+        // Decorations must be destroyed before the xdg state.
+        // See https://wayland.app/protocols/xdg-decoration-unstable-v1#zxdg_toplevel_decoration_v1
+        if let Some(decoration) = self.surface_state.decoration() {
+            decoration.destroy();
+        }
+
+        // Surface state might contain xdg_toplevel/xdg_surface which can be destroyed now that
+        // decorations are gone. layer_surface has no dependencies.
+        self.surface_state.destroy();
+
+        // Fractional scale & viewport must be destroyed before the wl_surface.
+        // See https://wayland.app/protocols/viewporter#wp_viewport
+        if let Some(fractional_scale) = self.fractional_scale.take() {
+            fractional_scale.destroy();
+        }
+        if let Some(viewport) = self.viewport.take() {
+            viewport.destroy();
+        }
+
+        // The wl_surface itself should always be destroyed last.
+        let surface = self.surface.take()?;
+        let surface_id = surface.id();
+        let backend = surface.backend().upgrade();
+        surface.destroy();
+        if let Some(backend) = backend {
+            let _ = backend.flush();
+        }
+        Some(surface_id)
+    }
 }
 
 pub(crate) struct WaylandWindow(pub WaylandWindowStatePtr);
@@ -777,46 +856,24 @@ impl Drop for WaylandWindow {
         self.0.frame_loop.set(FrameLoop::Parked);
 
         let mut state = self.0.state.borrow_mut();
-        let surface_id = state.surface.id();
+        let surface_id = state.surface.as_ref().map(|surface| surface.id());
 
-        if let Some(parent) = state.parent.as_ref() {
-            parent.state.borrow_mut().children.remove(&surface_id);
+        if let Some(parent) = state.parent.as_ref()
+            && let Some(surface_id) = surface_id.as_ref()
+        {
+            parent.state.borrow_mut().children.remove(surface_id);
         }
 
         let client = state.client.clone();
 
         state.renderer.take();
+        state.destroy_surface_objects();
 
-        // Destroy blur first, this has no dependencies.
-        if let Some(blur) = &state.kde_blur {
-            blur.release();
+        if let Some(surface_id) = surface_id {
+            client.drop_window(&surface_id);
+        } else {
+            client.drop_hidden_window(&self.0);
         }
-
-        // Destroy background effects, this has no dependencies.
-        if let Some(background_effects) = &state.background_effects {
-            background_effects.destroy();
-        }
-
-        // Decorations must be destroyed before the xdg state.
-        // See https://wayland.app/protocols/xdg-decoration-unstable-v1#zxdg_toplevel_decoration_v1
-        if let Some(decoration) = &state.surface_state.decoration() {
-            decoration.destroy();
-        }
-
-        // Surface state might contain xdg_toplevel/xdg_surface which can be destroyed now that
-        // decorations are gone. layer_surface has no dependencies.
-        state.surface_state.destroy();
-
-        // Viewport must be destroyed before the wl_surface.
-        // See https://wayland.app/protocols/viewporter#wp_viewport
-        if let Some(viewport) = &state.viewport {
-            viewport.destroy();
-        }
-
-        // The wl_surface itself should always be destroyed last.
-        state.surface.destroy();
-
-        client.drop_window(&surface_id);
         let state_ptr = self.0.clone();
         state
             .globals
@@ -860,9 +917,12 @@ impl WaylandWindow {
             target_output,
         )?;
 
-        if let Some(fractional_scale_manager) = globals.fractional_scale_manager.as_ref() {
-            fractional_scale_manager.get_fractional_scale(&surface, &globals.qh, surface.id());
-        }
+        let fractional_scale = globals
+            .fractional_scale_manager
+            .as_ref()
+            .map(|fractional_scale_manager| {
+                fractional_scale_manager.get_fractional_scale(&surface, &globals.qh, surface.id())
+            });
 
         let viewport = globals
             .viewporter
@@ -876,6 +936,7 @@ impl WaylandWindow {
                 surface.clone(),
                 surface_state,
                 appearance,
+                fractional_scale,
                 viewport,
                 client,
                 globals,
@@ -902,7 +963,7 @@ impl WaylandWindowStatePtr {
         self.state.borrow().handle
     }
 
-    pub fn surface(&self) -> wl_surface::WlSurface {
+    pub fn surface(&self) -> Option<wl_surface::WlSurface> {
         self.state.borrow().surface.clone()
     }
 
@@ -946,8 +1007,15 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
+        if self.frame_loop.get() == FrameLoop::Hidden {
+            return;
+        }
         self.frame_loop.set(FrameLoop::Ticking);
         let mut state = self.state.borrow_mut();
+        if state.surface.is_none() {
+            self.frame_loop.set(FrameLoop::Hidden);
+            return;
+        }
         state.resize_throttle = false;
         // GPUI may throttle this tick without calling draw, so leave the request
         // latched until a draw actually reaches the renderer.
@@ -976,9 +1044,13 @@ impl WaylandWindowStatePtr {
         let mut state = self.state.borrow_mut();
 
         let frame_loop = self.frame_loop.get();
-        if frame_loop == FrameLoop::AwaitingCallback {
+        if matches!(frame_loop, FrameLoop::AwaitingCallback | FrameLoop::Hidden) {
             return;
         }
+        let Some(surface) = state.surface.clone() else {
+            self.frame_loop.set(FrameLoop::Hidden);
+            return;
+        };
 
         if state.presentation.requires_presentation() {
             // Before the first present, or when throttling skipped draw, a
@@ -988,16 +1060,16 @@ impl WaylandWindowStatePtr {
                 && state.presentation == PresentationState::RetryAfterPresent
             {
                 if state.pending_frame_callback.is_none() {
-                    let callback = state.surface.frame(&state.globals.qh, state.surface.id());
+                    let callback = surface.frame(&state.globals.qh, surface.id());
                     state.pending_frame_callback = Some(callback);
                 }
-                state.surface.commit();
+                surface.commit();
                 self.frame_loop.set(FrameLoop::AwaitingCallback);
                 return;
             }
 
             self.frame_loop.set(FrameLoop::RetryScheduled);
-            let surface_id = state.surface.id();
+            let surface_id = surface.id();
             let client = state.client.clone();
             drop(state);
             client.schedule_frame_retry(&surface_id);
@@ -1006,7 +1078,7 @@ impl WaylandWindowStatePtr {
 
         if frame_loop == FrameLoop::RescheduleRequested || state.redraw_requested {
             self.frame_loop.set(FrameLoop::RetryScheduled);
-            let surface_id = state.surface.id();
+            let surface_id = surface.id();
             let client = state.client.clone();
             drop(state);
             client.schedule_frame_retry(&surface_id);
@@ -1044,7 +1116,10 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn is_configured(&self) -> bool {
-        self.frame_loop.get() != FrameLoop::Unconfigured
+        !matches!(
+            self.frame_loop.get(),
+            FrameLoop::Unconfigured | FrameLoop::Hidden
+        )
     }
 
     pub fn schedule_frame(&self) {
@@ -1172,6 +1247,17 @@ impl WaylandWindowStatePtr {
             );
 
             let initial_configure = self.frame_loop.get() == FrameLoop::Unconfigured;
+            if initial_configure
+                && let Some(viewport) = &state.viewport
+            {
+                // Local patch (see `PATCHES.md`): ensure a recreated viewport always
+                // receives the logical destination size even when neither size nor
+                // scale changed since the window was hidden.
+                viewport.set_destination(
+                    f32::from(state.bounds.size.width).max(1.0) as i32,
+                    f32::from(state.bounds.size.height).max(1.0) as i32,
+                );
+            }
             update_window(state);
             if initial_configure {
                 self.frame(None, FrameRequestSource::NativeCallback);
@@ -1288,12 +1374,14 @@ impl WaylandWindowStatePtr {
                 false
             }
             xdg_toplevel::Event::Close => {
-                let mut cb = self.callbacks.borrow_mut();
-                if let Some(mut should_close) = cb.should_close.take() {
+                // Local patch (see `PATCHES.md`): release the `callbacks` RefCell borrow
+                // before invoking `should_close` so callbacks like `hide_window` cannot
+                // trigger a re-entrant borrow conflict.
+                let should_close = self.callbacks.borrow_mut().should_close.take();
+                if let Some(mut should_close) = should_close {
                     let result = (should_close)();
-                    cb.should_close = Some(should_close);
+                    self.callbacks.borrow_mut().should_close = Some(should_close);
                     if result {
-                        drop(cb);
                         self.close();
                     }
                     result
@@ -1411,6 +1499,9 @@ impl WaylandWindowStatePtr {
         outputs: HashMap<ObjectId, Output>,
     ) {
         let mut state = self.state.borrow_mut();
+        let Some(surface) = state.surface.clone() else {
+            return;
+        };
 
         match event {
             wl_surface::Event::Enter { output } => {
@@ -1429,8 +1520,8 @@ impl WaylandWindowStatePtr {
                 state.update_subpixel_layout();
 
                 // We use `PreferredBufferScale` instead to set the scale if it's available
-                if state.surface.version() < wl_surface::EVT_PREFERRED_BUFFER_SCALE_SINCE {
-                    state.surface.set_buffer_scale(scale);
+                if surface.version() < wl_surface::EVT_PREFERRED_BUFFER_SCALE_SINCE {
+                    surface.set_buffer_scale(scale);
                     drop(state);
                     self.rescale(scale as f32);
                 } else {
@@ -1451,8 +1542,8 @@ impl WaylandWindowStatePtr {
                 state.update_subpixel_layout();
 
                 // We use `PreferredBufferScale` instead to set the scale if it's available
-                if state.surface.version() < wl_surface::EVT_PREFERRED_BUFFER_SCALE_SINCE {
-                    state.surface.set_buffer_scale(scale);
+                if surface.version() < wl_surface::EVT_PREFERRED_BUFFER_SCALE_SINCE {
+                    surface.set_buffer_scale(scale);
                     drop(state);
                     self.rescale(scale as f32);
                 } else {
@@ -1466,7 +1557,7 @@ impl WaylandWindowStatePtr {
             wl_surface::Event::PreferredBufferScale { factor } => {
                 // We use `WpFractionalScale` instead to set the scale if it's available
                 if state.globals.fractional_scale_manager.is_none() {
-                    state.surface.set_buffer_scale(factor);
+                    surface.set_buffer_scale(factor);
                     drop(state);
                     self.rescale(factor as f32);
                     self.request_redraw();
@@ -1693,7 +1784,8 @@ where
 
 impl rwh::HasWindowHandle for WaylandWindow {
     fn window_handle(&self) -> Result<rwh::WindowHandle<'_>, rwh::HandleError> {
-        let surface = self.0.surface().id().as_ptr() as *mut libc::c_void;
+        let surface = self.0.surface().ok_or(rwh::HandleError::Unavailable)?;
+        let surface = surface.id().as_ptr() as *mut libc::c_void;
         let c_ptr = NonNull::new(surface).ok_or(rwh::HandleError::Unavailable)?;
         let handle = rwh::WaylandWindowHandle::new(c_ptr);
         let raw_handle = rwh::RawWindowHandle::Wayland(handle);
@@ -1703,9 +1795,8 @@ impl rwh::HasWindowHandle for WaylandWindow {
 
 impl rwh::HasDisplayHandle for WaylandWindow {
     fn display_handle(&self) -> Result<rwh::DisplayHandle<'_>, rwh::HandleError> {
-        let display = self
-            .0
-            .surface()
+        let surface = self.0.surface().ok_or(rwh::HandleError::Unavailable)?;
+        let display = surface
             .backend()
             .upgrade()
             .ok_or(rwh::HandleError::Unavailable)?
@@ -1866,11 +1957,14 @@ impl PlatformWindow for WaylandWindow {
 
     fn activate(&self) {
         let state = self.borrow();
+        let Some(surface) = state.surface.as_ref() else {
+            return;
+        };
         if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
         {
             let token = activation.get_activation_token(
                 &state.globals.qh,
-                PendingActivation::Window(state.surface.id()),
+                PendingActivation::Window(surface.id()),
             );
             token.set_app_id(app_id);
             // Without a recent press the compositor won't grant focus, but still request a
@@ -1880,7 +1974,7 @@ impl PlatformWindow for WaylandWindow {
                 token.set_serial(context.serial.as_raw(), &state.globals.seat);
                 token.set_surface(&context.requesting_surface);
             } else {
-                token.set_surface(&state.surface);
+                token.set_surface(surface);
             }
             token.commit();
         }
@@ -1901,7 +1995,9 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn set_title(&mut self, title: &str) {
-        if let Some(toplevel) = self.borrow().surface_state.toplevel() {
+        let mut state = self.borrow_mut();
+        state.title = Some(title.to_string());
+        if let Some(toplevel) = state.surface_state.toplevel() {
             toplevel.set_title(title.to_string());
         }
     }
@@ -1942,6 +2038,290 @@ impl PlatformWindow for WaylandWindow {
         if let Some(toplevel) = self.borrow().surface_state.toplevel() {
             toplevel.set_minimized();
         }
+    }
+
+    /// Local patch (see `PATCHES.md`): hide a Wayland toplevel off-screen by
+    /// unconfiguring its wgpu surface (keeping the GPU device, pipelines, and
+    /// atlas alive) and destroying its `xdg_toplevel` / `xdg_surface` /
+    /// `wl_surface`. The GPUI window and its entire view/session tree remain
+    /// alive in the background until [`Self::show_window`] recreates the
+    /// Wayland surface.
+    fn hide_window(&self) {
+        let (client, executor, surface_id, children, was_active, was_visible) = {
+            let mut state = self.borrow_mut();
+            if !matches!(state.surface_state, WaylandSurfaceState::Xdg(_)) {
+                return;
+            }
+            self.0.frame_loop.set(FrameLoop::Hidden);
+
+            if let Some(parent) = state.parent.as_ref()
+                && let Some(surface_id) = state.surface.as_ref().map(|surface| surface.id())
+            {
+                parent.state.borrow_mut().children.remove(&surface_id);
+            }
+
+            let children = state.children.keys().cloned().collect::<Vec<_>>();
+            state.children.clear();
+
+            // Release the Vulkan/wgpu surface first so WSI destroys its swapchain
+            // before `wl_surface.destroy()`. Device, queue, pipelines, and sprite
+            // atlas stay alive for `show_window`.
+            if let Some(renderer) = &mut state.renderer {
+                renderer.unconfigure_surface();
+            }
+
+            let surface_id = state.destroy_surface_objects();
+            state.surface_state = WaylandSurfaceState::Hidden;
+            state.outputs.clear();
+            state.pending_frame_callback = None;
+            state.in_progress_configure = None;
+            state.in_progress_window_controls = None;
+            state.presentation = PresentationState::Unpresented;
+            state.redraw_requested = false;
+
+            let was_active = state.active;
+            let was_visible = state.visibility != WindowVisibility::Hidden;
+            state.active = false;
+            state.hovered = false;
+            state.visibility = WindowVisibility::Hidden;
+
+            (
+                state.client.clone(),
+                state.globals.executor.clone(),
+                surface_id,
+                children,
+                was_active,
+                was_visible,
+            )
+        };
+
+        let (was_keyboard_focused, was_mouse_focused) = if let Some(surface_id) = surface_id {
+            client.hide_window(&surface_id)
+        } else {
+            (false, false)
+        };
+
+        // Defer GPUI status callbacks and child popup teardown onto the next
+        // foreground turn: `hide_window` is called while `&mut App` / `&mut Window`
+        // are borrowed (e.g. from `on_close_window` or `on_window_should_close`),
+        // so synchronous `handle.update` inside those callbacks would re-enter `App`.
+        let state_ptr = self.0.clone();
+        executor
+            .spawn(async move {
+                if !children.is_empty()
+                    && let Some(client_rc) = client.try_get_client()
+                {
+                    for child_id in children {
+                        let child = {
+                            let mut client_state = client_rc.borrow_mut();
+                            get_window(&mut client_state, &child_id)
+                        };
+                        if let Some(child) = child {
+                            child.close();
+                        }
+                    }
+                }
+                let still_hidden = matches!(
+                    state_ptr.state.borrow().surface_state,
+                    WaylandSurfaceState::Hidden
+                );
+                if still_hidden {
+                    if was_active || was_keyboard_focused {
+                        state_ptr.set_focused(false);
+                    }
+                    if was_mouse_focused {
+                        state_ptr.set_hovered(false);
+                    }
+                    if was_visible {
+                        state_ptr.report_visibility(WindowVisibility::Hidden);
+                    }
+                }
+            })
+            .detach();
+    }
+
+    /// Local patch (see `PATCHES.md`): undo [`Self::hide_window`] by creating a
+    /// fresh `wl_surface` + `xdg_surface` + `xdg_toplevel`, re-attaching the
+    /// existing `WgpuRenderer` via `replace_surface`, and committing so the
+    /// compositor configures and maps the window again. Idempotent when already
+    /// visible.
+    fn show_window(&self) {
+        let mut state = self.borrow_mut();
+        if !matches!(state.surface_state, WaylandSurfaceState::Hidden) {
+            return;
+        }
+
+        let globals = state.globals.clone();
+        let client = state.client.clone();
+        let parent = state.parent.clone();
+
+        let surface = globals.compositor.create_surface(&globals.qh, ());
+        let surface_id = surface.id();
+
+        let xdg_surface = globals
+            .wm_base
+            .get_xdg_surface(&surface, &globals.qh, surface_id.clone());
+        let toplevel = xdg_surface.get_toplevel(&globals.qh, surface_id.clone());
+
+        if state.is_floating_or_dialog {
+            let xdg_parent = parent.as_ref().and_then(|window| window.toplevel());
+            toplevel.set_parent(xdg_parent.as_ref());
+        }
+
+        let dialog = if state.is_modal_dialog {
+            globals.dialog.as_ref().map(|dialog_manager| {
+                let xdg_dialog = dialog_manager.get_xdg_dialog(&toplevel, &globals.qh, ());
+                xdg_dialog.set_modal();
+                xdg_dialog
+            })
+        } else {
+            None
+        };
+
+        if let Some(min_size) = state.min_size {
+            toplevel.set_min_size(
+                f32::from(min_size.width) as i32,
+                f32::from(min_size.height) as i32,
+            );
+        }
+        if let Some(title) = state.title.as_ref() {
+            toplevel.set_title(title.clone());
+        }
+        if let Some(app_id) = state.app_id.as_ref() {
+            toplevel.set_app_id(app_id.clone());
+        }
+        if let Some(renderer) = state.renderer.as_ref() {
+            let max_texture_size = renderer.max_texture_size() as i32;
+            toplevel.set_max_size(max_texture_size, max_texture_size);
+        }
+
+        let decoration = globals
+            .decoration_manager
+            .as_ref()
+            .map(|decoration_manager| {
+                decoration_manager.get_toplevel_decoration(&toplevel, &globals.qh, surface_id.clone())
+            });
+        if let (Some(decoration), Some(mode)) = (&decoration, state.requested_decorations) {
+            decoration.set_mode(mode.to_xdg());
+        }
+
+        if state.fullscreen {
+            toplevel.set_fullscreen(None);
+        } else if state.maximized {
+            toplevel.set_maximized();
+        }
+
+        let fractional_scale = globals
+            .fractional_scale_manager
+            .as_ref()
+            .map(|fractional_scale_manager| {
+                fractional_scale_manager.get_fractional_scale(
+                    &surface,
+                    &globals.qh,
+                    surface_id.clone(),
+                )
+            });
+        let viewport = globals
+            .viewporter
+            .as_ref()
+            .map(|viewporter| viewporter.get_viewport(&surface, &globals.qh, ()));
+        if fractional_scale.is_none() && viewport.is_none() {
+            surface.set_buffer_scale(state.scale.round().max(1.0) as i32);
+        }
+
+        let cleanup_new_objects = || {
+            if let Some(decoration) = &decoration {
+                decoration.destroy();
+            }
+            if let Some(dialog) = &dialog {
+                dialog.destroy();
+            }
+            toplevel.destroy();
+            xdg_surface.destroy();
+            if let Some(fractional_scale) = &fractional_scale {
+                fractional_scale.destroy();
+            }
+            if let Some(viewport) = &viewport {
+                viewport.destroy();
+            }
+            surface.destroy();
+        };
+
+        let Some(backend) = surface.backend().upgrade() else {
+            cleanup_new_objects();
+            return;
+        };
+
+        let raw_window = RawWindow {
+            window: surface_id.as_ptr().cast::<c_void>(),
+            display: backend.display_ptr().cast::<c_void>(),
+        };
+        let device_bounds = state.bounds.to_device_pixels(state.scale);
+        let config = WgpuSurfaceConfig {
+            size: device_bounds.size,
+            transparent: state.is_transparent(),
+            // Keep the validated present mode negotiated when the window was first created:
+            // `replace_surface` overwrites `present_mode` verbatim if `Some(...)` is given.
+            preferred_present_mode: None,
+        };
+        let instance = client.try_get_client().and_then(|client_rc| {
+            client_rc
+                .borrow()
+                .gpu_context
+                .borrow()
+                .as_ref()
+                .map(|ctx| ctx.instance.clone())
+        });
+
+        if let Some(renderer) = &mut state.renderer {
+            let result = if renderer.device_lost() {
+                renderer.recover(&raw_window)
+            } else if let Some(instance) = instance.as_ref() {
+                renderer
+                    .replace_surface(&raw_window, config, instance)
+                    .or_else(|err| {
+                        log::warn!(
+                            "Wayland show_window replace_surface failed, recovering GPU: {err:#}"
+                        );
+                        renderer.recover(&raw_window)
+                    })
+            } else {
+                renderer.recover(&raw_window)
+            };
+            if let Err(err) = result {
+                log::error!("Failed to recreate Wayland GPU surface on show_window: {err:#}");
+                cleanup_new_objects();
+                return;
+            }
+        }
+
+        if state.is_modal_dialog
+            && let Some(parent) = parent.as_ref()
+        {
+            parent.add_child(surface_id.clone(), true);
+        }
+
+        state.surface = Some(surface.clone());
+        state.surface_state = WaylandSurfaceState::Xdg(WaylandXdgSurfaceState {
+            xdg_surface,
+            toplevel,
+            decoration,
+            dialog,
+        });
+        state.fractional_scale = fractional_scale;
+        state.viewport = viewport;
+        state.outputs.clear();
+        state.presentation = PresentationState::Unpresented;
+        state.redraw_requested = true;
+        state.pending_frame_callback = None;
+        state.in_progress_configure = None;
+        state.in_progress_window_controls = None;
+        self.0.frame_loop.set(FrameLoop::Unconfigured);
+        drop(state);
+
+        client.show_window(surface_id, self.0.clone());
+        surface.commit();
+        let _ = backend.flush();
     }
 
     fn zoom(&self) {
@@ -2024,20 +2404,17 @@ impl PlatformWindow for WaylandWindow {
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
         let state = &mut *state;
-        let Some(renderer) = &mut state.renderer else {
+        let (Some(renderer), Some(surface)) = (&mut state.renderer, state.surface.as_ref()) else {
             return;
         };
 
         if renderer.device_lost() {
+            let Some(backend) = surface.backend().upgrade() else {
+                return;
+            };
             let raw_window = RawWindow {
-                window: state.surface.id().as_ptr().cast::<std::ffi::c_void>(),
-                display: state
-                    .surface
-                    .backend()
-                    .upgrade()
-                    .unwrap()
-                    .display_ptr()
-                    .cast::<std::ffi::c_void>(),
+                window: surface.id().as_ptr().cast::<std::ffi::c_void>(),
+                display: backend.display_ptr().cast::<std::ffi::c_void>(),
             };
             match renderer.recover(&raw_window) {
                 Ok(()) => {}
@@ -2053,7 +2430,7 @@ impl PlatformWindow for WaylandWindow {
         // Surface state changed during this GPUI tick is included in this presentation.
         state.redraw_requested = false;
         if state.pending_frame_callback.is_none() {
-            let callback = state.surface.frame(&state.globals.qh, state.surface.id());
+            let callback = surface.frame(&state.globals.qh, surface.id());
             state.pending_frame_callback = Some(callback);
         }
         if renderer.draw(scene) {
@@ -2109,7 +2486,10 @@ impl PlatformWindow for WaylandWindow {
 
     fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
         let state = self.borrow();
-        state.client.start_external_drag(&state.surface, payload)
+        let Some(surface) = state.surface.as_ref() else {
+            return false;
+        };
+        state.client.start_external_drag(surface, payload)
     }
 
     fn start_window_resize(&self, edge: gpui::ResizeEdge) {
@@ -2128,27 +2508,33 @@ impl PlatformWindow for WaylandWindow {
         if state
             .surface_state
             .set_exclusive_zone(f32::from(zone) as i32)
+            && let Some(surface) = state.surface.as_ref()
         {
             // Commit to apply it immediately, otherwise it only takes effect
             // on the next frame.
-            state.surface.commit();
+            surface.commit();
         }
     }
 
     fn set_exclusive_edge(&self, edge: Anchor) {
         let state = self.borrow();
-        if state.surface_state.set_exclusive_edge(edge) {
+        if state.surface_state.set_exclusive_edge(edge)
+            && let Some(surface) = state.surface.as_ref()
+        {
             // Commit to apply it immediately, otherwise it only takes effect
             // on the next frame.
-            state.surface.commit();
+            surface.commit();
         }
     }
 
     fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
         let state = self.borrow();
+        let Some(surface) = state.surface.as_ref() else {
+            return;
+        };
         match region {
             // No region means the whole surface receives input.
-            None => state.surface.set_input_region(None),
+            None => surface.set_input_region(None),
             // A region restricts input to its rectangles. An empty region
             // receives no input at all.
             Some(rects) => {
@@ -2165,7 +2551,7 @@ impl PlatformWindow for WaylandWindow {
                         rect.size.height,
                     );
                 }
-                state.surface.set_input_region(Some(&wl_region));
+                surface.set_input_region(Some(&wl_region));
                 wl_region.destroy();
             }
         }
@@ -2173,7 +2559,7 @@ impl PlatformWindow for WaylandWindow {
         // Commit so the new input region applies immediately. Otherwise it
         // waits for the next frame, which could be the very click we want to
         // allow passing through.
-        state.surface.commit();
+        surface.commit();
     }
 
     fn window_decorations(&self) -> Decorations {
@@ -2188,6 +2574,7 @@ impl PlatformWindow for WaylandWindow {
 
     fn request_decorations(&self, decorations: WindowDecorations) {
         let mut state = self.borrow_mut();
+        state.requested_decorations = Some(decorations);
         match state.surface_state.decoration().as_ref() {
             Some(decoration) => {
                 decoration.set_mode(decorations.to_xdg());
@@ -2244,7 +2631,7 @@ impl PlatformWindow for WaylandWindow {
     fn play_system_bell(&self) {
         let state = self.borrow();
         let surface = if state.surface_state.toplevel().is_some() {
-            Some(&state.surface)
+            state.surface.as_ref()
         } else {
             None
         };
@@ -2443,6 +2830,10 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         renderer.update_transparency(!opaque);
     }
 
+    let Some(surface) = state.surface.clone() else {
+        return;
+    };
+
     let area = inset_by_tiling(
         state.bounds.map_origin(|_| px(0.0)),
         state.inset(),
@@ -2471,9 +2862,9 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         // Promise the compositor that this region of the window surface
         // contains no transparent pixels. This allows the compositor to skip
         // updating whatever is behind the surface for better performance.
-        state.surface.set_opaque_region(Some(&region));
+        surface.set_opaque_region(Some(&region));
     } else {
-        state.surface.set_opaque_region(None);
+        surface.set_opaque_region(None);
     }
 
     // Prefer the ext-background-effect protocol, as it is DE agnostic and
@@ -2485,7 +2876,7 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
             if state.background_effects.is_none() {
                 log::debug!("Using ext-background-effect protocol");
                 let background_effects = background_effects_manager.get_background_effect(
-                    &state.surface,
+                    &surface,
                     &state.globals.qh,
                     (),
                 );
@@ -2508,12 +2899,12 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         if state.background_appearance == WindowBackgroundAppearance::Blurred {
             if state.kde_blur.is_none() {
                 log::debug!("Using kde-blur protocol");
-                let blur = blur_manager.create(&state.surface, &state.globals.qh, ());
+                let blur = blur_manager.create(&surface, &state.globals.qh, ());
                 state.kde_blur = Some(blur);
             }
             state.kde_blur.as_ref().unwrap().commit();
         } else {
-            blur_manager.unset(&state.surface);
+            blur_manager.unset(&surface);
             if let Some(b) = state.kde_blur.take() {
                 b.release()
             }

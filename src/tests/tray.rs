@@ -11,6 +11,18 @@ fn tray_icon_rgba_has_expected_buffer_length() {
     );
 }
 
+#[test]
+fn close_hides_only_when_preference_platform_and_tray_are_all_ready() {
+    assert!(should_hide_on_close(true, true, true));
+
+    // 用户关闭了"关窗缩托盘"：直接退出。
+    assert!(!should_hide_on_close(false, true, true));
+    // 平台不支持隐藏窗口（如 Headless）：直接退出。
+    assert!(!should_hide_on_close(true, false, true));
+    // 托盘图标安装失败（例如无 D-Bus 会话总线）：绝不能藏起窗口让人无处召回。
+    assert!(!should_hide_on_close(true, true, false));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_tray_icon_conforms_to_apple_template_specification() {

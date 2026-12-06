@@ -36,13 +36,14 @@ hitbox 决定、再由平台层 `SetCursor`，应用插不进这条路。
 断。所以"关窗缩托盘"在原来这套接口下**必然等于断线**。
 
 要的是第三种：窗口还在、而且还能画，只是不在屏幕上。Windows 的 `SW_HIDE`、
-macOS 的 `orderOut:`、X11 的 `unmap_window` 都是这个语义 —— 应用照常跑，
-计时器照常响，`cx.spawn` 的任务照常推进，只是没有人看见。
+macOS 的 `orderOut:`、X11 的 `unmap_window`（配合 ICCCM 撤回），以及 Wayland 上
+先 `WgpuRenderer::unconfigure_surface` 再销毁 `xdg_toplevel`/`wl_surface`、显示时
+重建并 `replace_surface` 都是这个语义 —— 应用照常跑，计时器照常响，`cx.spawn`
+的任务照常推进，只是没有人看见。
 
-**Wayland 没有这个能力**，这是协议层面的：`xdg_toplevel` 压根没有 unmap/hide
-这类请求，客户端能做的只有 `set_minimized()` 求合成器，之后由它说了算。所以
-那一档如实回答 `supports_window_hiding() == false`，应用据此把托盘菜单里那条
-"关闭时最小化到托盘"藏起来，而不是给用户一个做不到的开关。
+**Headless 模式没有这个能力**（无显示服务器），所以那一档如实回答
+`supports_window_hiding() == false`。Windows / macOS / Linux（X11 与 Wayland）
+均回答 `true`。
 
 ## 接口
 

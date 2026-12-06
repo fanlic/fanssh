@@ -182,6 +182,10 @@ fn main() {
             ))),
             // 低于这个尺寸，活动栏 + 侧边栏 + 终端的三栏结构就不再成立。
             window_min_size: Some(size(px(880.), px(560.))),
+            // 与 `assets/winssh-pro.desktop` 的 `StartupWMClass` 对齐：
+            // Wayland 既靠它把窗口关联到桌面图标，也靠它给 `xdg_activation_v1`
+            // 申请焦点令牌（缺失时 `WaylandWindow::activate` 会直接跳过）。
+            app_id: Some("winssh-pro".to_string()),
             kind: WindowKind::Normal,
             #[cfg(target_os = "linux")]
             window_background: gpui_kit::WindowBackgroundAppearance::Transparent,
@@ -224,8 +228,8 @@ fn main() {
 
         // 托盘图标。窗口已经开好之后才建是 `tray-icon` 的要求：macOS 上
         // 图标必须在事件循环已经在跑的时候建（此刻 GPUI 的 run 回调已进入
-        // `applicationDidFinishLaunching`）。平台不支持隐藏窗口时它自己会
-        // 什么都不做，理由见 `src/tray/mod.rs` 的模块文档。
+        // `applicationDidFinishLaunching`）；Linux 上走 ksni（D-Bus），
+        // X11 与 Wayland 均支持托盘图标与关窗缩托盘驻留后台，见 `src/tray/mod.rs`。
         tray::install(cx, window);
 
         // 又有人启动了一份：把这一扇窗口唤到前面来。走的是托盘那条"显示主窗口"

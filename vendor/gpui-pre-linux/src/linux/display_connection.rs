@@ -107,15 +107,15 @@ impl DisplayConnection {
     /// Local patch (see `PATCHES.md`): whether [`gpui::PlatformWindow::hide_window`]
     /// really takes a window off the screen on this connection.
     ///
-    /// X11's `unmap_window` does, and the server confirms it with
-    /// `UnmapNotify`. Wayland has no request for it — the closest a client can
-    /// come is asking to be minimized, after which the compositor decides — so
-    /// it answers `false` rather than pretending.
+    /// X11 withdraws the window (`UnmapWindow` + synthetic `UnmapNotify`), and
+    /// Wayland unconfigures the wgpu surface and tears down the `wl_surface` /
+    /// `xdg_toplevel` until `show_window` recreates them, keeping the GPUI
+    /// window and GPU device/atlas alive. Only headless mode cannot hide.
     pub(crate) fn supports_window_hiding(&self) -> bool {
         match self {
             DisplayConnection::Headless(_) => false,
             #[cfg(feature = "wayland")]
-            DisplayConnection::Wayland(_) => false,
+            DisplayConnection::Wayland(_) => true,
             #[cfg(feature = "x11")]
             DisplayConnection::X11(_) => true,
         }

@@ -377,6 +377,9 @@ pub(crate) struct WaylandClientState {
     last_ime_cursor_rectangle: Option<ImeCursorRectangle>,
     // Surface to Window mapping
     windows: HashMap<ObjectId, WaylandWindowStatePtr>,
+    // Local patch (see `PATCHES.md`): windows hidden via `PlatformWindow::hide_window`
+    // have no active `wl_surface`, so they live here until `show_window` or drop.
+    hidden_windows: Vec<WaylandWindowStatePtr>,
     // Output to scale mapping
     outputs: HashMap<ObjectId, Output>,
     // Kept after each `done`, since outputs only resend the properties that
@@ -803,9 +806,13 @@ impl WaylandClientStatePtr {
     }
 
     pub fn drop_window(&self, surface_id: &ObjectId) {
-        let client = self.get_client();
+        let Some(client) = self.try_get_client() else {
+            return;
+        };
         let mut state = client.borrow_mut();
-        let closed_window = state.windows.remove(surface_id).unwrap();
+        let Some(closed_window) = state.windows.remove(surface_id) else {
+            return;
+        };
         if let Some(window) = state.mouse_focused_window.take()
             && !window.ptr_eq(&closed_window)
         {
@@ -821,6 +828,77 @@ impl WaylandClientStatePtr {
         {
             state.cursor_hidden_window = Some(window);
         }
+    }
+
+    /// Local patch (see `PATCHES.md`): detaches a window from `windows` while it is
+    /// hidden off-screen, clears any focus/hover/repeat state tied to its old surface,
+    /// and keeps it registered in `hidden_windows` so display-mode checks and portal
+    /// theme updates still see it. Returns `(was_keyboard_focused, was_mouse_focused)`.
+    pub fn hide_window(&self, surface_id: &ObjectId) -> (bool, bool) {
+        let Some(client) = self.try_get_client() else {
+            return (false, false);
+        };
+        let mut state = client.borrow_mut();
+        let Some(hidden_window) = state.windows.remove(surface_id) else {
+            return (false, false);
+        };
+        let mut was_mouse_focused = false;
+        if let Some(window) = state.mouse_focused_window.take() {
+            if window.ptr_eq(&hidden_window) {
+                was_mouse_focused = true;
+                state.mouse_location = None;
+                state.button_pressed = None;
+                state.cursor_hidden_window = None;
+            } else {
+                state.mouse_focused_window = Some(window);
+            }
+        }
+        let mut was_keyboard_focused = false;
+        if let Some(window) = state.keyboard_focused_window.take() {
+            if window.ptr_eq(&hidden_window) {
+                was_keyboard_focused = true;
+                state.enter_token.take();
+                state.repeat.current_id += 1;
+                state.restore_cursor_after_hide();
+                if let Some(ref mut compose) = state.compose_state {
+                    compose.reset();
+                }
+                state.pre_edit_text.take();
+            } else {
+                state.keyboard_focused_window = Some(window);
+            }
+        }
+        if let Some(window) = state.cursor_hidden_window.take()
+            && !window.ptr_eq(&hidden_window)
+        {
+            state.cursor_hidden_window = Some(window);
+        }
+        state.hidden_windows.push(hidden_window);
+        drop(state);
+        if was_keyboard_focused {
+            self.disable_ime();
+        }
+        (was_keyboard_focused, was_mouse_focused)
+    }
+
+    /// Local patch (see `PATCHES.md`): registers a freshly recreated `wl_surface`
+    /// when a previously hidden window is shown again.
+    pub fn show_window(&self, surface_id: ObjectId, window: WaylandWindowStatePtr) {
+        let Some(client) = self.try_get_client() else {
+            return;
+        };
+        let mut state = client.borrow_mut();
+        state.hidden_windows.retain(|w| !w.ptr_eq(&window));
+        state.windows.insert(surface_id, window);
+    }
+
+    /// Local patch (see `PATCHES.md`): removes a window dropped while hidden.
+    pub fn drop_hidden_window(&self, target: &WaylandWindowStatePtr) {
+        let Some(client) = self.try_get_client() else {
+            return;
+        };
+        let mut state = client.borrow_mut();
+        state.hidden_windows.retain(|w| !w.ptr_eq(target));
     }
 }
 
@@ -898,6 +976,7 @@ impl Drop for WaylandConnection {
 
         let mut state = self.0.borrow_mut();
         state.windows.clear();
+        state.hidden_windows.clear();
 
         if let Some(wl_pointer) = &state.wl_pointer {
             wl_pointer.release();
@@ -1086,6 +1165,7 @@ impl WaylandConnection {
             output_globals,
             wl_outputs,
             windows: HashMap::default(),
+            hidden_windows: Vec::new(),
             common,
             keyboard_layout: LinuxKeyboardLayout::new(UNKNOWN_KEYBOARD_LAYOUT_NAME),
             keymap_state: None,
@@ -1169,6 +1249,9 @@ impl WaylandConnection {
                             for window in client.windows.values_mut() {
                                 window.set_appearance(appearance);
                             }
+                            for window in &mut client.hidden_windows {
+                                window.set_appearance(appearance);
+                            }
                         }
                     }
                     XDPEvent::ButtonLayout(layout_str) => {
@@ -1180,6 +1263,9 @@ impl WaylandConnection {
                             client.common.borrow_mut().button_layout = layout;
 
                             for window in client.windows.values_mut() {
+                                window.set_button_layout();
+                            }
+                            for window in &mut client.hidden_windows {
                                 window.set_button_layout();
                             }
                         }
@@ -1231,7 +1317,8 @@ impl WaylandConnection {
     }
 
     pub(crate) fn has_windows(&self) -> bool {
-        !self.0.borrow().windows.is_empty()
+        let state = self.0.borrow();
+        !state.windows.is_empty() || !state.hidden_windows.is_empty()
     }
 
     pub(crate) fn graphical_environment(&self) -> GraphicalEnvironment {
@@ -1344,8 +1431,10 @@ impl WaylandConnection {
             target_output,
         )?;
 
-        if window.0.toplevel().is_some() {
-            state.consume_startup_activation_token(&window.0.surface());
+        if window.0.toplevel().is_some()
+            && let Some(surface) = window.0.surface()
+        {
+            state.consume_startup_activation_token(&surface);
         }
         state.windows.insert(surface_id, window.0.clone());
 
@@ -1522,7 +1611,7 @@ impl WaylandConnection {
 
         let client_state = self.0.borrow();
         let active_window = client_state.keyboard_focused_window.as_ref();
-        inner(active_window.map(|aw| aw.surface()))
+        inner(active_window.and_then(|aw| aw.surface()))
     }
 }
 
@@ -1967,8 +2056,9 @@ impl Dispatch<xdg_activation_token_v1::XdgActivationTokenV1, PendingActivation>
                     let activation = state.globals.activation.clone();
                     if let (Some(window), Some(activation)) =
                         (get_window(&mut state, window), activation)
+                        && let Some(surface) = window.surface()
                     {
-                        activation.activate(token, &window.surface());
+                        activation.activate(token, &surface);
                     }
                 }
             }
@@ -2162,7 +2252,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     let focused_surface = state
                         .keyboard_focused_window
                         .as_ref()
-                        .map(|window| window.surface());
+                        .and_then(|window| window.surface());
                     state.serial_tracker.update_with_focused_surface(
                         SerialKind::KeyPress,
                         serial,
@@ -2530,7 +2620,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     let focused_surface = state
                         .mouse_focused_window
                         .as_ref()
-                        .map(|window| window.surface());
+                        .and_then(|window| window.surface());
                     state.serial_tracker.update_with_focused_surface(
                         SerialKind::MousePress,
                         serial,

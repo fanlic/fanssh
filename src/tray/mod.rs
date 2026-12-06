@@ -12,11 +12,19 @@
 //! `src/ui/panels/terminal/mod.rs` 那个结构体自己持有的 `ssh` 与 `panes`）。
 //! 托盘要的是第三条：窗口还在、还能画，只是不在屏幕上。补丁二加的就是它。
 //!
-//! ## 做不到的平台
+//! ## Linux（X11 与 Wayland）与后台驻留
 //!
-//! Wayland 的 `xdg_toplevel` 协议里没有这类请求，合成器说了算。那种平台上
-//! [`install`] 根本不建图标（见 `App::supports_window_hiding`），设置里那条
-//! 开关也不出现 —— 与其摆一个按下去什么也不发生的开关，不如不摆。
+//! 托盘图标走 ksni（StatusNotifierItem，纯 D-Bus），与显示协议无关，GNOME 的
+//! AppIndicator 扩展与 KDE 托盘都能接住它。关窗缩托盘依赖平台层的窗口隐藏
+//! （`App::supports_window_hiding`）：
+//!
+//! - X11 经 ICCCM `UnmapWindow` + 合成 `UnmapNotify` 撤回窗口；
+//! - Wayland 先通过 `WgpuRenderer::unconfigure_surface` 释放 swapchain（保留
+//!   GPU 设备与图集），再销毁 `xdg_toplevel` / `wl_surface`，从托盘唤回时重建
+//!   表面并 `replace_surface`（见 `vendor/gpui-pre-linux/PATCHES.md`）。
+//!
+//! 只有无显示服务器的 Headless 平台或托盘图标本身建不起来时，[`handle_close_request`]
+//! 才放行直接关闭，避免把窗口藏进没有入口召回的黑洞。
 //!
 //! ## 线程
 //!
@@ -111,32 +119,44 @@ pub fn show_main_window(main_window: AnyWindowHandle, cx: &mut App) {
     });
 }
 
+/// 关窗时是否应当改为隐藏到托盘（纯决策逻辑，便于单测）。
+///
+/// 三个前提缺一不可：用户开着"关窗缩托盘"、当前平台支持隐藏窗口、托盘图标
+/// 本身已经成功装上。任意一项不成立都必须放行关闭，否则会变成"关不掉或藏了
+/// 唤不回来的窗口"。
+fn should_hide_on_close(
+    close_to_tray: bool,
+    supports_window_hiding: bool,
+    tray_installed: bool,
+) -> bool {
+    close_to_tray && supports_window_hiding && tray_installed
+}
+
 /// 关闭请求到了：该缩到托盘就藏起来并返回 `false`（**不要**关窗口），否则返回
 /// `true`（照常关）。
 ///
 /// 两个地方都走这一个判断：[`crate::ui::workspace`] 标题栏那个 × （Linux 上
 /// 它是自绘的，直接调 `window.remove_window()`，不经平台的关闭请求），以及
-/// `src/main.rs` 挂在窗口上的 `on_window_should_close`（Windows 与 macOS 上
-/// 系统那个 × 走的就是它）。两条路各写一遍迟早会走岔。
+/// `src/main.rs` 挂在窗口上的 `on_window_should_close`（Windows、macOS 以及
+/// Linux 上系统/Alt+F4 关闭走的就是它）。两条路各写一遍迟早会走岔。
 pub fn handle_close_request(window: &mut Window, cx: &mut App) -> bool {
-    // 托盘都建不起来（或这个平台根本藏不了窗口）时一律放行 —— 那种情况下
-    // 拦下来就是"关不掉的窗口"。
-    if !close_to_tray() || !cx.supports_window_hiding() {
+    if !should_hide_on_close(
+        close_to_tray(),
+        cx.supports_window_hiding(),
+        cx.try_global::<TrayIconHandle>().is_some(),
+    ) {
         return true;
     }
     window.hide_window();
     false
 }
 
-/// 建图标。平台不支持"隐藏窗口"时什么都不做（见模块文档）。
+/// 建图标。**不**拿"能否隐藏窗口"当前提 —— 那管的是关窗缩托盘那一档
+/// （见 [`handle_close_request`]），图标本身走 D-Bus 与显示协议无关。
 ///
 /// 要在窗口已经开好之后调用 —— macOS 上 `tray-icon` 要求事件循环已经在跑，
 /// 而 GPUI 的 `run` 闭包正是那个时机。
 pub fn install(cx: &mut App, main_window: WindowHandle<Root>) {
-    if !cx.supports_window_hiding() {
-        log::info!("这个平台不能隐藏窗口，不建托盘图标（关闭窗口仍然是退出）");
-        return;
-    }
     if cx.try_global::<TrayIconHandle>().is_some() {
         return;
     }
@@ -158,10 +178,16 @@ pub fn install(cx: &mut App, main_window: WindowHandle<Root>) {
     }
 
     let builder = tray_icon::TrayIconBuilder::new()
+        .with_id("winssh-pro")
         .with_menu(Box::new(menu))
         // 左键留给"唤回窗口"，菜单走右键。
         .with_menu_on_left_click(false)
         .with_tooltip("WinSSH Pro");
+
+    // Linux ksni 用 `title` 填 StatusNotifierItem 的 Title 与 tooltip 标题；
+    // macOS 上 `with_title` 会在状态栏图标旁边直接画文字，故仅在 Linux 设置。
+    #[cfg(target_os = "linux")]
+    let builder = builder.with_title("WinSSH Pro");
 
     #[cfg(target_os = "macos")]
     let builder = builder.with_icon_templated(icon);
@@ -198,7 +224,12 @@ pub fn install(cx: &mut App, main_window: WindowHandle<Root>) {
                         cx.update(|cx| show_main_window(main_window, cx));
                     }
                 }
-                Action::Quit => cx.update(|cx| cx.quit()),
+                Action::Quit => cx.update(|cx| {
+                    // 托盘直接退出不经过主窗口的 `on_release`，这里同样先把
+                    // mihomo 与系统代理收干净。
+                    crate::clash::runtime::shutdown();
+                    cx.quit();
+                }),
             }
         }
     })

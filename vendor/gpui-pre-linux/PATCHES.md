@@ -8,38 +8,24 @@
 它是 `vendor/gpui-pre` 那份补丁二（**窗口隐藏**）的 Linux 一半。为什么要有
 这件事、接口长什么样，见 `vendor/gpui-pre/PATCHES.md`。
 
-## 这一档两个后端，只有 X11 做得到
+## 两个后端都已支持隐藏
 
-**X11 能做。** `xcb.unmap_window(x_window)` 把窗口从 X 服务器的屏幕上摘掉：
-没有任务栏条目、没有窗管边框，但客户端连接还在。配合 `MapNotify` /
-`UnmapNotify`（`client.rs` 里已经处理），GPUI 那边的可见性会如实翻面：
+**X11 后端**：按 ICCCM §4.1.4（`XWithdrawWindow` 语义）撤回窗口 —— `xcb.unmap_window(x_window)` 加发往根窗口的合成 `UnmapNotify` 再 `xcb_flush`，确保即便窗口已被最小化或在重父级窗管下也能彻底退出屏幕与任务栏。`show_window` 调 `map_window` + `xcb_flush`。配合 `MapNotify` / `UnmapNotify`（`client.rs` 里已经处理），GPUI 那边的可见性会如实翻面。
 
-- `hide_window` → `unmap_window` + `xcb_flush`
-- `show_window` → `map_window` + `xcb_flush`
+**Wayland 后端**：`xdg_toplevel` 没有像 X11 那样的独立隐藏请求，但可以通过拆掉 Wayland 表面与角色对象、保留 GPUI `Window` 和 GPU 设备来实现真正的后台驻留：
 
-两次都刷一遍，因为这两个请求没有 reply，不 flush 就只是躺在请求队列里。
-`show_window` 这里没做"已经映射就不重复 map"的判断：多 map 一次在 X 协议里是
-无副作用的（`MapNotify` 只在状态真的变化时才发），不值得为此读一次状态。
-
-**Wayland 做不到，而且不是实现问题。** `xdg_toplevel` 协议里根本没有
-unmap / hide 这类请求 —— 是否显示由合成器说了算，客户端只能
-`set_minimized()` 求它一下。这是 Wayland 的既定设计（和全局快捷键、窗口定位
-是同一类被砍掉的能力），绕不过去。所以：
-
-- `WaylandWindow` **不实现**这两个方法，停在 trait 的默认空实现上；
-- `DisplayConnection::supports_window_hiding` 对 Wayland 返回 `false`（X11 返回
-  `true`，Headless 返回 `false`）。
-
-在这种平台上点关闭窗口**不能**缩到托盘 —— 应用侧据此把那条设置收起来，而不是
-给用户一个按下去什么也不发生的开关。隐蔽地退回 `minimize` 是更坏的选择：
-任务栏图标还在、窗管的行为也不受控，"退到后台还连着"这个承诺兑现不了。
+- `hide_window`：先让 `WgpuRenderer::unconfigure_surface()` 释放 Vulkan/wgpu swapchain 与 `VkSurfaceKHR`（`wgpu::Device`、`Queue`、渲染管线与字形/图片图集全部保留），再按 Wayland 协议依赖顺序销毁 `kde_blur` → `background_effects` → `zxdg_toplevel_decoration_v1` → `xdg_dialog_v1` → `xdg_toplevel` → `xdg_surface` → `wp_fractional_scale_v1` → `wp_viewport` → `wl_surface` 并 flush；将 `FrameLoop` 置为 `Hidden` 停掉帧循环，并把窗口移入 `WaylandClientState.hidden_windows` 同时清理焦/悬停/按键重复与 IME 状态；状态回调延后到下一前景轮派发以避免 `App`/`Window` 重入借用冲突。
+- `show_window`：新建一套干净的 `wl_surface` + `xdg_surface` + `xdg_toplevel` + `decoration` + `fractional_scale` + `viewport`（彻底规避在旧 `wl_surface` 上复用角色触发 `already has a role` / `unconfigured_buffer` 协议错误），重放保存的标题、`app_id`、最小/最大尺寸、装饰模式及最大化/全屏状态，用 `WgpuRenderer::replace_surface`（保留首次协商好的 `present_mode`，若休眠期间发生 `device_lost` 则走 `recover`）挂回新表面，注册回 `WaylandClientState.windows` 后提交无缓冲 `wl_surface.commit()`；收到合成器首个 `xdg_surface.configure` 时补设 `viewport.set_destination` 并强制渲染首帧上屏。
+- `DisplayConnection::supports_window_hiding` 对 Wayland 与 X11 都返回 `true`，仅 Headless 返回 `false`。
 
 ## 逐文件改动
 
 | 文件 | 改了什么 |
 | --- | --- |
-| `src/linux/x11/window.rs` | `impl PlatformWindow for X11Window` 的 `minimize` 之后加 `hide_window`（`unmap_window`）与 `show_window`（`map_window`），各自 `xcb_flush`。 |
-| `src/linux/display_connection.rs` | `impl DisplayConnection` 加 `supports_window_hiding`：X11 `true`，Wayland / Headless `false`。 |
+| `src/linux/x11/window.rs` | `should_close` 先释放 `callbacks` 借用再调回调；`impl PlatformWindow for X11Window` 的 `minimize` 之后加 `hide_window`（`unmap_window` + 合成 `UnmapNotify`）与 `show_window`（`map_window`），各自 `xcb_flush`。 |
+| `src/linux/wayland/window.rs` | `WaylandSurfaceState` 与 `FrameLoop` 增加 `Hidden` 态；`surface` 改为 `Option<WlSurface>` 并保存恢复窗口所需元数据（标题、最小尺寸、装饰请求、`fractional_scale`）；`xdg_toplevel::Event::Close` 先释放 `callbacks` 借用；`initial_configure` 补设 `viewport.set_destination`；`impl PlatformWindow for WaylandWindow` 实现 `hide_window` 与 `show_window`。 |
+| `src/linux/wayland/client.rs` | `WaylandClientState` 增加 `hidden_windows` 列表与 `hide_window`/`show_window`/`drop_hidden_window`，同步处理 `has_windows`、焦点/悬停/重复键/IME 清理以及隐藏期间的 XDG Portal 外观/按钮布局更新。 |
+| `src/linux/display_connection.rs` | `impl DisplayConnection` 加 `supports_window_hiding`：X11 / Wayland 返回 `true`，Headless 返回 `false`。 |
 | `src/linux/platform.rs` | `impl Platform for LinuxPlatform` 加 `supports_window_hiding`，转发给当前 `DisplayConnection`。 |
 
 其余文件与 crates.io 上的 0.3.12 逐字节相同（`diff -r` 对照即可）。改动都带
@@ -47,14 +33,14 @@ unmap / hide 这类请求 —— 是否显示由合成器说了算，客户端�
 
 `display_connection.rs` 里那个 `dispatch!` 宏（按后端展开 `$connection`）在这处
 用不上 —— 它把 X11 和 Wayland 绑到同一个 `$connection` 上，而这里要的正是**区分**
-两者，所以写成了直接的 `match`，另两个 `#[cfg(feature = …)]` 分支保持和枚举一致。
+桌面连接与 Headless，所以写成了直接的 `match`，另两个 `#[cfg(feature = …)]` 分支保持和枚举一致。
 
 ## 测试放在哪
 
-没有可单测的纯逻辑。这块按 `AGENTS.md` 的调试规则**手动验证**，且要在 X11 会话
-下测（Wayland 上本身就做不到）：点关闭窗口后进程还在、托盘图标还在、SSH 会话
-没断，从托盘点回来窗口还在。Wayland 下要验证的是反面 —— 设置里那条
-"关闭时最小化到托盘"不出现。
+没有可单测的 Wayland/X11 合成器逻辑。这块按 `AGENTS.md` 的调试规则**手动验证**，
+在 Wayland 与 X11 会话下分别验证：点关闭窗口（标题栏 × 或 Alt+F4）后窗口消失且
+不占任务栏/概览、进程与托盘图标仍在、SSH 会话不断，从托盘点"显示主窗口"（或再
+启一份单实例）窗口恢复且内容完整、再次隐藏/显示与托盘"退出"均正常。
 
 ## gpui-kit 升级 GPUI 时
 

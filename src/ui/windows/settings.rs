@@ -998,7 +998,7 @@ impl SettingsWindow {
                                 },
                             ),
                         )
-                        // 藏不了窗口的平台（现在的 Wayland）不摆这一条：摆一个
+                        // 藏不了窗口的平台（如 Headless）禁掉这一条：摆一个
                         // 按下去什么也不发生的开关，只会让人以为它坏了。
                         .disabled(!cx.supports_window_hiding())
                         .description(if cx.supports_window_hiding() {

@@ -1050,10 +1050,12 @@ impl X11Window {
 
 impl X11WindowStatePtr {
     pub fn should_close(&self) -> bool {
-        let mut cb = self.callbacks.borrow_mut();
-        if let Some(mut should_close) = cb.should_close.take() {
+        // Local patch (see `PATCHES.md`): release the `callbacks` borrow before
+        // running `should_close` so callbacks like `hide_window` cannot re-enter it.
+        let should_close = self.callbacks.borrow_mut().should_close.take();
+        if let Some(mut should_close) = should_close {
             let result = (should_close)();
-            cb.should_close = Some(should_close);
+            self.callbacks.borrow_mut().should_close = Some(should_close);
             result
         } else {
             true
@@ -1676,9 +1678,30 @@ impl PlatformWindow for X11Window {
         // taskbar entry, no window-manager frame. The client stays connected,
         // and `MapNotify`/`UnmapNotify` drive GPUI's visibility reporting, so
         // the state shown to the app follows on its own.
+        let root = self.0.state.borrow().x_root_window;
         check_reply(
             || "X11 UnmapWindow failed.",
             self.0.xcb.unmap_window(self.0.x_window),
+        )
+        .log_err();
+        // ICCCM §4.1.4 (XWithdrawWindow): also send a synthetic UnmapNotify to
+        // the root window so reparenting window managers withdraw the frame
+        // even if the window was already iconic/minimized.
+        let unmap_event = xproto::UnmapNotifyEvent {
+            response_type: xproto::UNMAP_NOTIFY_EVENT,
+            sequence: 0,
+            event: root,
+            window: self.0.x_window,
+            from_configure: false,
+        };
+        check_reply(
+            || "X11 SendEvent UnmapNotify to withdraw window failed.",
+            self.0.xcb.send_event(
+                false,
+                root,
+                xproto::EventMask::SUBSTRUCTURE_REDIRECT | xproto::EventMask::SUBSTRUCTURE_NOTIFY,
+                unmap_event,
+            ),
         )
         .log_err();
         xcb_flush(&self.0.xcb);
