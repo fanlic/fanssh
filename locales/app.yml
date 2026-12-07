@@ -574,7 +574,7 @@ docker.detail.close:
   zh-CN: 关闭
 docker.files.upload:
   en: Upload
-  zh-CN: 上传文件
+  zh-CN: 上传
 docker.files.mkdir:
   en: New folder
   zh-CN: 新建目录
@@ -704,6 +704,147 @@ docker.download.title:
 docker.upload.title:
   en: Choose files to upload
   zh-CN: 选择要上传的文件
+docker.view.title:
+  en: Containers
+  zh-CN: 容器管理
+docker.search.services_placeholder:
+  en: Search service or image…
+  zh-CN: 搜索服务名或镜像…
+docker.search.nodes_placeholder:
+  en: Search node or IP…
+  zh-CN: 搜索节点名或 IP…
+docker.search.no_match:
+  en: No matching items
+  zh-CN: 没有匹配的条目
+docker.engine.disconnected:
+  en: Engine disconnected
+  zh-CN: 未连接引擎
+docker.engine.zero_containers:
+  en: 0 containers
+  zh-CN: 0 容器
+docker.images.used_by:
+  en: "Used by %{count}"
+  zh-CN: "%{count} 个容器使用"
+docker.images.unused:
+  en: Unused
+  zh-CN: 未使用
+docker.images.in_use_tooltip:
+  en: Image is referenced by a container
+  zh-CN: 镜像正被容器使用
+docker.detail.ports.empty:
+  en: No published host ports
+  zh-CN: 未发布宿主机端口
+docker.detail.ports.unpublished:
+  en: unpublished
+  zh-CN: 未发布
+docker.detail.mounts.empty:
+  en: No mounted volumes
+  zh-CN: 未配置挂载卷
+docker.detail.env.search:
+  en: Filter variable name or value…
+  zh-CN: 筛选变量名或值…
+docker.detail.env.show_secrets:
+  en: Show secrets
+  zh-CN: 显示敏感值
+docker.detail.env.hide_secrets:
+  en: Hide secrets
+  zh-CN: 隐藏敏感值
+docker.detail.env.empty_filter:
+  en: No matching environment variables
+  zh-CN: 没有匹配的环境变量
+docker.detail.env.empty:
+  en: No environment variables
+  zh-CN: 无环境变量
+docker.detail.stopped.title:
+  en: Container stopped (exit code 0)
+  zh-CN: 容器已停止运行（退出码 0）
+docker.detail.stopped.exited_nonzero:
+  en: "Container exited abnormally (exit code %{code})"
+  zh-CN: "容器异常退出（退出码 %{code}）"
+docker.detail.stopped.desc:
+  en: Live CPU, memory, and network stats resume automatically after starting.
+  zh-CN: 启动后将自动恢复实时 CPU、内存与网络读数
+docker.detail.start_container:
+  en: Start container
+  zh-CN: 启动容器
+docker.stats.realtime:
+  en: Live
+  zh-CN: 实时
+docker.stats.cumulative:
+  en: Total
+  zh-CN: 累计
+docker.stats.steady:
+  en: Running normally
+  zh-CN: 运行平稳
+docker.stats.paused_hint:
+  en: Container paused
+  zh-CN: 容器已暂停
+docker.stats.limit:
+  en: "Limit %{limit}"
+  zh-CN: "限额 %{limit}"
+docker.stats.tx:
+  en: Sent
+  zh-CN: 发送
+docker.stats.rx:
+  en: Received
+  zh-CN: 接收
+docker.stats.pids_title:
+  en: Processes & Uptime
+  zh-CN: 进程与时长
+docker.stats.pids_unit:
+  en: processes
+  zh-CN: 个进程
+docker.stats.running_for:
+  en: "Up %{uptime}"
+  zh-CN: "连续运行 %{uptime}"
+docker.logs.search:
+  en: Filter log keywords…
+  zh-CN: 筛选日志关键词…
+docker.logs.errors_only:
+  en: Errors only
+  zh-CN: 仅错误
+docker.logs.paused:
+  en: Auto-follow paused
+  zh-CN: 已暂停自动跟踪
+docker.logs.stream_connected:
+  en: "Live stream connected · keeping last %{max} lines"
+  zh-CN: "实时日志流已连接 · 保留最近 %{max} 行"
+docker.logs.showing:
+  en: "Showing %{shown} / %{total} lines"
+  zh-CN: "显示 %{shown} / %{total} 行"
+docker.logs.empty_filter:
+  en: No matching log lines
+  zh-CN: 没有匹配的日志行
+docker.files.col_name:
+  en: Name
+  zh-CN: 名称
+docker.files.col_size:
+  en: Size
+  zh-CN: 大小
+docker.files.col_modified:
+  en: Modified
+  zh-CN: 修改时间
+docker.files.col_mode:
+  en: Mode
+  zh-CN: 权限
+docker.files.col_actions:
+  en: Actions
+  zh-CN: 操作
+docker.files.drop_overlay:
+  en: Drop local files here to upload to %{dir}
+  zh-CN: 松开即可上传本地文件到 %{dir}
+docker.terminal.stopped_title:
+  en: Container is not running
+  zh-CN: 容器未运行，无法进入终端
+docker.terminal.stopped_desc:
+  en: Start "%{name}" first to attach an interactive shell.
+  zh-CN: 请先启动容器「%{name}」，再打开交互式 Shell。
+docker.terminal.start_and_connect:
+  en: Start & Connect
+  zh-CN: 启动并连接
+docker.terminal.reconnect:
+  en: Reconnect
+  zh-CN: 重连
 session_info.scheme:
   en: Color scheme
   zh-CN: 配色方案

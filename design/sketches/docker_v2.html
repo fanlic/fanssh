@@ -1,0 +1,2853 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WinSSH Pro · 容器管理面板与详情页重设计视觉稿 (V2)</title>
+<style>
+  :root {
+    /* 严格对齐 gpui-kit shadcn neutral dark + src/ui/theme/palette.rs */
+    --page-bg: #070709;
+    --page-surface: #111114;
+    --page-border: #1f1f25;
+
+    --chrome: #0a0a0c;             /* 标题栏 / 左右活动栏 */
+    --sidebar: #0e0e11;            /* 右侧容器管理面板统一通透底色 */
+    --canvas: #101013;             /* 中心容器详情页画布底色 */
+    --card: #151519;               /* 详情页信息卡片底色 */
+    --card-hover: #19191f;
+    --recessed: #0b0b0e;           /* 日志 / 终端 / 代码凹陷底色 */
+    --surface: rgba(255, 255, 255, 0.045);
+    --surface-hover: #1b1b21;      /* 实色悬停，避免浮层叠加透底色差 */
+    --surface-selected: #1e2129;   /* 选中容器行实色 */
+    --popover: #16161b;
+
+    --border: #23232a;
+    --border-strong: #30303a;
+    --hairline: rgba(255, 255, 255, 0.065);
+
+    --fg: #f4f4f5;
+    --soft: #d4d4d8;
+    --idle: #8b8b96;
+    --faint: #5c5c66;
+
+    /* src/ui/theme/palette.rs 语义色 */
+    --blue: #0c64c0;
+    --blue-hover: #1574d8;
+    --blue-soft: rgba(12, 100, 192, 0.16);
+    --teal: #43c1a0;
+    --teal-soft: rgba(67, 193, 160, 0.12);
+    --green: #29c231;
+    --green-soft: rgba(41, 194, 49, 0.12);
+    --amber: #d9a03c;
+    --amber-soft: rgba(217, 160, 60, 0.13);
+    --coral: #c27e65;
+    --coral-soft: rgba(194, 126, 101, 0.14);
+    --sky: #4c8dc0;
+    --sky-soft: rgba(76, 141, 192, 0.14);
+    --red: #d0605e;
+    --red-soft: rgba(208, 96, 94, 0.13);
+
+    --win-shadow: 0 36px 96px -24px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --pop-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  body.light {
+    --page-bg: #eceef2;
+    --page-surface: #ffffff;
+    --page-border: #dadde4;
+
+    --chrome: #f2f3f6;
+    --sidebar: #f8f8fa;
+    --canvas: #ffffff;
+    --card: #fafafc;
+    --card-hover: #f3f4f7;
+    --recessed: #f5f6f8;
+    --surface: rgba(0, 0, 0, 0.036);
+    --surface-hover: #eceef3;
+    --surface-selected: #e7eef8;
+    --popover: #ffffff;
+
+    --border: #e3e5ec;
+    --border-strong: #cfd3dd;
+    --hairline: rgba(0, 0, 0, 0.065);
+
+    --fg: #18181b;
+    --soft: #3f3f46;
+    --idle: #71717a;
+    --faint: #9ca3af;
+
+    --blue: #0c64c0;
+    --blue-hover: #0a55a6;
+    --blue-soft: rgba(12, 100, 192, 0.10);
+    --teal: #189677;
+    --teal-soft: rgba(24, 150, 119, 0.10);
+    --green: #1fa028;
+    --green-soft: rgba(31, 160, 40, 0.10);
+    --amber: #b87c16;
+    --amber-soft: rgba(184, 124, 22, 0.11);
+    --coral: #b26448;
+    --coral-soft: rgba(178, 100, 72, 0.11);
+    --sky: #2d70a6;
+    --sky-soft: rgba(45, 112, 166, 0.10);
+    --red: #c9403e;
+    --red-soft: rgba(201, 64, 62, 0.10);
+
+    --win-shadow: 0 32px 84px -28px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --pop-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { min-height: 100%; }
+
+  body {
+    background: var(--page-bg);
+    color: var(--soft);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding: 24px 24px 64px;
+    transition: background .16s ease, color .16s ease;
+  }
+
+  button, input { font-family: inherit; color: inherit; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .ic { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+
+  .page { max-width: 1420px; margin: 0 auto; }
+
+  /* ── 顶部视觉稿控制台 ── */
+  .spec-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--page-border);
+  }
+  .spec-title h1 {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .spec-title h1 .tag {
+    font: 500 10.5px/1 var(--mono);
+    color: var(--teal);
+    background: var(--teal-soft);
+    padding: 4px 8px;
+    border-radius: 99px;
+  }
+  .spec-title p {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--idle);
+  }
+
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .seg-group {
+    display: inline-flex;
+    align-items: center;
+    background: var(--page-surface);
+    border: 1px solid var(--page-border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--idle);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background .12s ease, color .12s ease;
+    white-space: nowrap;
+  }
+  .seg-btn:hover { color: var(--fg); }
+  .seg-btn.active { background: var(--surface-hover); color: var(--fg); }
+
+  /* ── 交互主舞台 ── */
+  .stage {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+
+  .app-window {
+    width: 100%;
+    max-width: 1380px;
+    height: 780px;
+    background: var(--canvas);
+    border-radius: 11px;
+    box-shadow: var(--win-shadow);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    transition: max-width .2s ease;
+  }
+
+  /* 三种展示视角 */
+  .app-window.view-panel {
+    max-width: 440px;
+    height: 760px;
+  }
+  .app-window.view-panel .titlebar,
+  .app-window.view-panel .left-rail,
+  .app-window.view-panel .center-dock { display: none; }
+  .app-window.view-panel .right-sidebar {
+    width: auto;
+    flex: 1;
+    border-left: none;
+  }
+
+  .app-window.view-detail {
+    max-width: 1120px;
+    height: 780px;
+  }
+  .app-window.view-detail .titlebar,
+  .app-window.view-detail .left-rail,
+  .app-window.view-detail .right-sidebar,
+  .app-window.view-detail .right-rail { display: none; }
+
+  /* ── 34px 应用一体标题栏 ── */
+  .titlebar {
+    height: 34px;
+    flex: none;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 0 12px;
+    user-select: none;
+  }
+  .tb-left { display: flex; align-items: center; gap: 12px; }
+  .traffic-lights { display: flex; gap: 7px; }
+  .tl { width: 11px; height: 11px; border-radius: 50%; }
+  .tl.red { background: #ff5f57; }
+  .tl.yel { background: #febc2e; }
+  .tl.grn { background: #28c840; }
+  .tb-brand { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--fg); }
+  .command-bar {
+    width: 300px;
+    height: 23px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 9px;
+    gap: 6px;
+    color: var(--faint);
+    font-size: 11.5px;
+  }
+  .command-bar .kbd {
+    margin-left: auto;
+    font: 500 10px/1 var(--mono);
+    color: var(--idle);
+    opacity: .75;
+  }
+  .tb-right { display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: var(--idle); font-size: 11px; }
+
+  /* ── 工作区主体 ── */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
+  /* 左右活动栏（46px） */
+  .left-rail, .right-rail {
+    width: 46px;
+    flex: none;
+    background: var(--chrome);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 0;
+    gap: 5px;
+    user-select: none;
+  }
+  .left-rail { border-right: 1px solid var(--border); }
+  .right-rail { border-left: 1px solid var(--border); }
+  .rail-spacer { flex: 1; }
+  .rail-btn {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--idle);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background .12s ease, color .12s ease;
+  }
+  .rail-btn:hover { background: var(--surface-hover); color: var(--fg); }
+  .rail-btn.active { background: var(--surface-hover); color: var(--teal); }
+  .right-rail .rail-btn.active::after {
+    content: "";
+    position: absolute;
+    right: -6px;
+    top: 9px;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--blue);
+  }
+  .left-rail .rail-btn.active::before {
+    content: "";
+    position: absolute;
+    left: -6px;
+    top: 9px;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--blue);
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     中心 Dock 区域 · 容器详情页面 (DockerContainerPanel)
+     ═══════════════════════════════════════════════════════════ */
+  .center-dock {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--canvas);
+  }
+
+  /* Dock 标签栏 */
+  .dock-tabs {
+    height: 35px;
+    flex: none;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: stretch;
+    padding: 0 8px;
+    gap: 2px;
+    user-select: none;
+  }
+  .dock-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    font-size: 12px;
+    color: var(--idle);
+    border-right: 1px solid var(--hairline);
+    cursor: pointer;
+    position: relative;
+    max-width: 210px;
+  }
+  .dock-tab:hover { color: var(--fg); }
+  .dock-tab.active {
+    background: var(--canvas);
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .dock-tab.active::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: 2px;
+    background: var(--blue);
+  }
+  .dock-tab .tname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dock-tab .tclose {
+    width: 16px; height: 16px; border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center;
+    opacity: .55; margin-left: 2px;
+  }
+  .dock-tab .tclose:hover { background: var(--surface-hover); opacity: 1; }
+
+  /* 详情页主体容器 */
+  .detail-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--canvas);
+  }
+
+  /* 详情页 · 极简大气页头 */
+  .detail-head {
+    flex: none;
+    padding: 18px 28px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .dh-left {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+    flex: 1;
+  }
+  .dh-avatar {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    border-radius: 10px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--teal);
+  }
+  .dh-avatar.stopped { color: var(--idle); }
+  .dh-avatar.warn { color: var(--amber); }
+  .dh-avatar-dot {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid var(--canvas);
+    background: var(--green);
+  }
+  .dh-avatar-dot.stopped { background: var(--faint); }
+  .dh-avatar-dot.paused, .dh-avatar-dot.warn { background: var(--amber); }
+
+  .dh-title-block { min-width: 0; flex: 1; }
+  .dh-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .dh-name {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status-pill {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+  .status-pill.run { background: var(--green-soft); color: var(--green); }
+  .status-pill.stopped { background: var(--surface); color: var(--idle); }
+  .status-pill.warn { background: var(--amber-soft); color: var(--amber); }
+  .status-pill .sdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  .dh-meta {
+    margin-top: 3px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--idle);
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .dh-meta .sep { color: var(--faint); }
+  .dh-meta .img-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
+  .id-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font: 400 11.5px/1 var(--mono);
+    color: var(--idle);
+    background: var(--surface);
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 3px 6px;
+    cursor: pointer;
+    transition: all .12s ease;
+  }
+  .id-copy:hover { color: var(--fg); border-color: var(--border); background: var(--surface-hover); }
+
+  /* 详情页 · 克制有序的顶部动作按钮组 */
+  .dh-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .btn {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--soft);
+    font-size: 12.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: all .12s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-hover); color: var(--fg); border-color: var(--border-strong); }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn.primary:hover { background: var(--blue-hover); border-color: var(--blue-hover); color: #fff; }
+  .btn.subtle-danger { background: transparent; border-color: var(--border); color: var(--idle); }
+  .btn.subtle-danger:hover { background: var(--red-soft); border-color: rgba(208, 96, 94, 0.4); color: var(--red); }
+  .btn.sm { height: 26px; padding: 0 9px; font-size: 12px; border-radius: 6px; }
+  .btn.icon-only { width: 30px; padding: 0; }
+  .btn.sm.icon-only { width: 26px; padding: 0; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; pointer-events: none; }
+
+  /* 详情页 · 一体化下划线 Tab 栏 + 右侧精简资源微摘要 */
+  .detail-tabs-bar {
+    flex: none;
+    height: 38px;
+    padding: 0 28px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .dtabs { display: flex; align-items: stretch; gap: 4px; }
+  .dtab {
+    border: none;
+    background: transparent;
+    color: var(--idle);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    position: relative;
+    transition: color .12s ease;
+  }
+  .dtab:hover { color: var(--fg); }
+  .dtab.active { color: var(--fg); }
+  .dtab.active::after {
+    content: "";
+    position: absolute;
+    left: 6px; right: 6px; bottom: -1px;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--blue);
+  }
+
+  .mini-stats {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 11.5px;
+    color: var(--idle);
+    cursor: pointer;
+    padding: 0 6px;
+    border-radius: 6px;
+    transition: background .12s ease;
+  }
+  .mini-stats:hover { background: var(--surface); }
+  .mini-stats.hidden { display: none; }
+  .mini-stat { display: inline-flex; align-items: center; gap: 5px; }
+  .mini-stat b { color: var(--soft); font-family: var(--mono); font-weight: 500; }
+
+  /* 详情页内容区 */
+  .detail-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── Tab 1: 概览（Overview） ── */
+  .overview-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 28px 36px;
+  }
+  .overview-inner {
+    max-width: 1020px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* 四格资源指标卡 */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .metric-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .mc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--idle);
+  }
+  .mc-val {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-height: 24px;
+  }
+  .mc-big {
+    font: 600 18px/1.1 var(--mono);
+    letter-spacing: -0.02em;
+    color: var(--fg);
+  }
+  .mc-unit { font: 400 11.5px/1 var(--mono); color: var(--idle); }
+  .mc-bar {
+    height: 4px;
+    border-radius: 99px;
+    background: var(--surface-hover);
+    overflow: hidden;
+    margin-top: 2px;
+  }
+  .mc-bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    background: var(--teal);
+  }
+  .mc-bar > i.blue { background: var(--blue); }
+  .mc-bar > i.amber { background: var(--amber); }
+  .mc-sub { font-size: 11px; color: var(--faint); margin-top: 1px; }
+  .mc-net {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font: 500 12.5px/1.3 var(--mono);
+    color: var(--fg);
+  }
+  .mc-net span { display: flex; align-items: center; justify-content: space-between; }
+  .mc-net em { font-style: normal; font-family: var(--sans); font-size: 11px; font-weight: 400; color: var(--idle); }
+
+  /* 停止态替换横幅（替代 4 个空洞的 — 卡片） */
+  .stopped-banner {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .sb-left { display: flex; align-items: center; gap: 12px; }
+  .sb-icon {
+    width: 34px; height: 34px; border-radius: 8px;
+    background: var(--surface); color: var(--idle);
+    display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  .sb-icon.warn { background: var(--amber-soft); color: var(--amber); }
+  .sb-title { font-size: 13px; font-weight: 600; color: var(--fg); }
+  .sb-desc { font-size: 12px; color: var(--idle); margin-top: 1px; }
+
+  /* 双栏信息区 */
+  .info-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .info-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+  .card-head {
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .card-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .card-count {
+    font: 500 11px/1 var(--mono);
+    color: var(--idle);
+    background: var(--surface);
+    padding: 2px 7px;
+    border-radius: 99px;
+  }
+  .card-body { padding: 8px 16px 12px; }
+
+  /* KV 列表 */
+  .kv-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 32px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 12.5px;
+  }
+  .kv-row:last-child { border-bottom: none; }
+  .kv-k {
+    width: 80px;
+    flex: none;
+    color: var(--idle);
+    font-size: 12px;
+  }
+  .kv-v {
+    flex: 1;
+    min-width: 0;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .kv-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .code-pill {
+    font: 400 11.5px/1.4 var(--mono);
+    background: var(--recessed);
+    border: 1px solid var(--hairline);
+    border-radius: 5px;
+    padding: 2px 7px;
+    color: var(--soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .mini-tag {
+    font: 500 11px/1 var(--mono);
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: var(--surface);
+    color: var(--soft);
+  }
+  .mini-tag.ro { background: var(--surface); color: var(--idle); }
+  .mini-tag.rw { background: var(--teal-soft); color: var(--teal); }
+  .copy-ic {
+    width: 22px; height: 22px; border-radius: 5px; border: none; background: transparent;
+    color: var(--faint); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex: none; transition: all .12s ease;
+  }
+  .kv-row:hover .copy-ic, .map-row:hover .copy-ic, .env-row:hover .copy-ic { color: var(--idle); }
+  .copy-ic:hover { background: var(--surface-hover); color: var(--fg) !important; }
+
+  /* 端口映射 & 挂载行 */
+  .map-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--hairline);
+    font: 400 12px/1.4 var(--mono);
+  }
+  .map-row:last-child { border-bottom: none; }
+  .map-arrow { color: var(--faint); flex: none; }
+  .map-src { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .map-dst { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .map-proto { font-size: 10.5px; color: var(--idle); background: var(--surface); padding: 1px 5px; border-radius: 4px; flex: none; }
+  .map-sp { flex: 1; }
+  .empty-inline { padding: 10px 0; font-size: 12px; color: var(--faint); }
+
+  .mount-item {
+    padding: 7px 0;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .mount-item:last-child { border-bottom: none; }
+  .mount-paths { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .mount-dst { font: 500 12px/1.3 var(--mono); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mount-src { font: 400 11px/1.3 var(--mono); color: var(--idle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 环境变量卡 */
+  .env-tools { display: flex; align-items: center; gap: 8px; }
+  .inline-search {
+    height: 26px;
+    width: 190px;
+    border-radius: 6px;
+    background: var(--recessed);
+    border: 1px solid var(--border);
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--idle);
+  }
+  .inline-search:focus-within { border-color: var(--blue); }
+  .inline-search input {
+    border: none; background: transparent; outline: none; width: 100%;
+    font-size: 12px; color: var(--fg);
+  }
+  .inline-search input::placeholder { color: var(--faint); }
+
+  .env-list { max-height: 240px; overflow-y: auto; }
+  .env-row {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr) 26px;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--hairline);
+    font: 400 12px/1.45 var(--mono);
+  }
+  .env-row:last-child { border-bottom: none; }
+  .env-row:hover { background: var(--card-hover); }
+  .env-k { color: var(--sky); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .env-v { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .env-v.masked { color: var(--faint); letter-spacing: 0.1em; }
+
+  /* ── Tab 2: 日志（Logs） ── */
+  .sub-toolbar {
+    flex: none;
+    height: 46px;
+    padding: 0 28px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--canvas);
+  }
+  .pill-toggle {
+    height: 27px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--idle);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: all .12s ease;
+    white-space: nowrap;
+  }
+  .pill-toggle:hover { color: var(--fg); border-color: var(--border-strong); }
+  .pill-toggle.on { color: var(--fg); border-color: var(--blue); background: var(--blue-soft); }
+  .pill-toggle.live.on { border-color: rgba(41, 194, 49, 0.45); background: var(--green-soft); color: var(--green); }
+  .pill-toggle.err.on { border-color: rgba(217, 160, 60, 0.45); background: var(--amber-soft); color: var(--amber); }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+  .pill-toggle.live.on .live-dot { background: var(--green); }
+  .err-cnt { font: 500 10.5px/1 var(--mono); padding: 1px 5px; border-radius: 99px; background: var(--amber-soft); color: var(--amber); }
+
+  .log-canvas {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--recessed);
+    padding: 10px 0;
+    font: 400 12px/23px var(--mono);
+  }
+  .log-line {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 0 28px 0 25px;
+    border-left: 3px solid transparent;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .log-line:hover { background: var(--surface); }
+  .log-line.stderr {
+    border-left-color: var(--amber);
+    background: rgba(217, 160, 60, 0.045);
+    color: var(--amber);
+  }
+  .log-ts { color: var(--faint); flex: none; user-select: none; }
+  .log-ts.hidden { display: none; }
+  .log-msg { color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
+  .log-line.stderr .log-msg { color: var(--amber); }
+  .log-hl { background: rgba(217, 160, 60, 0.28); color: var(--fg); border-radius: 2px; padding: 0 2px; }
+
+  .sub-footer {
+    flex: none;
+    height: 30px;
+    padding: 0 28px;
+    border-top: 1px solid var(--border);
+    background: var(--canvas);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--idle);
+  }
+
+  /* ── Tab 3: 文件（Files） ── */
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .crumb {
+    border: none;
+    background: transparent;
+    color: var(--idle);
+    font: 400 12.5px/1 var(--mono);
+    padding: 5px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .crumb:hover { background: var(--surface-hover); color: var(--fg); }
+  .crumb.current { color: var(--fg); font-weight: 500; background: var(--surface); }
+  .crumb-sep { color: var(--faint); font-size: 12px; user-select: none; }
+
+  .files-notice {
+    flex: none;
+    padding: 9px 28px;
+    background: var(--amber-soft);
+    border-bottom: 1px solid rgba(217, 160, 60, 0.22);
+    color: var(--amber);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .file-table-head {
+    flex: none;
+    height: 32px;
+    padding: 0 28px;
+    border-bottom: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 86px 138px 98px 92px;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--faint);
+    user-select: none;
+  }
+  .file-table-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 0;
+  }
+  .file-row {
+    height: 38px;
+    padding: 0 28px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 86px 138px 98px 92px;
+    align-items: center;
+    gap: 12px;
+    cursor: default;
+    transition: background .1s ease;
+  }
+  .file-row.dir { cursor: pointer; }
+  .file-row:hover { background: var(--surface-hover); }
+  .file-name-cell { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .file-name { font-size: 12.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-link { font: 400 11px/1 var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-mono { font: 400 11.5px/1 var(--mono); color: var(--idle); }
+  .file-size { text-align: right; }
+  .file-mode { color: var(--faint); }
+  .file-acts {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity .1s ease;
+  }
+  .file-row:hover .file-acts { opacity: 1; }
+
+  /* ── Tab 4: 终端（Terminal） ── */
+  .term-bar {
+    flex: none;
+    height: 34px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--canvas);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--idle);
+  }
+  .term-bar-left { display: flex; align-items: center; gap: 8px; }
+  .term-canvas {
+    flex: 1;
+    min-height: 0;
+    background: #09090b;
+    color: #e4e4e7;
+    padding: 16px 22px;
+    font: 400 12.5px/1.75 var(--mono);
+    overflow-y: auto;
+  }
+  .t-prompt { color: #43c1a0; }
+  .t-path { color: #4c8dc0; }
+  .t-dim { color: #71717a; }
+  .t-green { color: #29c231; }
+  .t-cursor {
+    display: inline-block;
+    width: 7px;
+    height: 14px;
+    background: #f4f4f5;
+    vertical-align: -2px;
+    animation: blink 1.1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* ═══════════════════════════════════════════════════════════
+     右侧容器管理面板 (DockerView · 380px)
+     ═══════════════════════════════════════════════════════════ */
+  .right-sidebar {
+    width: 380px;
+    flex: none;
+    background: var(--sidebar);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+
+  /* 极简无底边标题行 (40px) */
+  .rp-head {
+    height: 40px;
+    flex: none;
+    padding: 0 10px 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rp-title { font-size: 13.5px; font-weight: 600; color: var(--fg); letter-spacing: -0.01em; }
+  .rp-host {
+    font-size: 11.5px;
+    color: var(--idle);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 120px;
+  }
+  .rp-sp { flex: 1; }
+  .ic-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--idle);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: none;
+    transition: background .12s ease, color .12s ease;
+  }
+  .ic-btn:hover { background: var(--surface-hover); color: var(--fg); }
+  .ic-btn.danger:hover { background: var(--red-soft); color: var(--red); }
+  .ic-btn.green:hover { background: var(--green-soft); color: var(--green); }
+
+  /* 一级下划线导航（告别分段大盒 + 蓝框芯片双重叠层） */
+  .rp-nav {
+    flex: none;
+    height: 32px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .rp-tab {
+    border: none;
+    background: transparent;
+    color: var(--idle);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    position: relative;
+    transition: color .12s ease;
+  }
+  .rp-tab:hover { color: var(--fg); }
+  .rp-tab.active { color: var(--fg); }
+  .rp-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 4px; right: 4px; bottom: -1px;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--blue);
+  }
+  .rp-tab .cnt { font: 400 11px/1 var(--mono); color: var(--faint); }
+  .rp-tab.active .cnt { color: var(--idle); }
+  .swarm-pill {
+    margin-left: auto;
+    align-self: center;
+    font: 500 10.5px/1 var(--mono);
+    color: var(--teal);
+    background: var(--teal-soft);
+    padding: 4px 7px;
+    border-radius: 99px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* 融合搜索 + 轻筛区（同底色，仅底缘 1px hairline） */
+  .rp-controls {
+    flex: none;
+    padding: 10px 12px 9px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rp-search {
+    height: 30px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid transparent;
+    padding: 0 9px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--idle);
+    transition: border-color .12s ease, background .12s ease;
+  }
+  .rp-search:focus-within { border-color: var(--blue); background: var(--card); }
+  .rp-search input {
+    border: none; background: transparent; outline: none; flex: 1; min-width: 0;
+    font-size: 12.5px; color: var(--fg);
+  }
+  .rp-search input::placeholder { color: var(--faint); }
+  .search-clear {
+    width: 18px; height: 18px; border-radius: 4px; border: none; background: transparent;
+    color: var(--idle); display: none; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .search-clear.show { display: inline-flex; }
+  .search-clear:hover { background: var(--surface-hover); color: var(--fg); }
+
+  /* 极轻无边框状态筛选条 */
+  .rp-subrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 24px;
+  }
+  .filter-pills { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+  .fpill {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--idle);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: background .12s ease, color .12s ease;
+  }
+  .fpill:hover { background: var(--surface); color: var(--fg); }
+  .fpill.active { background: var(--surface-selected); color: var(--fg); }
+  .fpill .n { font: 400 10.5px/1 var(--mono); color: var(--faint); }
+  .fpill.active .n { color: var(--idle); }
+
+  /* 列表区：与面板同底色，内缩圆角卡片行 */
+  .rp-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  /* 容器行：定高 58px，舒展清晰 */
+  .c-row {
+    position: relative;
+    height: 58px;
+    flex: none;
+    padding: 0 10px 0 11px;
+    border-radius: 7px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    transition: background .1s ease;
+  }
+  .c-row:hover { background: var(--surface-hover); }
+  .c-row.selected { background: var(--surface-selected); }
+  .c-row.selected::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 12px;
+    bottom: 12px;
+    width: 2.5px;
+    border-radius: 2px;
+    background: var(--blue);
+  }
+
+  .c-l1 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    position: relative;
+    height: 20px;
+  }
+  .s-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .s-dot.run { background: var(--green); }
+  .s-dot.pause, .s-dot.warn { background: var(--amber); }
+  .s-dot.stop { background: var(--faint); }
+  .s-dot.dead { background: var(--red); }
+
+  .c-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-row.stopped-row .c-name { color: var(--soft); }
+  .c-uptime {
+    flex: none;
+    font: 400 11px/1 var(--mono);
+    color: var(--idle);
+  }
+  .c-uptime.warn { color: var(--amber); }
+
+  /* 悬停动作条：仅露高频安全操作 + 更多菜单，防误触停止/删除 */
+  .c-acts {
+    position: absolute;
+    right: -2px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 2px 2px 8px;
+    border-radius: 6px;
+    background: var(--surface-hover);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .1s ease;
+  }
+  .c-row.selected .c-acts { background: var(--surface-selected); }
+  .c-row:hover .c-acts, .c-row.menu-open .c-acts { opacity: 1; pointer-events: auto; }
+  .c-row:hover .c-uptime, .c-row.menu-open .c-uptime { opacity: 0; }
+  .c-acts .ic-btn { width: 24px; height: 24px; }
+
+  .c-l2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 16px;
+    min-width: 0;
+  }
+  .c-img {
+    flex: 1;
+    min-width: 0;
+    font-size: 11.5px;
+    color: var(--idle);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .port-chip {
+    flex: none;
+    font: 400 10.5px/1 var(--mono);
+    color: var(--idle);
+    background: var(--surface);
+    padding: 2px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .c-row.selected .port-chip { background: rgba(255, 255, 255, 0.06); }
+  body.light .c-row.selected .port-chip { background: rgba(0, 0, 0, 0.055); }
+
+  /* 镜像行 (54px) */
+  .img-row {
+    height: 54px;
+    flex: none;
+    padding: 0 10px;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: background .1s ease;
+  }
+  .img-row:hover { background: var(--surface-hover); }
+  .img-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .img-l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .img-repo { font-size: 12.5px; font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .img-repo.dangling { color: var(--idle); font-style: italic; }
+  .img-tag {
+    flex: none;
+    font: 500 10.5px/1 var(--mono);
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--soft);
+  }
+  .img-tag.dangling { background: var(--amber-soft); color: var(--amber); }
+  .img-size { margin-left: auto; flex: none; font: 400 11px/1 var(--mono); color: var(--idle); }
+  .img-l2 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font: 400 11px/1 var(--mono);
+    color: var(--faint);
+  }
+  .img-use { font-family: var(--sans); font-size: 11px; color: var(--teal); }
+  .img-use.unused { color: var(--faint); }
+  .img-del { opacity: 0; transition: opacity .1s ease; }
+  .img-row:hover .img-del { opacity: 1; }
+
+  /* Swarm 服务行 & 节点行 */
+  .svc-row {
+    height: 58px;
+    flex: none;
+    padding: 0 10px;
+    border-radius: 7px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    transition: background .1s ease;
+  }
+  .svc-row:hover { background: var(--surface-hover); }
+  .svc-l1 { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .svc-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mode-pill { font: 500 10px/1 var(--mono); padding: 2px 6px; border-radius: 4px; background: var(--sky-soft); color: var(--sky); flex: none; }
+  .mode-pill.global { background: var(--coral-soft); color: var(--coral); }
+  .rep-txt { font: 600 11.5px/1 var(--mono); color: var(--green); flex: none; }
+  .rep-txt.mismatch { color: var(--amber); }
+  .svc-l2 { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--idle); min-width: 0; }
+
+  /* 异常态 / 空态卡片（右栏内） */
+  .rp-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 32px 24px;
+    gap: 10px;
+  }
+  .rp-state-ic {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: var(--surface);
+    color: var(--idle);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rp-state-ic.warn { background: var(--amber-soft); color: var(--amber); }
+  .rp-state h3 { font-size: 13.5px; font-weight: 600; color: var(--fg); }
+  .rp-state p { font-size: 12px; color: var(--idle); line-height: 1.65; max-width: 260px; }
+  .fix-cmd {
+    font: 400 11px/1.5 var(--mono);
+    color: var(--amber);
+    background: var(--recessed);
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    border-radius: 6px;
+    user-select: all;
+  }
+  .rp-state-btns { display: flex; gap: 8px; margin-top: 4px; }
+
+  /* 30px 底部轻盈状态栏 */
+  .rp-foot {
+    height: 30px;
+    flex: none;
+    padding: 0 12px;
+    border-top: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--idle);
+  }
+  .rp-foot-left { display: flex; align-items: center; gap: 6px; }
+
+  /* 右栏「更多」弹出菜单 */
+  .popup-menu {
+    position: fixed;
+    z-index: 90;
+    min-width: 164px;
+    background: var(--popover);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: var(--pop-shadow);
+    padding: 4px;
+    display: none;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .popup-menu.open { display: flex; }
+  .pm-item {
+    border: none;
+    background: transparent;
+    color: var(--soft);
+    font-size: 12px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .pm-item:hover { background: var(--surface-hover); color: var(--fg); }
+  .pm-item.danger { color: var(--red); }
+  .pm-item.danger:hover { background: var(--red-soft); color: var(--red); }
+  .pm-sep { height: 1px; background: var(--hairline); margin: 3px 4px; }
+
+  /* Toast 提示 */
+  .toast {
+    position: fixed;
+    right: 28px;
+    bottom: 24px;
+    z-index: 100;
+    background: var(--popover);
+    border: 1px solid var(--border-strong);
+    color: var(--fg);
+    font-size: 12.5px;
+    padding: 9px 14px;
+    border-radius: 8px;
+    box-shadow: var(--pop-shadow);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity .16s ease, transform .16s ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* ── 底部精简设计说明（不喧宾夺主） ── */
+  .rationale {
+    max-width: 1380px;
+    margin: 28px auto 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .r-card {
+    background: var(--page-surface);
+    border: 1px solid var(--page-border);
+    border-radius: 10px;
+    padding: 15px 18px;
+  }
+  .r-card h2 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .r-card h2 .num {
+    font: 600 10.5px/1 var(--mono);
+    color: var(--teal);
+    background: var(--teal-soft);
+    padding: 3px 6px;
+    border-radius: 5px;
+  }
+  .r-card ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--idle); line-height: 1.6; }
+  .r-card li b { color: var(--soft); font-weight: 500; }
+
+  /* 细滚动条 */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+
+  @media (max-width: 1120px) {
+    .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .info-grid { grid-template-columns: 1fr; }
+    .rationale { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- SVG 图标库（对齐 Lucide / AppIcon） -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-docker" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4.2-4.2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-chevron-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68M6.61 6.61A13.5 13.5 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+</svg>
+
+<div class="page">
+  <!-- 顶部交互控制台 -->
+  <header class="spec-bar">
+    <div class="spec-title">
+      <h1>容器管理面板 &amp; 容器详情页 · 视觉稿 <span class="tag">V2 · 简单 / 直观 / 大方</span></h1>
+      <p>可交互预览：右侧点击任意容器切换中心详情页，尝试切换「概览 / 日志 / 文件 / 终端」、环境变量脱敏、日志筛选、Swarm 集群态与异常态。</p>
+    </div>
+
+    <div class="controls">
+      <div class="seg-group" id="view-switch">
+        <button class="seg-btn active" data-view="full">全景联动</button>
+        <button class="seg-btn" data-view="panel">容器管理面板</button>
+        <button class="seg-btn" data-view="detail">容器详情页</button>
+      </div>
+      <div class="seg-group" id="mode-switch">
+        <button class="seg-btn active" data-mode="standalone">单机引擎</button>
+        <button class="seg-btn" data-mode="swarm">Swarm 集群</button>
+        <button class="seg-btn" data-mode="perm-err">无权限态</button>
+        <button class="seg-btn" data-mode="empty">空态</button>
+      </div>
+      <div class="seg-group" id="theme-switch">
+        <button class="seg-btn active" data-theme="dark">深色</button>
+        <button class="seg-btn" data-theme="light">浅色</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 应用窗口舞台 -->
+  <main class="stage">
+    <div class="app-window" id="app-window">
+      <!-- 34px 标题栏 -->
+      <div class="titlebar">
+        <div class="tb-left">
+          <div class="traffic-lights">
+            <span class="tl red"></span><span class="tl yel"></span><span class="tl grn"></span>
+          </div>
+          <div class="tb-brand">WinSSH Pro</div>
+        </div>
+        <div class="command-bar">
+          <svg class="ic" width="12" height="12"><use href="#i-search"/></svg>
+          <span>搜索主机、命令或容器…</span>
+          <span class="kbd">⌘K</span>
+        </div>
+        <div class="tb-right">prod-web-01 · SSH 已连接</div>
+      </div>
+
+      <!-- 工作区三栏 -->
+      <div class="workspace">
+        <!-- 左活动栏 -->
+        <aside class="left-rail">
+          <button class="rail-btn" title="主机"><svg class="ic" width="17" height="17"><use href="#i-server"/></svg></button>
+          <button class="rail-btn" title="命令片段"><svg class="ic" width="17" height="17"><use href="#i-code"/></svg></button>
+          <button class="rail-btn" title="Clash 代理"><svg class="ic" width="17" height="17"><use href="#i-route"/></svg></button>
+          <div class="rail-spacer"></div>
+          <button class="rail-btn" title="设置"><svg class="ic" width="17" height="17"><use href="#i-settings"/></svg></button>
+        </aside>
+
+        <!-- 中心区：Dock 标签栏 + 容器详情页 -->
+        <section class="center-dock">
+          <div class="dock-tabs">
+            <div class="dock-tab">
+              <svg class="ic" width="13" height="13" style="color:var(--idle)"><use href="#i-terminal"/></svg>
+              <span class="tname">prod-web-01</span>
+              <span class="tclose"><svg class="ic" width="11" height="11"><use href="#i-close"/></svg></span>
+            </div>
+            <div class="dock-tab active">
+              <svg class="ic" width="13" height="13" style="color:var(--teal)"><use href="#i-docker"/></svg>
+              <span class="tname" id="dock-tab-name">api-gateway</span>
+              <span class="tclose"><svg class="ic" width="11" height="11"><use href="#i-close"/></svg></span>
+            </div>
+          </div>
+
+          <div class="detail-panel" id="detail-panel">
+            <!-- 动态渲染 -->
+          </div>
+        </section>
+
+        <!-- 右侧容器管理面板 (380px) -->
+        <aside class="right-sidebar" id="right-sidebar">
+          <!-- 动态渲染 -->
+        </aside>
+
+        <!-- 右活动栏 -->
+        <aside class="right-rail">
+          <button class="rail-btn" title="资源监控"><svg class="ic" width="17" height="17"><use href="#i-activity"/></svg></button>
+          <button class="rail-btn active" title="容器管理"><svg class="ic" width="17" height="17"><use href="#i-docker"/></svg></button>
+          <button class="rail-btn" title="端口转发"><svg class="ic" width="17" height="17"><use href="#i-network"/></svg></button>
+          <button class="rail-btn" title="命令历史"><svg class="ic" width="17" height="17"><use href="#i-history"/></svg></button>
+          <button class="rail-btn" title="智能助手"><svg class="ic" width="17" height="17"><use href="#i-sparkles"/></svg></button>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- 精炼设计要点 -->
+  <section class="rationale">
+    <div class="r-card">
+      <h2><span class="num">01</span> 容器管理面板：去框减噪、防误触</h2>
+      <ul>
+        <li><b>统一通透底色</b>：对齐已改版的主机面板 V2，整栏落在单一侧栏底色上，告别多段换底与「分段盒 + 蓝框芯片」双排堆叠。</li>
+        <li><b>清晰顶底分工</b>：顶栏只留标题、主机名与刷新/收起；运行计数移到底部 30px 状态栏，窄栏下彻底不再挤压截断。</li>
+        <li><b>安全高频悬停</b>：行内悬停只露「终端 / 日志 / ⋯」（停机态露「启动 / 日志 / ⋯」），停止与删除收进 <code>⋯</code> 更多菜单与右键菜单，干净不误触。</li>
+      </ul>
+    </div>
+    <div class="r-card">
+      <h2><span class="num">02</span> 容器详情页：宽屏大气、动静分离</h2>
+      <ul>
+        <li><b>一体式精炼页头</b>：容器状态徽标块 + 名称/状态胶囊 + 主次分明的操作按钮（不再放刺眼大红实心块，也不再与「终端」Tab 重复入口）。</li>
+        <li><b>概览双栏卡片流</b>：顶部四格实时资源卡（含进度条；停机态自动换为退出诊断卡），下方对称「基本信息 / 端口与挂载」双栏，告别右半屏大空洞。</li>
+        <li><b>环境变量可搜可脱敏</b>：默认遮罩 <code>SECRET / KEY / TOKEN / PASSWORD</code>，一键显隐与单行复制。</li>
+      </ul>
+    </div>
+    <div class="r-card">
+      <h2><span class="num">03</span> 日志 / 文件 / 终端：把空间还给内容</h2>
+      <ul>
+        <li><b>资源条智能退让</b>：切到日志、文件或终端 Tab 时，大卡片退让为 Tab 栏右侧一行极简指标摘要，把 90% 纵向面积留给工作区。</li>
+        <li><b>文件顶栏合二为一</b>：旧版面包屑 + 工具栏两层合并为单行顶栏；停机只读提醒改为清晰温和横幅。</li>
+        <li><b>日志工作台直观实用</b>：新增关键词过滤、仅看错误（stderr 左侧琥珀竖线标识）与时间戳开关，零后端改动即可落地。</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<!-- 浮层更多菜单 -->
+<div class="popup-menu" id="popup-menu"></div>
+<!-- 轻提示 Toast -->
+<div class="toast" id="toast"><svg class="ic" width="14" height="14" style="color:var(--green)"><use href="#i-check"/></svg><span id="toast-msg">已复制</span></div>
+
+<script>
+const CONTAINERS = [
+  {
+    id: '9f3c2a1b8e4d',
+    fullId: '9f3c2a1b8e4d7019f44d2a8c9012fe31ab89c2e410d7e319f82b1c4a90d112ab',
+    name: 'api-gateway',
+    image: 'nginx:1.27-alpine',
+    state: 'running',
+    uptimeShort: '3天',
+    uptimeLong: '3天 14小时',
+    created: '2026-12-04 07:15',
+    command: "nginx -g 'daemon off;'",
+    workdir: '/etc/nginx',
+    restartPolicy: 'unless-stopped',
+    ports: [
+      { hostIp: '0.0.0.0', hostPort: 8080, containerPort: 80, proto: 'tcp' },
+      { hostIp: '0.0.0.0', hostPort: 8443, containerPort: 443, proto: 'tcp' }
+    ],
+    mounts: [
+      { src: '/srv/gateway/nginx.conf', dst: '/etc/nginx/nginx.conf', ro: true },
+      { src: '/srv/gateway/certs', dst: '/etc/nginx/certs', ro: true },
+      { src: '/var/log/gateway', dst: '/var/log/nginx', ro: false }
+    ],
+    env: [
+      ['NGINX_ENVSUBST_OUTPUT_DIR', '/etc/nginx/conf.d'],
+      ['UPSTREAM_API', 'http://orders-service:3000'],
+      ['UPSTREAM_TIMEOUT', '30s'],
+      ['RATE_LIMIT_RPS', '200'],
+      ['JWT_SIGNING_SECRET', 'demo_jwt_secret_placeholder_01'],
+      ['INTERNAL_API_TOKEN', 'demo_internal_token_placeholder'],
+      ['TZ', 'Asia/Shanghai'],
+      ['NODE_ENV', 'production']
+    ],
+    stats: { cpu: 3.8, memUsed: '412 MB', memLimit: '2.0 GB', memPct: 20.1, tx: '18.4 MB', rx: '142.6 MB', pids: 14 }
+  },
+  {
+    id: '4b8e110c3a91',
+    fullId: '4b8e110c3a9188b21099e7d3c2b10891f1a4d7c3e91a20b56d11f03e229a087c',
+    name: 'postgres-primary',
+    image: 'postgres:16.4-alpine',
+    state: 'running',
+    uptimeShort: '18天',
+    uptimeLong: '18天 6小时',
+    created: '2026-11-19 15:40',
+    command: 'docker-entrypoint.sh postgres -c max_connections=300',
+    workdir: '/var/lib/postgresql/data',
+    restartPolicy: 'always',
+    ports: [
+      { hostIp: '127.0.0.1', hostPort: 5432, containerPort: 5432, proto: 'tcp' }
+    ],
+    mounts: [
+      { src: 'pg_primary_data', dst: '/var/lib/postgresql/data', ro: false },
+      { src: '/srv/postgres/postgresql.conf', dst: '/etc/postgresql/postgresql.conf', ro: true }
+    ],
+    env: [
+      ['POSTGRES_DB', 'winssh_prod'],
+      ['POSTGRES_USER', 'app_writer'],
+      ['POSTGRES_PASSWORD', 'Pg!92xK8#mQ2vR4zL7'],
+      ['PGDATA', '/var/lib/postgresql/data/pgdata'],
+      ['TZ', 'Asia/Shanghai']
+    ],
+    stats: { cpu: 14.6, memUsed: '1.38 GB', memLimit: '4.0 GB', memPct: 34.5, tx: '1.2 GB', rx: '892 MB', pids: 42 }
+  },
+  {
+    id: '7d21f09a6c30',
+    fullId: '7d21f09a6c30e192837465ab1029384756cdef0123456789abcdef0123456789',
+    name: 'redis-cache',
+    image: 'redis:7.4-alpine',
+    state: 'running',
+    uptimeShort: '18天',
+    uptimeLong: '18天 6小时',
+    created: '2026-11-19 15:42',
+    command: 'redis-server --appendonly yes --maxmemory 512mb',
+    workdir: '/data',
+    restartPolicy: 'always',
+    ports: [
+      { hostIp: '127.0.0.1', hostPort: 6379, containerPort: 6379, proto: 'tcp' }
+    ],
+    mounts: [
+      { src: 'redis_aof_data', dst: '/data', ro: false }
+    ],
+    env: [
+      ['REDIS_REPLICATION_MODE', 'master'],
+      ['REDIS_AUTH_PASSWORD', 'rd_pass_881203ab91'],
+      ['TZ', 'Asia/Shanghai']
+    ],
+    stats: { cpu: 1.2, memUsed: '168 MB', memLimit: '512 MB', memPct: 32.8, tx: '340 MB', rx: '410 MB', pids: 6 }
+  },
+  {
+    id: 'e12c980b4f12',
+    fullId: 'e12c980b4f12881234567890abcdef1234567890abcdef1234567890abcdef12',
+    name: 'worker-billing',
+    image: 'ghcr.io/acme/billing:v2.14.0',
+    state: 'paused',
+    uptimeShort: '已暂停',
+    uptimeLong: '已暂停',
+    created: '2026-12-01 11:08',
+    command: './billing-worker --concurrency 8',
+    workdir: '/app',
+    restartPolicy: 'on-failure',
+    ports: [],
+    mounts: [
+      { src: '/srv/billing/config.yaml', dst: '/app/config.yaml', ro: true }
+    ],
+    env: [
+      ['QUEUE_BROKER', 'redis://redis-cache:6379/2'],
+      ['BILLING_API_KEY', 'demo_billing_key_placeholder'],
+      ['LOG_LEVEL', 'info']
+    ],
+    stats: { cpu: 0.0, memUsed: '94 MB', memLimit: '1.0 GB', memPct: 9.4, tx: '12.1 MB', rx: '29.8 MB', pids: 9 }
+  },
+  {
+    id: 'c804aa71b902',
+    fullId: 'c804aa71b902a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234',
+    name: 'db-migrator',
+    image: 'ghcr.io/acme/migrator:v2.14.0',
+    state: 'exited',
+    exitCode: 0,
+    stoppedAt: '2026-12-06 18:42',
+    uptimeShort: '已停止',
+    uptimeLong: '已停止 · 退出码 0',
+    created: '2026-12-06 18:40',
+    command: 'sqlx migrate run',
+    workdir: '/migrations',
+    restartPolicy: 'no',
+    ports: [],
+    mounts: [],
+    env: [
+      ['DATABASE_URL', 'postgres://app_writer:***@postgres-primary:5432/winssh_prod'],
+      ['RUST_LOG', 'info']
+    ],
+    stats: null
+  },
+  {
+    id: '2a19fd00c481',
+    fullId: '2a19fd00c48199887766554433221100ffeeddccbbaa99887766554433221100',
+    name: 'image-resizer',
+    image: 'ghcr.io/acme/resizer:v1.9.2',
+    state: 'exited',
+    exitCode: 137,
+    stoppedAt: '2026-12-07 03:11',
+    uptimeShort: '退出 137',
+    uptimeLong: '异常退出 · 137 (OOMKilled)',
+    created: '2026-12-02 14:20',
+    command: 'node dist/server.js',
+    workdir: '/srv/app',
+    restartPolicy: 'no',
+    ports: [
+      { hostIp: '0.0.0.0', hostPort: 9001, containerPort: 9000, proto: 'tcp' }
+    ],
+    mounts: [
+      { src: '/srv/uploads', dst: '/data/uploads', ro: false }
+    ],
+    env: [
+      ['MAX_IMAGE_MB', '25'],
+      ['S3_SECRET_KEY', 'demo_s3_secret_placeholder'],
+    ],
+    stats: null
+  }
+];
+
+const IMAGES = [
+  { repo: 'nginx', tag: '1.27-alpine', id: 'a875b4528d12', size: '43.2 MB', created: '2026-11-12', usedBy: 1, dangling: false },
+  { repo: 'postgres', tag: '16.4-alpine', id: 'f031c984ab20', size: '248.6 MB', created: '2026-11-08', usedBy: 1, dangling: false },
+  { repo: 'redis', tag: '7.4-alpine', id: '6b22e4109a8f', size: '41.8 MB', created: '2026-11-04', usedBy: 1, dangling: false },
+  { repo: 'ghcr.io/acme/billing', tag: 'v2.14.0', id: '91cd702f1b3a', size: '186.4 MB', created: '2026-12-01', usedBy: 1, dangling: false },
+  { repo: 'ghcr.io/acme/resizer', tag: 'v1.9.2', id: '38fa019c7d55', size: '312.0 MB', created: '2026-11-28', usedBy: 1, dangling: false },
+  { repo: 'ubuntu', tag: '24.04', id: '1e44a8c09211', size: '78.1 MB', created: '2026-10-20', usedBy: 0, dangling: false },
+  { repo: '<none>', tag: '悬空', id: 'd901a3228f00', size: '164.5 MB', created: '2026-11-15', usedBy: 0, dangling: true }
+];
+
+const SERVICES = [
+  { name: 'shop_gateway', stack: 'shop', mode: 'replicated', running: 3, desired: 3, image: 'nginx:1.27-alpine', port: ':80→80' },
+  { name: 'shop_orders', stack: 'shop', mode: 'replicated', running: 2, desired: 3, image: 'ghcr.io/acme/orders:v4.2', port: ':3000→3000' },
+  { name: 'shop_payments', stack: 'shop', mode: 'replicated', running: 2, desired: 2, image: 'ghcr.io/acme/pay:v1.8', port: '' },
+  { name: 'infra_exporter', stack: 'infra', mode: 'global', running: 3, desired: 3, image: 'prom/node-exporter:v1.8', port: ':9100→9100' }
+];
+
+const NODES = [
+  { hostname: 'swarm-mgr-01', role: 'manager', leader: true, state: 'ready', avail: 'active', meta: '27.3.1 · 8 vCPU · 16 GB · 10.0.1.11' },
+  { hostname: 'swarm-wrk-01', role: 'worker', leader: false, state: 'ready', avail: 'active', meta: '27.3.1 · 16 vCPU · 32 GB · 10.0.1.12' },
+  { hostname: 'swarm-wrk-02', role: 'worker', leader: false, state: 'ready', avail: 'drain', meta: '27.3.1 · 16 vCPU · 32 GB · 10.0.1.13' }
+];
+
+const LOGS = [
+  { ts: '21:40:02', stderr: false, msg: '10.0.1.1 - - "GET /healthz HTTP/1.1" 200 2 "-" "kube-probe/1.31"' },
+  { ts: '21:40:08', stderr: false, msg: '172.18.0.1 - - "POST /api/v2/orders HTTP/1.1" 201 418 "-" "WinSSH-Client/2.4"' },
+  { ts: '21:40:14', stderr: false, msg: '172.18.0.1 - - "GET /api/v2/hosts?limit=50 HTTP/1.1" 200 18240 "-" "Mozilla/5.0"' },
+  { ts: '21:40:19', stderr: true,  msg: '[warn] 14#14: *8421 an upstream response is buffered to a temporary file /var/cache/nginx/proxy_temp/4/02/0000000024' },
+  { ts: '21:40:23', stderr: false, msg: '172.18.0.1 - - "GET /api/v2/metrics/summary HTTP/1.1" 200 942 "-" "Mozilla/5.0"' },
+  { ts: '21:40:31', stderr: false, msg: '10.0.1.1 - - "GET /healthz HTTP/1.1" 200 2 "-" "kube-probe/1.31"' },
+  { ts: '21:40:37', stderr: true,  msg: '[error] 14#14: *8455 upstream timed out (110: Operation timed out) while reading response header from upstream orders-service:3000' },
+  { ts: '21:40:38', stderr: false, msg: '172.18.0.1 - - "POST /api/v2/orders/retry HTTP/1.1" 200 128 "-" "WinSSH-Client/2.4"' },
+  { ts: '21:40:44', stderr: false, msg: '172.18.0.1 - - "GET /static/assets/app.3f8a1.js HTTP/1.1" 304 0 "-" "Mozilla/5.0"' },
+  { ts: '21:40:51', stderr: false, msg: '172.18.0.1 - - "GET /api/v2/containers/stats HTTP/1.1" 200 612 "-" "WinSSH-Client/2.4"' },
+  { ts: '21:41:02', stderr: false, msg: '10.0.1.1 - - "GET /healthz HTTP/1.1" 200 2 "-" "kube-probe/1.31"' },
+  { ts: '21:41:09', stderr: false, msg: '172.18.0.1 - - "GET /api/v2/profile HTTP/1.1" 200 310 "-" "Mozilla/5.0"' }
+];
+
+const FS_TREE = {
+  '/': [
+    { name: 'etc', kind: 'dir', size: '—', mtime: '2026-12-04 07:15', mode: 'drwxr-xr-x' },
+    { name: 'var', kind: 'dir', size: '—', mtime: '2026-12-07 21:40', mode: 'drwxr-xr-x' },
+    { name: 'usr', kind: 'dir', size: '—', mtime: '2026-11-12 03:20', mode: 'drwxr-xr-x' },
+    { name: 'docker-entrypoint.sh', kind: 'file', size: '1.6 KB', mtime: '2026-11-12 03:20', mode: '-rwxr-xr-x' }
+  ],
+  '/etc': [
+    { name: 'nginx', kind: 'dir', size: '—', mtime: '2026-12-04 07:15', mode: 'drwxr-xr-x' },
+    { name: 'ssl', kind: 'dir', size: '—', mtime: '2026-11-12 03:20', mode: 'drwxr-xr-x' },
+    { name: 'hosts', kind: 'file', size: '174 B', mtime: '2026-12-04 07:15', mode: '-rw-r--r--' }
+  ],
+  '/etc/nginx': [
+    { name: 'conf.d', kind: 'dir', size: '—', mtime: '2026-12-06 14:22', mode: 'drwxr-xr-x' },
+    { name: 'certs', kind: 'dir', size: '—', mtime: '2026-12-01 09:00', mode: 'dr-xr-xr-x' },
+    { name: 'nginx.conf', kind: 'file', size: '2.4 KB', mtime: '2026-12-04 07:15', mode: '-rw-r--r--' },
+    { name: 'mime.types', kind: 'file', size: '5.2 KB', mtime: '2026-11-12 03:20', mode: '-rw-r--r--' },
+    { name: 'modules', kind: 'link', link: '/usr/lib/nginx/modules', size: '—', mtime: '2026-11-12 03:20', mode: 'lrwxrwxrwx' },
+    { name: 'fastcgi_params', kind: 'file', size: '1.0 KB', mtime: '2026-11-12 03:20', mode: '-rw-r--r--' }
+  ],
+  '/etc/nginx/conf.d': [
+    { name: 'default.conf', kind: 'file', size: '1.9 KB', mtime: '2026-12-06 14:22', mode: '-rw-r--r--' },
+    { name: 'upstreams.conf', kind: 'file', size: '842 B', mtime: '2026-12-05 18:05', mode: '-rw-r--r--' },
+    { name: 'rate_limit.conf', kind: 'file', size: '512 B', mtime: '2026-12-04 07:15', mode: '-rw-r--r--' }
+  ],
+  '/var': [
+    { name: 'log', kind: 'dir', size: '—', mtime: '2026-12-07 21:40', mode: 'drwxr-xr-x' },
+    { name: 'cache', kind: 'dir', size: '—', mtime: '2026-12-04 07:15', mode: 'drwxr-xr-x' }
+  ],
+  '/var/log': [
+    { name: 'nginx', kind: 'dir', size: '—', mtime: '2026-12-07 21:40', mode: 'drwxr-xr-x' }
+  ],
+  '/var/log/nginx': [
+    { name: 'access.log', kind: 'link', link: '/dev/stdout', size: '—', mtime: '2026-11-12 03:20', mode: 'lrwxrwxrwx' },
+    { name: 'error.log', kind: 'link', link: '/dev/stderr', size: '—', mtime: '2026-11-12 03:20', mode: 'lrwxrwxrwx' }
+  ],
+  '/usr': [
+    { name: 'share', kind: 'dir', size: '—', mtime: '2026-11-12 03:20', mode: 'drwxr-xr-x' },
+    { name: 'lib', kind: 'dir', size: '—', mtime: '2026-11-12 03:20', mode: 'drwxr-xr-x' }
+  ],
+  '/etc/nginx/certs': [
+    { name: 'fullchain.pem', kind: 'file', size: '3.8 KB', mtime: '2026-12-01 09:00', mode: '-r--r--r--' },
+    { name: 'privkey.pem', kind: 'file', size: '1.7 KB', mtime: '2026-12-01 09:00', mode: '-r--------' }
+  ]
+};
+
+const state = {
+  view: 'full',
+  mode: 'standalone',     // standalone | swarm | perm-err | empty
+  theme: 'dark',
+  rpTab: 'containers',    // containers | images | services | nodes
+  rpFilter: 'all',        // all | running | stopped
+  rpStack: 'all',         // all | shop | infra
+  rpNodeRole: 'all',      // all | manager | worker
+  rpQuery: '',
+  selectedId: '9f3c2a1b8e4d',
+  detailTab: 'overview',  // overview | logs | files | terminal
+  envQuery: '',
+  showSecrets: false,
+  logQuery: '',
+  logFollow: true,
+  logTs: true,
+  logErrOnly: false,
+  cwd: '/etc/nginx',
+  menuOpenFor: null
+};
+
+const $ = (sel) => document.querySelector(sel);
+let toastTimer = null;
+
+function showToast(msg) {
+  const el = $('#toast');
+  $('#toast-msg').textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+function isSensitiveKey(k) {
+  return /(SECRET|TOKEN|PASSWORD|PASS|KEY)/i.test(k);
+}
+
+function currentContainer() {
+  return CONTAINERS.find(c => c.id === state.selectedId) || CONTAINERS[0];
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+/* ── 渲染右侧容器管理面板 ── */
+function renderRightPanel() {
+  const host = $('#right-sidebar');
+  const prevSearch = document.activeElement && document.activeElement.id === 'rp-search-input'
+    ? document.activeElement.selectionStart
+    : null;
+  const isSwarm = state.mode === 'swarm';
+  if (!isSwarm && (state.rpTab === 'services' || state.rpTab === 'nodes')) {
+    state.rpTab = 'containers';
+  }
+
+  const runningCnt = CONTAINERS.filter(c => c.state === 'running').length;
+  const totalCnt = CONTAINERS.length;
+
+  let headHtml = `
+    <div class="rp-head">
+      <svg class="ic" width="16" height="16" style="color:var(--teal)"><use href="#i-docker"/></svg>
+      <span class="rp-title">容器管理</span>
+      <span class="rp-host">prod-web-01</span>
+      <span class="rp-sp"></span>
+      <button class="ic-btn" title="刷新" onclick="showToast('已刷新容器列表')">
+        <svg class="ic" width="14" height="14"><use href="#i-refresh"/></svg>
+      </button>
+      <button class="ic-btn" title="收起侧栏" onclick="showToast('收起右侧栏')">
+        <svg class="ic" width="15" height="15"><use href="#i-chevron-r"/></svg>
+      </button>
+    </div>
+  `;
+
+  if (state.mode === 'perm-err') {
+    host.innerHTML = headHtml + `
+      <div class="rp-state">
+        <div class="rp-state-ic warn"><svg class="ic" width="22" height="22"><use href="#i-alert"/></svg></div>
+        <h3>当前用户无权访问 Docker</h3>
+        <p>请将登录用户加入 docker 用户组，然后重新建立 SSH 会话：</p>
+        <div class="fix-cmd">sudo usermod -aG docker $USER</div>
+        <div class="rp-state-btns">
+          <button class="btn sm" onclick="showToast('已复制修复命令')"><svg class="ic" width="12" height="12"><use href="#i-copy"/></svg>复制命令</button>
+          <button class="btn sm primary" onclick="setMode('standalone')"><svg class="ic" width="12" height="12"><use href="#i-refresh"/></svg>重试</button>
+        </div>
+      </div>
+      <div class="rp-foot">
+        <div class="rp-foot-left"><span class="s-dot stop"></span><span>未连接引擎</span></div>
+        <span>—</span>
+      </div>
+    `;
+    return;
+  }
+
+  const tabsHtml = `
+    <div class="rp-nav">
+      <button class="rp-tab ${state.rpTab === 'containers' ? 'active' : ''}" onclick="setRpTab('containers')">
+        容器 <span class="cnt">${state.mode === 'empty' ? 0 : totalCnt}</span>
+      </button>
+      <button class="rp-tab ${state.rpTab === 'images' ? 'active' : ''}" onclick="setRpTab('images')">
+        镜像 <span class="cnt">${state.mode === 'empty' ? 0 : IMAGES.length}</span>
+      </button>
+      ${isSwarm ? `
+        <button class="rp-tab ${state.rpTab === 'services' ? 'active' : ''}" onclick="setRpTab('services')">
+          服务 <span class="cnt">${SERVICES.length}</span>
+        </button>
+        <button class="rp-tab ${state.rpTab === 'nodes' ? 'active' : ''}" onclick="setRpTab('nodes')">
+          节点 <span class="cnt">${NODES.length}</span>
+        </button>
+        <span class="swarm-pill" title="Swarm Manager · 3 节点 · 1 manager">Swarm</span>
+      ` : ''}
+    </div>
+  `;
+
+  const placeholder = state.rpTab === 'images' ? '搜索镜像名或 ID…'
+    : state.rpTab === 'services' ? '搜索服务名或镜像…'
+    : state.rpTab === 'nodes' ? '搜索节点名或 IP…'
+    : '搜索名称、镜像或端口…';
+
+  let subrowHtml = '';
+  if (state.rpTab === 'containers') {
+    const runOrPause = CONTAINERS.filter(c => c.state === 'running' || c.state === 'paused').length;
+    const stopped = CONTAINERS.filter(c => c.state === 'exited').length;
+    subrowHtml = `
+      <div class="rp-subrow">
+        <div class="filter-pills">
+          <button class="fpill ${state.rpFilter==='all'?'active':''}" onclick="setRpFilter('all')">全部 <span class="n">${state.mode==='empty'?0:totalCnt}</span></button>
+          <button class="fpill ${state.rpFilter==='running'?'active':''}" onclick="setRpFilter('running')">运行中 <span class="n">${state.mode==='empty'?0:runOrPause}</span></button>
+          <button class="fpill ${state.rpFilter==='stopped'?'active':''}" onclick="setRpFilter('stopped')">已停止 <span class="n">${state.mode==='empty'?0:stopped}</span></button>
+        </div>
+      </div>
+    `;
+  } else if (state.rpTab === 'images') {
+    subrowHtml = `
+      <div class="rp-subrow">
+        <button class="btn sm primary" onclick="showToast('打开「拉取镜像」对话框')"><svg class="ic" width="12" height="12"><use href="#i-plus"/></svg>拉取镜像</button>
+        <span class="mono" style="font-size:11px;color:var(--idle)">共 1.07 GB</span>
+      </div>
+    `;
+  } else if (state.rpTab === 'services') {
+    subrowHtml = `
+      <div class="rp-subrow">
+        <div class="filter-pills">
+          <button class="fpill ${state.rpStack==='all'?'active':''}" onclick="state.rpStack='all';renderRightPanel()">全部 <span class="n">${SERVICES.length}</span></button>
+          <button class="fpill ${state.rpStack==='shop'?'active':''}" onclick="state.rpStack='shop';renderRightPanel()">shop <span class="n">3</span></button>
+          <button class="fpill ${state.rpStack==='infra'?'active':''}" onclick="state.rpStack='infra';renderRightPanel()">infra <span class="n">1</span></button>
+        </div>
+      </div>
+    `;
+  } else {
+    subrowHtml = `
+      <div class="rp-subrow">
+        <div class="filter-pills">
+          <button class="fpill ${state.rpNodeRole==='all'?'active':''}" onclick="state.rpNodeRole='all';renderRightPanel()">全部 <span class="n">${NODES.length}</span></button>
+          <button class="fpill ${state.rpNodeRole==='manager'?'active':''}" onclick="state.rpNodeRole='manager';renderRightPanel()">Manager <span class="n">1</span></button>
+          <button class="fpill ${state.rpNodeRole==='worker'?'active':''}" onclick="state.rpNodeRole='worker';renderRightPanel()">Worker <span class="n">2</span></button>
+        </div>
+      </div>
+    `;
+  }
+
+  const controlsHtml = `
+    <div class="rp-controls">
+      <div class="rp-search">
+        <svg class="ic" width="13" height="13"><use href="#i-search"/></svg>
+        <input id="rp-search-input" type="text" value="${esc(state.rpQuery)}" placeholder="${placeholder}" oninput="onRpSearch(this.value)" />
+        <button class="search-clear ${state.rpQuery ? 'show' : ''}" onclick="onRpSearch('')"><svg class="ic" width="12" height="12"><use href="#i-close"/></svg></button>
+      </div>
+      ${subrowHtml}
+    </div>
+  `;
+
+  let listHtml = '';
+  if (state.mode === 'empty') {
+    listHtml = `
+      <div class="rp-state">
+        <div class="rp-state-ic"><svg class="ic" width="22" height="22"><use href="#i-docker"/></svg></div>
+        <h3>还没有容器</h3>
+        <p>这台主机的 Docker 引擎里暂时没有容器实例。</p>
+      </div>
+    `;
+  } else if (state.rpTab === 'containers') {
+    const q = state.rpQuery.trim().toLowerCase();
+    const filtered = CONTAINERS.filter(c => {
+      if (state.rpFilter === 'running' && !(c.state === 'running' || c.state === 'paused')) return false;
+      if (state.rpFilter === 'stopped' && c.state !== 'exited') return false;
+      if (!q) return true;
+      return c.name.toLowerCase().includes(q)
+        || c.image.toLowerCase().includes(q)
+        || c.ports.some(p => String(p.hostPort).includes(q));
+    });
+
+    if (filtered.length === 0) {
+      listHtml = `<div class="rp-state"><p>没有匹配「${esc(state.rpQuery)}」的容器</p></div>`;
+    } else {
+      listHtml = `<div class="rp-list">` + filtered.map(c => {
+        const dotCls = c.state === 'running' ? 'run'
+          : c.state === 'paused' ? 'pause'
+          : (c.exitCode && c.exitCode !== 0) ? 'warn' : 'stop';
+        const isSel = c.id === state.selectedId;
+        const isWarn = c.state === 'paused' || (c.exitCode && c.exitCode !== 0);
+        const portText = c.ports.length
+          ? `:${c.ports[0].hostPort}→${c.ports[0].containerPort}` + (c.ports.length > 1 ? ` +${c.ports.length - 1}` : '')
+          : '';
+        const acts = c.state === 'running'
+          ? `
+            <button class="ic-btn" title="进入终端" onclick="event.stopPropagation(); openContainer('${c.id}', 'terminal')"><svg class="ic" width="13" height="13"><use href="#i-terminal"/></svg></button>
+            <button class="ic-btn" title="查看日志" onclick="event.stopPropagation(); openContainer('${c.id}', 'logs')"><svg class="ic" width="13" height="13"><use href="#i-logs"/></svg></button>
+            <button class="ic-btn" title="更多操作" onclick="event.stopPropagation(); openMoreMenu(event, '${c.id}')"><svg class="ic" width="14" height="14"><use href="#i-more"/></svg></button>
+          `
+          : `
+            <button class="ic-btn green" title="启动容器" onclick="event.stopPropagation(); toggleContainerRun('${c.id}', true)"><svg class="ic" width="13" height="13"><use href="#i-play"/></svg></button>
+            <button class="ic-btn" title="查看日志" onclick="event.stopPropagation(); openContainer('${c.id}', 'logs')"><svg class="ic" width="13" height="13"><use href="#i-logs"/></svg></button>
+            <button class="ic-btn" title="更多操作" onclick="event.stopPropagation(); openMoreMenu(event, '${c.id}')"><svg class="ic" width="14" height="14"><use href="#i-more"/></svg></button>
+          `;
+        return `
+          <div class="c-row ${isSel ? 'selected' : ''} ${c.state === 'exited' ? 'stopped-row' : ''} ${state.menuOpenFor === c.id ? 'menu-open' : ''}" onclick="openContainer('${c.id}')" oncontextmenu="event.preventDefault(); openMoreMenu(event, '${c.id}', true)">
+            <div class="c-l1">
+              <span class="s-dot ${dotCls}"></span>
+              <span class="c-name">${esc(c.name)}</span>
+              <span class="c-uptime ${isWarn ? 'warn' : ''}">${esc(c.uptimeShort)}</span>
+              <div class="c-acts">${acts}</div>
+            </div>
+            <div class="c-l2">
+              <span class="c-img">${esc(c.image)}</span>
+              ${portText ? `<span class="port-chip">${esc(portText)}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('') + `</div>`;
+    }
+  } else if (state.rpTab === 'images') {
+    const q = state.rpQuery.trim().toLowerCase();
+    const list = IMAGES.filter(i => !q || i.repo.toLowerCase().includes(q) || i.tag.toLowerCase().includes(q) || i.id.includes(q));
+    listHtml = `<div class="rp-list">` + list.map(i => `
+      <div class="img-row">
+        <div class="img-body">
+          <div class="img-l1">
+            <span class="img-repo ${i.dangling ? 'dangling' : ''}">${esc(i.repo)}</span>
+            <span class="img-tag ${i.dangling ? 'dangling' : ''}">${esc(i.tag)}</span>
+            <span class="img-size">${i.size}</span>
+          </div>
+          <div class="img-l2">
+            <span>${i.id}</span>
+            <span>·</span>
+            <span>${i.created}</span>
+            <span>·</span>
+            <span class="img-use ${i.usedBy ? '' : 'unused'}">${i.usedBy ? `${i.usedBy} 个容器使用` : '未使用'}</span>
+          </div>
+        </div>
+        <button class="ic-btn danger img-del" title="${i.usedBy ? '镜像正被容器使用' : '删除镜像'}" onclick="showToast('${i.usedBy ? '该镜像正被运行中容器引用' : '打开删除镜像确认'}')">
+          <svg class="ic" width="13" height="13"><use href="#i-trash"/></svg>
+        </button>
+      </div>
+    `).join('') + `</div>`;
+  } else if (state.rpTab === 'services') {
+    const q = state.rpQuery.trim().toLowerCase();
+    const list = SERVICES.filter(s => (state.rpStack === 'all' || s.stack === state.rpStack) && (!q || s.name.toLowerCase().includes(q) || s.image.toLowerCase().includes(q)));
+    listHtml = `<div class="rp-list">` + list.map(s => `
+      <div class="svc-row" onclick="showToast('在中心区打开服务「${s.name}」详情')">
+        <div class="svc-l1">
+          <span class="svc-name">${esc(s.name)}</span>
+          <span class="mode-pill ${s.mode === 'global' ? 'global' : ''}">${s.mode}</span>
+          <span class="rep-txt ${s.running !== s.desired ? 'mismatch' : ''}">${s.running}/${s.desired}</span>
+        </div>
+        <div class="svc-l2">
+          <span class="c-img">${esc(s.image)}</span>
+          ${s.port ? `<span class="port-chip">${esc(s.port)}</span>` : ''}
+        </div>
+      </div>
+    `).join('') + `</div>`;
+  } else {
+    const q = state.rpQuery.trim().toLowerCase();
+    const list = NODES.filter(n => (state.rpNodeRole === 'all' || n.role === state.rpNodeRole) && (!q || n.hostname.toLowerCase().includes(q) || n.meta.toLowerCase().includes(q)));
+    listHtml = `<div class="rp-list">` + list.map(n => `
+      <div class="svc-row" onclick="showToast('在中心区打开节点「${n.hostname}」详情')">
+        <div class="svc-l1">
+          <span class="s-dot run"></span>
+          <span class="svc-name">${esc(n.hostname)}</span>
+          <span class="mode-pill" style="${n.role==='worker'?'background:var(--surface);color:var(--idle)':''}">${n.leader ? 'leader' : n.role}</span>
+          <span class="mini-tag ${n.avail === 'active' ? 'rw' : ''}" style="${n.avail==='drain'?'background:var(--amber-soft);color:var(--amber)':''}">${n.avail}</span>
+        </div>
+        <div class="svc-l2 mono" style="padding-left:15px;font-size:11px">${esc(n.meta)}</div>
+      </div>
+    `).join('') + `</div>`;
+  }
+
+  const footHtml = `
+    <div class="rp-foot">
+      <div class="rp-foot-left" title="Docker Engine 27.3.1 · API 1.47">
+        <span class="s-dot run" style="width:6px;height:6px"></span>
+        <span>Docker 27.3.1</span>
+      </div>
+      <span class="mono">${state.mode === 'empty' ? '0 容器' : `${runningCnt}/${totalCnt} 运行中`}</span>
+    </div>
+  `;
+
+  host.innerHTML = headHtml + tabsHtml + controlsHtml + listHtml + footHtml;
+  if (prevSearch !== null) {
+    const inp = $('#rp-search-input');
+    if (inp) { inp.focus(); inp.setSelectionRange(prevSearch, prevSearch); }
+  }
+}
+
+/* ── 渲染中心区容器详情页 ── */
+function renderDetailPanel() {
+  const c = currentContainer();
+  $('#dock-tab-name').textContent = c.name;
+
+  const isRun = c.state === 'running';
+  const isWarn = c.state === 'paused' || (c.exitCode && c.exitCode !== 0);
+  const pillCls = isRun ? 'run' : isWarn ? 'warn' : 'stopped';
+  const pillText = isRun ? `运行中 · ${c.uptimeLong}` : c.uptimeLong;
+  const avatarCls = isRun ? '' : isWarn ? 'warn' : 'stopped';
+  const dotCls = isRun ? '' : isWarn ? 'warn' : 'stopped';
+
+  const actionBtns = isRun ? `
+    <button class="btn" onclick="showToast('正在重启 ${c.name}…')"><svg class="ic" width="13" height="13"><use href="#i-refresh"/></svg>重启</button>
+    <button class="btn" onclick="toggleContainerRun('${c.id}', false)"><svg class="ic" width="12" height="12"><use href="#i-stop"/></svg>停止</button>
+    <button class="btn subtle-danger" title="删除容器" onclick="showToast('打开删除确认：${c.name}')"><svg class="ic" width="13" height="13"><use href="#i-trash"/></svg>删除</button>
+  ` : `
+    <button class="btn primary" onclick="toggleContainerRun('${c.id}', true)"><svg class="ic" width="12" height="12"><use href="#i-play"/></svg>启动</button>
+    <button class="btn subtle-danger" title="删除容器" onclick="showToast('打开删除确认：${c.name}')"><svg class="ic" width="13" height="13"><use href="#i-trash"/></svg>删除</button>
+  `;
+
+  const showMiniStats = state.detailTab !== 'overview' && c.stats;
+
+  const headHtml = `
+    <div class="detail-head">
+      <div class="dh-left">
+        <div class="dh-avatar ${avatarCls}">
+          <svg class="ic" width="20" height="20"><use href="#i-docker"/></svg>
+          <span class="dh-avatar-dot ${dotCls}"></span>
+        </div>
+        <div class="dh-title-block">
+          <div class="dh-title-row">
+            <span class="dh-name">${esc(c.name)}</span>
+            <span class="status-pill ${pillCls}"><span class="sdot"></span>${esc(pillText)}</span>
+          </div>
+          <div class="dh-meta">
+            <span>prod-web-01</span>
+            <span class="sep">·</span>
+            <span class="img-txt">${esc(c.image)}</span>
+            <span class="sep">·</span>
+            <button class="id-copy" title="复制完整容器 ID" onclick="copyText('${c.fullId}', '已复制完整容器 ID')">
+              <span>${c.id}</span>
+              <svg class="ic" width="11" height="11"><use href="#i-copy"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="dh-actions">${actionBtns}</div>
+    </div>
+
+    <div class="detail-tabs-bar">
+      <div class="dtabs">
+        <button class="dtab ${state.detailTab==='overview'?'active':''}" onclick="setDetailTab('overview')">
+          <svg class="ic" width="14" height="14"><use href="#i-overview"/></svg>概览
+        </button>
+        <button class="dtab ${state.detailTab==='logs'?'active':''}" onclick="setDetailTab('logs')">
+          <svg class="ic" width="14" height="14"><use href="#i-logs"/></svg>日志
+        </button>
+        <button class="dtab ${state.detailTab==='files'?'active':''}" onclick="setDetailTab('files')">
+          <svg class="ic" width="14" height="14"><use href="#i-folder"/></svg>文件
+        </button>
+        <button class="dtab ${state.detailTab==='terminal'?'active':''}" onclick="setDetailTab('terminal')">
+          <svg class="ic" width="14" height="14"><use href="#i-terminal"/></svg>终端
+        </button>
+      </div>
+      <div class="mini-stats ${showMiniStats ? '' : 'hidden'}" title="点击返回概览查看详情" onclick="setDetailTab('overview')">
+        <span class="mini-stat">CPU <b>${c.stats ? c.stats.cpu.toFixed(1)+'%' : '—'}</b></span>
+        <span class="mini-stat">内存 <b>${c.stats ? c.stats.memUsed : '—'}</b></span>
+        <span class="mini-stat">进程 <b>${c.stats ? c.stats.pids : '—'}</b></span>
+      </div>
+    </div>
+  `;
+
+  let bodyHtml = '';
+  if (state.detailTab === 'overview') {
+    bodyHtml = renderOverviewTab(c);
+  } else if (state.detailTab === 'logs') {
+    bodyHtml = renderLogsTab(c);
+  } else if (state.detailTab === 'files') {
+    bodyHtml = renderFilesTab(c);
+  } else {
+    bodyHtml = renderTerminalTab(c);
+  }
+
+  $('#detail-panel').innerHTML = headHtml + `<div class="detail-body">${bodyHtml}</div>`;
+}
+
+function renderOverviewTab(c) {
+  const topStrip = c.stats ? `
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="mc-head"><span>CPU 使用率</span><span class="mono" style="font-size:11px;color:var(--faint)">实时</span></div>
+        <div class="mc-val"><span class="mc-big">${c.stats.cpu.toFixed(1)}%</span></div>
+        <div class="mc-bar"><i style="width:${Math.min(100, Math.max(4, c.stats.cpu))}%"></i></div>
+        <div class="mc-sub">${c.state === 'paused' ? '容器已暂停' : '运行平稳'}</div>
+      </div>
+      <div class="metric-card">
+        <div class="mc-head"><span>内存占用</span><span class="mono" style="font-size:11px;color:var(--faint)">${c.stats.memPct}%</span></div>
+        <div class="mc-val"><span class="mc-big">${c.stats.memUsed}</span><span class="mc-unit">/ ${c.stats.memLimit}</span></div>
+        <div class="mc-bar"><i class="${c.stats.memPct > 75 ? 'amber' : 'blue'}" style="width:${c.stats.memPct}%"></i></div>
+        <div class="mc-sub">限额 ${c.stats.memLimit}</div>
+      </div>
+      <div class="metric-card">
+        <div class="mc-head"><span>网络 I/O</span><span class="mono" style="font-size:11px;color:var(--faint)">累计</span></div>
+        <div class="mc-net">
+          <span><em>发送 ↑</em><b>${c.stats.tx}</b></span>
+          <span><em>接收 ↓</em><b>${c.stats.rx}</b></span>
+        </div>
+      </div>
+      <div class="metric-card">
+        <div class="mc-head"><span>进程与时长</span><span class="mono" style="font-size:11px;color:var(--faint)">PIDs</span></div>
+        <div class="mc-val"><span class="mc-big">${c.stats.pids}</span><span class="mc-unit">个进程</span></div>
+        <div class="mc-sub" style="margin-top:6px">连续运行 ${esc(c.uptimeLong)}</div>
+      </div>
+    </div>
+  ` : `
+    <div class="stopped-banner">
+      <div class="sb-left">
+        <div class="sb-icon ${c.exitCode ? 'warn' : ''}">
+          <svg class="ic" width="18" height="18"><use href="${c.exitCode ? '#i-alert' : '#i-stop'}"/></svg>
+        </div>
+        <div>
+          <div class="sb-title">${c.exitCode ? `容器异常退出（退出码 ${c.exitCode}）` : '容器已停止运行（退出码 0）'}</div>
+          <div class="sb-desc">停止于 ${c.stoppedAt} · 启动后将自动恢复实时 CPU、内存与网络读数</div>
+        </div>
+      </div>
+      <button class="btn primary sm" onclick="toggleContainerRun('${c.id}', true)">
+        <svg class="ic" width="12" height="12"><use href="#i-play"/></svg>启动容器
+      </button>
+    </div>
+  `;
+
+  const portsHtml = c.ports.length
+    ? c.ports.map(p => `
+        <div class="map-row">
+          <span class="map-src">${p.hostIp}:${p.hostPort}</span>
+          <span class="map-arrow">→</span>
+          <span class="map-dst">${p.containerPort}</span>
+          <span class="map-proto">${p.proto}</span>
+          <span class="map-sp"></span>
+          <button class="copy-ic" title="复制端口映射" onclick="copyText('${p.hostIp}:${p.hostPort}', '已复制 ${p.hostIp}:${p.hostPort}')">
+            <svg class="ic" width="12" height="12"><use href="#i-copy"/></svg>
+          </button>
+        </div>
+      `).join('')
+    : `<div class="empty-inline">未发布宿主机端口</div>`;
+
+  const mountsHtml = c.mounts.length
+    ? c.mounts.map(m => `
+        <div class="mount-item">
+          <div class="mount-paths">
+            <div class="mount-dst" title="${esc(m.dst)}">${esc(m.dst)}</div>
+            <div class="mount-src" title="${esc(m.src)}">← ${esc(m.src)}</div>
+          </div>
+          <span class="mini-tag ${m.ro ? 'ro' : 'rw'}">${m.ro ? '只读' : '读写'}</span>
+        </div>
+      `).join('')
+    : `<div class="empty-inline">未配置挂载卷</div>`;
+
+  const eq = state.envQuery.trim().toLowerCase();
+  const envs = c.env.filter(([k, v]) => !eq || k.toLowerCase().includes(eq) || v.toLowerCase().includes(eq));
+  const envRowsHtml = envs.length
+    ? envs.map(([k, v], i) => {
+        const mask = !state.showSecrets && isSensitiveKey(k);
+        return `
+          <div class="env-row">
+            <span class="env-k" title="${esc(k)}">${esc(k)}</span>
+            <span class="env-v ${mask ? 'masked' : ''}" title="${mask ? '点击右上角眼睛图标显示' : esc(v)}">${mask ? '••••••••••••••' : esc(v)}</span>
+            <button class="copy-ic" title="复制 ${esc(k)}=…" onclick="copyEnv('${c.id}', ${i})">
+              <svg class="ic" width="12" height="12"><use href="#i-copy"/></svg>
+            </button>
+          </div>
+        `;
+      }).join('')
+    : `<div style="padding:18px 16px;font-size:12px;color:var(--faint)">没有匹配的环境变量</div>`;
+
+  return `
+    <div class="overview-scroll">
+      <div class="overview-inner">
+        ${topStrip}
+        <div class="info-grid">
+          <div class="card">
+            <div class="card-head"><span class="card-title">基本信息</span></div>
+            <div class="card-body">
+              <div class="kv-row">
+                <span class="kv-k">容器名</span>
+                <span class="kv-v"><span class="kv-text mono">${esc(c.name)}</span>
+                  <button class="copy-ic" title="复制容器名" onclick="copyText('${esc(c.name)}', '已复制容器名')"><svg class="ic" width="12" height="12"><use href="#i-copy"/></svg></button>
+                </span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-k">容器 ID</span>
+                <span class="kv-v"><span class="kv-text mono">${c.id}</span>
+                  <button class="copy-ic" title="复制完整 ID" onclick="copyText('${c.fullId}', '已复制完整容器 ID')"><svg class="ic" width="12" height="12"><use href="#i-copy"/></svg></button>
+                </span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-k">镜像</span>
+                <span class="kv-v"><span class="kv-text mono">${esc(c.image)}</span>
+                  <button class="copy-ic" title="复制镜像名" onclick="copyText('${esc(c.image)}', '已复制镜像名')"><svg class="ic" width="12" height="12"><use href="#i-copy"/></svg></button>
+                </span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-k">启动命令</span>
+                <span class="kv-v"><span class="code-pill" title="${esc(c.command)}">${esc(c.command)}</span></span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-k">工作目录</span>
+                <span class="kv-v"><span class="kv-text mono">${esc(c.workdir)}</span></span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-k">重启策略</span>
+                <span class="kv-v"><span class="mini-tag">${esc(c.restartPolicy)}</span></span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-k">创建时间</span>
+                <span class="kv-v"><span class="kv-text mono">${c.created}</span></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="info-col">
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">端口映射 <span class="card-count">${c.ports.length}</span></span>
+              </div>
+              <div class="card-body">${portsHtml}</div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">数据卷挂载 <span class="card-count">${c.mounts.length}</span></span>
+              </div>
+              <div class="card-body">${mountsHtml}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">环境变量 <span class="card-count">${c.env.length}</span></span>
+            <div class="env-tools">
+              <div class="inline-search">
+                <svg class="ic" width="12" height="12"><use href="#i-search"/></svg>
+                <input id="env-search" type="text" value="${esc(state.envQuery)}" placeholder="筛选变量名或值…" oninput="onEnvSearch(this.value)" />
+              </div>
+              <button class="btn sm" onclick="toggleSecrets()">
+                <svg class="ic" width="12" height="12"><use href="${state.showSecrets ? '#i-eye-off' : '#i-eye'}"/></svg>
+                ${state.showSecrets ? '隐藏敏感值' : '显示敏感值'}
+              </button>
+            </div>
+          </div>
+          <div class="env-list">${envRowsHtml}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderLogsTab(c) {
+  const q = state.logQuery.trim().toLowerCase();
+  const errCount = LOGS.filter(l => l.stderr).length;
+  const rows = LOGS.filter(l => {
+    if (state.logErrOnly && !l.stderr) return false;
+    if (q && !l.msg.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const renderMsg = (msg) => {
+    const safe = esc(msg);
+    if (!q) return safe;
+    const idx = msg.toLowerCase().indexOf(q);
+    if (idx < 0) return safe;
+    return esc(msg.slice(0, idx)) + `<span class="log-hl">${esc(msg.slice(idx, idx + q.length))}</span>` + esc(msg.slice(idx + q.length));
+  };
+
+  return `
+    <div class="sub-toolbar">
+      <div class="inline-search" style="width:230px;height:27px">
+        <svg class="ic" width="12" height="12"><use href="#i-search"/></svg>
+        <input id="log-search" type="text" value="${esc(state.logQuery)}" placeholder="筛选日志关键词…" oninput="onLogSearch(this.value)" />
+      </div>
+      <button class="pill-toggle live ${state.logFollow?'on':''}" onclick="state.logFollow=!state.logFollow;renderDetailPanel()">
+        <span class="live-dot"></span>实时跟踪
+      </button>
+      <button class="pill-toggle ${state.logTs?'on':''}" onclick="state.logTs=!state.logTs;renderDetailPanel()">时间戳</button>
+      <button class="pill-toggle err ${state.logErrOnly?'on':''}" onclick="state.logErrOnly=!state.logErrOnly;renderDetailPanel()">
+        仅错误 <span class="err-cnt">${errCount}</span>
+      </button>
+      <span class="rp-sp"></span>
+      <button class="btn sm" onclick="copyText(LOGS.map(l=>l.msg).join('\\n'), '已复制全部日志')">
+        <svg class="ic" width="12" height="12"><use href="#i-copy"/></svg>复制
+      </button>
+      <button class="btn sm" onclick="showToast('已清空当前日志视图')">
+        <svg class="ic" width="12" height="12"><use href="#i-close"/></svg>清空
+      </button>
+    </div>
+    <div class="log-canvas">
+      ${rows.length ? rows.map(l => `
+        <div class="log-line ${l.stderr ? 'stderr' : ''}">
+          <span class="log-ts ${state.logTs ? '' : 'hidden'}">${l.ts}</span>
+          <span class="log-msg">${renderMsg(l.msg)}</span>
+        </div>
+      `).join('') : `<div style="padding:36px 28px;color:var(--faint)">没有匹配的日志行</div>`}
+    </div>
+    <div class="sub-footer">
+      <span style="display:flex;align-items:center;gap:6px">
+        <span class="s-dot ${state.logFollow ? 'run' : 'stop'}" style="width:6px;height:6px"></span>
+        ${state.logFollow ? '实时日志流已连接 · 保留最近 2000 行' : '已暂停自动跟踪'}
+      </span>
+      <span class="mono">显示 ${rows.length} / ${LOGS.length} 行</span>
+    </div>
+  `;
+}
+
+function renderFilesTab(c) {
+  const stopped = c.state !== 'running';
+  const parts = state.cwd.split('/').filter(Boolean);
+  let acc = '';
+  const crumbsHtml = `
+    <button class="crumb ${parts.length===0?'current':''}" onclick="navDir('/')">/</button>
+    ${parts.map((p, idx) => {
+      acc += '/' + p;
+      const target = acc;
+      const isLast = idx === parts.length - 1;
+      return `<span class="crumb-sep">›</span><button class="crumb ${isLast?'current':''}" onclick="navDir('${target}')">${esc(p)}</button>`;
+    }).join('')}
+  `;
+
+  const entries = FS_TREE[state.cwd] || FS_TREE['/etc/nginx'];
+  return `
+    <div class="sub-toolbar">
+      <button class="btn sm icon-only" title="上级目录" ${state.cwd==='/'?'disabled':''} onclick="navParent()">
+        <svg class="ic" width="13" height="13"><use href="#i-up"/></svg>
+      </button>
+      <div class="crumbs">${crumbsHtml}</div>
+      <span class="rp-sp"></span>
+      <button class="btn sm" ${stopped?'disabled':''} onclick="showToast('新建目录')">
+        <svg class="ic" width="12" height="12"><use href="#i-plus"/></svg>新建目录
+      </button>
+      <button class="btn sm primary" onclick="showToast('选择本地文件上传到 ${state.cwd}')">
+        <svg class="ic" width="12" height="12"><use href="#i-upload"/></svg>上传
+      </button>
+      <button class="btn sm icon-only" title="刷新目录" onclick="showToast('已刷新 ${state.cwd}')">
+        <svg class="ic" width="13" height="13"><use href="#i-refresh"/></svg>
+      </button>
+    </div>
+    ${stopped ? `
+      <div class="files-notice">
+        <svg class="ic" width="14" height="14"><use href="#i-alert"/></svg>
+        <span>容器当前已停止：仍可下载和上传归档文件；浏览实时目录、新建与删除需先启动容器。</span>
+      </div>
+    ` : ''}
+    <div class="file-table-head">
+      <span>名称</span>
+      <span style="text-align:right">大小</span>
+      <span>修改时间</span>
+      <span>权限</span>
+      <span style="text-align:right">操作</span>
+    </div>
+    <div class="file-table-body">
+      ${entries.map(f => {
+        const icon = f.kind === 'dir'
+          ? `<svg class="ic" width="15" height="15" style="color:var(--coral)"><use href="#i-folder"/></svg>`
+          : f.kind === 'link'
+          ? `<svg class="ic" width="15" height="15" style="color:var(--sky)"><use href="#i-link"/></svg>`
+          : `<svg class="ic" width="15" height="15" style="color:var(--idle)"><use href="#i-file"/></svg>`;
+        const nextPath = state.cwd === '/' ? '/' + f.name : state.cwd + '/' + f.name;
+        return `
+          <div class="file-row ${f.kind==='dir'?'dir':''}" ${f.kind==='dir'?`onclick="navDir('${nextPath}')"`:''}>
+            <div class="file-name-cell">
+              ${icon}
+              <span class="file-name">${esc(f.name)}</span>
+              ${f.link ? `<span class="file-link">→ ${esc(f.link)}</span>` : ''}
+            </div>
+            <span class="file-mono file-size">${f.size}</span>
+            <span class="file-mono">${f.mtime}</span>
+            <span class="file-mono file-mode">${f.mode}</span>
+            <div class="file-acts">
+              <button class="ic-btn" title="下载" onclick="event.stopPropagation(); showToast('下载 ${f.name}')"><svg class="ic" width="13" height="13"><use href="#i-download"/></svg></button>
+              ${!stopped ? `
+                <button class="ic-btn" title="重命名" onclick="event.stopPropagation(); showToast('重命名 ${f.name}')"><svg class="ic" width="13" height="13"><use href="#i-pencil"/></svg></button>
+                <button class="ic-btn danger" title="删除" onclick="event.stopPropagation(); showToast('确认删除 ${f.name}')"><svg class="ic" width="13" height="13"><use href="#i-trash"/></svg></button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+    <div class="sub-footer">
+      <span>共 ${entries.length} 项 · 支持拖入本地文件直接上传</span>
+      <span class="mono">${esc(state.cwd)}</span>
+    </div>
+  `;
+}
+
+function renderTerminalTab(c) {
+  if (c.state !== 'running') {
+    return `
+      <div class="rp-state" style="background:var(--canvas)">
+        <div class="rp-state-ic"><svg class="ic" width="22" height="22"><use href="#i-terminal"/></svg></div>
+        <h3>容器未运行，无法进入终端</h3>
+        <p>请先启动容器「${esc(c.name)}」，再打开交互式 Shell。</p>
+        <button class="btn primary sm" onclick="toggleContainerRun('${c.id}', true)">
+          <svg class="ic" width="12" height="12"><use href="#i-play"/></svg>启动并连接
+        </button>
+      </div>
+    `;
+  }
+  return `
+    <div class="term-bar">
+      <div class="term-bar-left">
+        <span class="s-dot run" style="width:6px;height:6px"></span>
+        <span class="mono" style="color:var(--soft)">docker exec -it ${esc(c.name)}</span>
+        <span class="mini-tag">/bin/sh</span>
+      </div>
+      <button class="btn sm" onclick="showToast('已重新建立容器 Shell')">
+        <svg class="ic" width="12" height="12"><use href="#i-refresh"/></svg>重连
+      </button>
+    </div>
+    <div class="term-canvas">
+      <div class="t-dim">Connected to container ${esc(c.name)} (${c.id}) via prod-web-01</div>
+      <div>&nbsp;</div>
+      <div><span class="t-prompt">root@${c.id}</span>:<span class="t-path">${esc(c.workdir)}</span># ls -la</div>
+      <div>total 36</div>
+      <div>drwxr-xr-x    1 root root  4096 Dec  4 07:15 <span class="t-path">.</span></div>
+      <div>drwxr-xr-x    1 root root  4096 Dec  4 07:15 <span class="t-path">..</span></div>
+      <div>drwxr-xr-x    2 root root  4096 Dec  6 14:22 <span class="t-path">conf.d</span></div>
+      <div>-rw-r--r--    1 root root  2418 Dec  4 07:15 nginx.conf</div>
+      <div>&nbsp;</div>
+      <div><span class="t-prompt">root@${c.id}</span>:<span class="t-path">${esc(c.workdir)}</span># nginx -t</div>
+      <div>nginx: the configuration file /etc/nginx/nginx.conf syntax is <span class="t-green">ok</span></div>
+      <div>nginx: configuration file /etc/nginx/nginx.conf test is <span class="t-green">successful</span></div>
+      <div>&nbsp;</div>
+      <div><span class="t-prompt">root@${c.id}</span>:<span class="t-path">${esc(c.workdir)}</span># <span class="t-cursor"></span></div>
+    </div>
+  `;
+}
+
+/* ── 交互控制函数 ── */
+function setRpTab(tab) { state.rpTab = tab; state.rpQuery = ''; renderRightPanel(); }
+function setRpFilter(f) { state.rpFilter = f; renderRightPanel(); }
+function onRpSearch(v) { state.rpQuery = v; renderRightPanel(); }
+function setDetailTab(tab) { state.detailTab = tab; renderDetailPanel(); }
+
+function openContainer(id, tab) {
+  closeMenu();
+  state.selectedId = id;
+  if (tab) state.detailTab = tab;
+  state.envQuery = '';
+  renderRightPanel();
+  renderDetailPanel();
+}
+
+function toggleContainerRun(id, start) {
+  closeMenu();
+  const c = CONTAINERS.find(x => x.id === id);
+  if (!c) return;
+  if (start) {
+    c.state = 'running';
+    c.exitCode = undefined;
+    c.uptimeShort = '刚刚';
+    c.uptimeLong = '刚刚启动';
+    c.stats = c.stats || { cpu: 1.4, memUsed: '64 MB', memLimit: '1.0 GB', memPct: 6.4, tx: '12 KB', rx: '48 KB', pids: 5 };
+    showToast(`已启动容器「${c.name}」`);
+  } else {
+    c.state = 'exited';
+    c.exitCode = 0;
+    c.stoppedAt = '刚刚';
+    c.uptimeShort = '已停止';
+    c.uptimeLong = '已停止 · 退出码 0';
+    c.stats = null;
+    showToast(`已停止容器「${c.name}」`);
+  }
+  renderRightPanel();
+  renderDetailPanel();
+}
+
+function onEnvSearch(v) {
+  state.envQuery = v;
+  renderDetailPanel();
+  const inp = $('#env-search');
+  if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+}
+
+function toggleSecrets() {
+  state.showSecrets = !state.showSecrets;
+  renderDetailPanel();
+}
+
+function onLogSearch(v) {
+  state.logQuery = v;
+  renderDetailPanel();
+  const inp = $('#log-search');
+  if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+}
+
+function navDir(path) {
+  if (FS_TREE[path]) {
+    state.cwd = path;
+    renderDetailPanel();
+  } else {
+    showToast(`示例目录「${path}」为空`);
+  }
+}
+
+function copyEnv(cid, idx) {
+  const c = CONTAINERS.find(x => x.id === cid);
+  if (!c) return;
+  const eq = state.envQuery.trim().toLowerCase();
+  const envs = c.env.filter(([k, v]) => !eq || k.toLowerCase().includes(eq) || v.toLowerCase().includes(eq));
+  const pair = envs[idx];
+  if (pair) copyText(`${pair[0]}=${pair[1]}`, `已复制环境变量 ${pair[0]}`);
+}
+
+function navParent() {
+  const parts = state.cwd.split('/').filter(Boolean);
+  parts.pop();
+  state.cwd = '/' + parts.join('/');
+  renderDetailPanel();
+}
+
+function copyText(text, label) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  showToast(label || '已复制到剪贴板');
+}
+
+function openMoreMenu(ev, id, atCursor) {
+  const c = CONTAINERS.find(x => x.id === id);
+  if (!c) return;
+  state.menuOpenFor = id;
+  renderRightPanel();
+
+  const menu = $('#popup-menu');
+  const isRun = c.state === 'running';
+  menu.innerHTML = `
+    ${isRun ? `
+      <button class="pm-item" onclick="closeMenu(); showToast('正在重启 ${c.name}…')"><svg class="ic" width="13" height="13"><use href="#i-refresh"/></svg>重启容器</button>
+      <button class="pm-item" onclick="toggleContainerRun('${c.id}', false)"><svg class="ic" width="13" height="13"><use href="#i-stop"/></svg>停止容器</button>
+    ` : `
+      <button class="pm-item" onclick="toggleContainerRun('${c.id}', true)"><svg class="ic" width="13" height="13"><use href="#i-play"/></svg>启动容器</button>
+    `}
+    <div class="pm-sep"></div>
+    <button class="pm-item" onclick="closeMenu(); copyText('${c.name}', '已复制容器名')"><svg class="ic" width="13" height="13"><use href="#i-copy"/></svg>复制容器名</button>
+    <button class="pm-item" onclick="closeMenu(); copyText('${c.fullId}', '已复制完整容器 ID')"><svg class="ic" width="13" height="13"><use href="#i-copy"/></svg>复制完整 ID</button>
+    <div class="pm-sep"></div>
+    <button class="pm-item danger" onclick="closeMenu(); showToast('打开删除确认：${c.name}')"><svg class="ic" width="13" height="13"><use href="#i-trash"/></svg>删除容器</button>
+  `;
+  menu.classList.add('open');
+  if (atCursor) {
+    menu.style.top = Math.min(window.innerHeight - 190, ev.clientY + 2) + 'px';
+    menu.style.left = Math.min(window.innerWidth - 180, ev.clientX + 2) + 'px';
+  } else {
+    const rect = ev.currentTarget.getBoundingClientRect();
+    menu.style.top = Math.min(window.innerHeight - 190, rect.bottom + 4) + 'px';
+    menu.style.left = Math.max(12, rect.right - 168) + 'px';
+  }
+}
+
+function closeMenu() {
+  if (!state.menuOpenFor) return;
+  state.menuOpenFor = null;
+  $('#popup-menu').classList.remove('open');
+  renderRightPanel();
+}
+
+function setMode(m) {
+  state.mode = m;
+  document.querySelectorAll('#mode-switch .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+  renderRightPanel();
+}
+
+/* 顶栏切换事件绑定 */
+document.querySelectorAll('#view-switch .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.view = btn.dataset.view;
+    document.querySelectorAll('#view-switch .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+    const win = $('#app-window');
+    win.classList.remove('view-panel', 'view-detail');
+    if (state.view === 'panel') win.classList.add('view-panel');
+    if (state.view === 'detail') win.classList.add('view-detail');
+  });
+});
+
+document.querySelectorAll('#mode-switch .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => setMode(btn.dataset.mode));
+});
+
+document.querySelectorAll('#theme-switch .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.theme = btn.dataset.theme;
+    document.querySelectorAll('#theme-switch .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+    document.body.classList.toggle('light', state.theme === 'light');
+  });
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#popup-menu')) closeMenu();
+});
+
+renderRightPanel();
+renderDetailPanel();
+</script>
+</body>
+</html>

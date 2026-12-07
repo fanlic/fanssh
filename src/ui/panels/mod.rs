@@ -29,7 +29,7 @@ mod welcome;
 
 pub use assistant::AssistantPanel;
 pub use clash::ClashPanel;
-pub use docker_container::DockerContainerPanel;
+pub use docker_container::{ContainerDetailTab, DockerContainerPanel};
 pub use docker_node::DockerNodePanel;
 pub use docker_service::DockerServicePanel;
 pub use easytier::EasyTierPanel;
