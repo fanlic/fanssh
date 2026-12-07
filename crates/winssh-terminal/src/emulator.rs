@@ -52,6 +52,7 @@ use gpui_kit::{
 
 use super::{
     keys::to_esc_str,
+    local_shell::{default_shell, default_working_directory},
     search::SearchState,
     semantic::{Mark, MarkScanner, command_bounds},
 };
@@ -511,7 +512,7 @@ pub struct Emulator {
 }
 
 impl Emulator {
-    /// 在本机开一条登录 shell（`$SHELL`）。
+    /// 在本机开一条 shell，默认值见 [`Self::spawn_with`]。
     ///
     /// 失败的原因只有一个：PTY 开不出来（没有可用的 pty 设备、shell 不存在），
     /// 错误里带着系统给的原话。
@@ -525,7 +526,10 @@ impl Emulator {
 
     /// 同 [`Self::spawn`]，只是给 PTY 指定了要跑的程序（如 `wsl.exe -d Ubuntu`）。
     ///
-    /// `shell` 为 `None` 时就是系统默认的登录 shell，与 [`Self::spawn`] 全同。
+    /// `shell` 为 `None` 时用 [`default_shell`]：Windows 上检测到 PowerShell 7
+    /// 就用它，否则是系统默认 shell（Windows 自带 powershell，Unix 登录 shell）。
+    /// `working_directory` 为 `None` 时落在当前用户的 home（见
+    /// [`default_working_directory`]），而不是继承应用进程的当前目录。
     pub fn spawn_with(
         working_directory: Option<PathBuf>,
         shell: Option<tty::Shell>,
@@ -542,8 +546,8 @@ impl Emulator {
         )));
 
         let options = tty::Options {
-            shell,
-            working_directory,
+            shell: shell.or_else(default_shell),
+            working_directory: working_directory.or_else(default_working_directory),
             drain_on_exit: true,
             env: child_env(),
             #[cfg(not(windows))]

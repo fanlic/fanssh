@@ -31,6 +31,7 @@ mod emulator;
 pub mod font;
 mod keys;
 pub mod links;
+pub mod local_shell;
 pub mod right_click;
 pub mod scheme;
 mod search;

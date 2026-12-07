@@ -32,6 +32,8 @@ winssh-serial = { workspace = true }
 winssh-zmodem = { workspace = true }
 # 终端内核本体：VT 解析、屏幕缓冲、滚动回卷、PTY。
 alacritty_terminal = { workspace = true }
+# 本机终端默认落在用户 home（local_shell）。
+dirs = { workspace = true }
 # 交互式 shell 通道要用到的 russh 类型。
 russh = { workspace = true }
 # Emulator 与传输桥接、发往对端的字节经应用级 runtime。
