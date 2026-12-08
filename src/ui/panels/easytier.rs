@@ -1140,7 +1140,7 @@ impl Panel for EasyTierPanel {
                     .size(TAB_DOT_SIZE)
                     .rounded_full()
                     .bg(match self.alive {
-                        true => palette::magenta(),
+                        true => palette::green(),
                         false => palette::idle(cx),
                     }),
             )

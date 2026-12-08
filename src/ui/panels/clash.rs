@@ -3586,7 +3586,7 @@ impl Panel for ClashPanel {
                     .size(TAB_DOT_SIZE)
                     .rounded_full()
                     .bg(match running {
-                        true => palette::magenta(),
+                        true => palette::green(),
                         false => palette::idle(cx),
                     }),
             )

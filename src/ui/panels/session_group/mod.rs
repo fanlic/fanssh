@@ -1439,7 +1439,7 @@ impl SessionGroupPanel {
                                                             .flex_shrink_0()
                                                             .size(px(6.))
                                                             .rounded_full()
-                                                            .bg(palette::magenta()),
+                                                            .bg(palette::green()),
                                                     )
                                                     .child(
                                                         v_flex()

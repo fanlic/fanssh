@@ -1286,7 +1286,7 @@ impl AssistantPanel {
                                     .size(px(5.5))
                                     .flex_shrink_0()
                                     .rounded_full()
-                                    .bg(palette::magenta())
+                                    .bg(palette::green())
                             } else {
                                 div()
                                     .size(px(5.5))
@@ -1352,11 +1352,11 @@ impl AssistantPanel {
                                     .px_1()
                                     .h(px(15.))
                                     .rounded(px(3.))
-                                    .bg(palette::magenta().opacity(0.12))
+                                    .bg(palette::green().opacity(0.12))
                                     .border_1()
-                                    .border_color(palette::magenta().opacity(0.32))
+                                    .border_color(palette::green().opacity(0.32))
                                     .text_size(px(9.))
-                                    .text_color(palette::magenta())
+                                    .text_color(palette::green())
                                     .child(t!("assistant.host_ask_status_connected"))
                             } else {
                                 div()

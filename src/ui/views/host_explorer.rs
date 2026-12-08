@@ -137,7 +137,7 @@ enum Row {
     /// 分组头：折叠箭头、组名、右缘齐平的计数（空分组悬停原位换删除钮）。
     ///
     /// 是否含活动会话不缓存进这里 —— 和主机卡片的在线态一样每帧从会话名册现算，
-    /// 折叠分组里的会话一关，那枚品红小点当帧就灭。
+    /// 折叠分组里的会话一关，那枚绿色小点当帧就灭。
     Group {
         name: SharedString,
         count: usize,
@@ -770,7 +770,7 @@ impl HostExplorerView {
     /// 创建一条已登记进名册、准备直接归入 [`SessionGroupPanel`] 的 SSH 终端。
     ///
     /// 与 [`Self::open_ssh_host_by_id`] 的差别在于**不先挂独立标签到 Dock**，
-    /// 避免在界面上闪出一扇多余的独立标签页；归入会话组后品红活跃点与退出清理照常生效。
+    /// 避免在界面上闪出一扇多余的独立标签页；归入会话组后绿色活跃点与退出清理照常生效。
     pub fn create_grouped_ssh_session(
         &mut self,
         host_id: &str,
@@ -1858,7 +1858,7 @@ impl HostExplorerView {
     }
 
     /// 极简分组头：去掉冗余文件夹图标与右侧隐形占位，计数紧贴右缘对齐；
-    /// 收起且含活动会话时在计数旁亮一枚 5px 品红点；仅空分组悬停时原位换出删除按钮。
+    /// 收起且含活动会话时在计数旁亮一枚 5px 绿色点；仅空分组悬停时原位换出删除按钮。
     fn render_group_row(
         &self,
         ix: usize,
@@ -1931,7 +1931,7 @@ impl HostExplorerView {
                                                 .flex_shrink_0()
                                                 .size(px(5.))
                                                 .rounded_full()
-                                                .bg(palette::magenta()),
+                                                .bg(palette::green()),
                                         )
                                     })
                                     .child(
@@ -2254,10 +2254,10 @@ impl HostExplorerView {
 
         let live_variant = if self.live_only {
             ButtonCustomVariant::new(cx)
-                .color(palette::magenta().opacity(0.14))
+                .color(palette::green().opacity(0.14))
                 .foreground(cx.theme().sidebar_foreground)
-                .hover(palette::magenta().opacity(0.2))
-                .active(palette::magenta().opacity(0.25))
+                .hover(palette::green().opacity(0.2))
+                .active(palette::green().opacity(0.25))
         } else {
             ButtonCustomVariant::new(cx)
                 .color(transparent_black())
@@ -2306,7 +2306,7 @@ impl HostExplorerView {
                                                 .flex_shrink_0()
                                                 .size(px(6.))
                                                 .rounded_full()
-                                                .bg(palette::magenta()),
+                                                .bg(palette::green()),
                                         )
                                         .child(
                                             div().text_size(px(11.)).child(SharedString::from(t!(

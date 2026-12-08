@@ -878,7 +878,7 @@ impl Panel for SftpEditorPanel {
             )
             .child(div().min_w_0().truncate().child(self.name.clone()))
             .when(dirty, |this| {
-                // 一颗琥珀色小点 = 有没存的改动。和主机卡片那颗会话点区分开（那是洋红）。
+                // 一颗琥珀色小点 = 有没存的改动。和主机卡片那颗会话点区分开（那是绿色）。
                 this.child(
                     div()
                         .flex_shrink_0()

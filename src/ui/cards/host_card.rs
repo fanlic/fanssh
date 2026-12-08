@@ -5,7 +5,7 @@
 //!
 //! 1. 左端一枚 26×26 无边框柔底圆角块，内嵌 14px 协议矢量图标（10 种协议
 //!    各有一枚清晰轮廓，告别 8px 压缩字母方框）。仅在**有活动会话**时，
-//!    图标底色微微提亮并在右下角亮起带底色镂空环的品红角标（与终端标签页
+//!    图标底色微微提亮并在右下角亮起带底色镂空环的绿色角标（与终端标签页
 //!    同色呼应）—— 离线主机零噪点，也不把名字推偏。
 //! 2. 右侧两行严格共享同一左对齐轴线：
 //!    - 第一行：主机名（占满左侧）＋ 静默右缘标签（SSH 显示发行版简称，
@@ -202,11 +202,11 @@ impl HostCard {
         self
     }
 
-    /// 左端 26×26 无边框协议矢量图标块；有活动会话时底色微亮并在右下角亮品红角标。
+    /// 左端 26×26 无边框协议矢量图标块；有活动会话时底色微亮并在右下角亮绿色角标。
     fn render_tile(&self, hover_bg: Hsla, selected_bg: Hsla, cx: &App) -> impl IntoElement {
         let connected = self.status.connected;
         let tile_bg = if connected {
-            palette::magenta().opacity(0.12)
+            palette::green().opacity(0.12)
         } else {
             palette::surface(cx)
         };
@@ -243,7 +243,7 @@ impl HostCard {
                         .bottom(LIVE_BADGE_OFFSET)
                         .size(LIVE_BADGE_SIZE)
                         .rounded_full()
-                        .bg(palette::magenta())
+                        .bg(palette::green())
                         .border(px(1.5))
                         .border_color(cutout_bg)
                         .when(!self.selected && !self.dragging, |dot| {

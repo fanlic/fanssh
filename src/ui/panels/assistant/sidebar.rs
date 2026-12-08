@@ -1,6 +1,6 @@
 //! 类 Gemini 左侧会话管理栏（形态 A：380px 窄栏滑出抽屉 ↔ ≥560px 宽屏常驻双栏）。
 //!
-//! 每条会话标签正下方直接展示该会话绑定的主机胶囊（在线品红点、未打开虚线灰点、
+//! 每条会话标签正下方直接展示该会话绑定的主机胶囊（在线绿点、未打开虚线灰点、
 //! 超 2 台收拢为 `+N`、零台标 `无绑定主机 · 纯对话`），并把后台运行中 / 待审批 /
 //! 待选主机的会话浮到顶部的「进行中」分组，切走也不会漏掉审批。
 
@@ -397,7 +397,7 @@ impl AssistantPanel {
                                     .size(px(5.))
                                     .rounded_full()
                                     .bg(if open_count > 0 {
-                                        palette::magenta()
+                                        palette::green()
                                     } else {
                                         palette::idle(cx)
                                     }),
@@ -713,7 +713,7 @@ fn render_sidebar_host_chips(
                         .flex_shrink_0()
                         .rounded_full()
                         .bg(if online {
-                            palette::magenta()
+                            palette::green()
                         } else {
                             palette::idle(cx)
                         }),

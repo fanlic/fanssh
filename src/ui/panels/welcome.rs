@@ -644,7 +644,7 @@ impl WelcomePanel {
                             .font_family(colors.mono.clone())
                             .text_size(px(10.5))
                             .text_color(if live {
-                                palette::magenta()
+                                palette::green()
                             } else {
                                 colors.faint
                             })
@@ -854,7 +854,7 @@ impl WelcomePanel {
                     .text_size(px(10.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if live {
-                        palette::magenta()
+                        palette::green()
                     } else {
                         colors.faint
                     })
@@ -1184,7 +1184,7 @@ fn render_host_icon(kind: HostKind, live: bool, colors: &WelcomeColors) -> AnyEl
                     .top_0()
                     .size(px(5.5))
                     .rounded_full()
-                    .bg(palette::magenta()),
+                    .bg(palette::green()),
             )
         })
         .into_any_element()

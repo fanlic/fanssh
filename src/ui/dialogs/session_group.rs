@@ -400,7 +400,7 @@ impl SessionGroupDialog {
                     .size(px(6.))
                     .rounded_full()
                     .bg(if is_open {
-                        palette::magenta()
+                        palette::green()
                     } else {
                         palette::idle(cx)
                     }),

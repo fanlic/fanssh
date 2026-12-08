@@ -111,7 +111,7 @@ impl AssistantPanel {
                         let dot_color = if running && online {
                             palette::teal()
                         } else if online {
-                            palette::magenta()
+                            palette::green()
                         } else {
                             palette::coral()
                         };
@@ -413,7 +413,7 @@ impl AssistantPanel {
                                             .size(px(6.))
                                             .flex_shrink_0()
                                             .rounded_full()
-                                            .bg(palette::magenta()),
+                                            .bg(palette::green()),
                                     )
                                     .child(
                                         div()

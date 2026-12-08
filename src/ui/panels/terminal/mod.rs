@@ -656,7 +656,7 @@ pub struct TerminalPanel {
     /// 本会话此刻是否归属于一个 [`crate::ui::panels::SessionGroupPanel`]。
     ///
     /// 归入分组时要先把原独立标签从 Dock 摘除；若不加这枚标记，`on_removed`
-    /// 会误以为会话已经关闭而发 [`SessionEvent::Ended`]，把主机列表上的品红活跃点熄掉。
+    /// 会误以为会话已经关闭而发 [`SessionEvent::Ended`]，把主机列表上的绿色活跃点熄掉。
     grouped: bool,
     /// 所属会话组挂载的输入拦截器（高危广播指令二次确认用）；重连重建窗格时自动续挂。
     pane_input_guard: Option<InputInterceptor>,
@@ -2520,14 +2520,14 @@ impl Panel for TerminalPanel {
             .items_center()
             .gap_1p5()
             .child(
-                // 会话活着是品牌洋红（和主机卡片上"这台机器有会话"那个点同色），
+                // 会话活着是绿色（和主机卡片上"这台机器有会话"那个点同色），
                 // 退出之后落成安静的灰。
                 div()
                     .flex_shrink_0()
                     .size(TAB_DOT_SIZE)
                     .rounded_full()
                     .bg(match connected {
-                        true => palette::magenta(),
+                        true => palette::green(),
                         false => palette::idle(cx),
                     }),
             )

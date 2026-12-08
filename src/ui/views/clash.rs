@@ -894,7 +894,7 @@ impl ClashView {
                                         .w(px(6.))
                                         .h(px(6.))
                                         .rounded_full()
-                                        .bg(palette::magenta()),
+                                        .bg(palette::green()),
                                 )
                             }),
                     )
