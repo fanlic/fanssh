@@ -199,11 +199,20 @@ impl IconNamed for AppIcon {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum OsIcon {
+    AlmaLinux,
     Alpine,
     Arch,
     CentOs,
     Debian,
+    Deepin,
+    Fedora,
+    Gentoo,
+    Kali,
     MacOs,
+    Manjaro,
+    Mint,
+    NixOs,
+    OpenSuse,
     RedHat,
     Rocky,
     Ubuntu,
@@ -222,7 +231,7 @@ impl OsIcon {
     /// 写好几家的写法，也存过 `Ubuntu 24.04` 这种带版本号的。顺序即优先级，
     /// 一格里写了好几家就认头一个。
     pub fn from_platform(platform: &str) -> Self {
-        const MARKS: [(&str, OsIcon); 12] = [
+        const MARKS: [(&str, OsIcon); 22] = [
             ("macos", OsIcon::MacOs),
             ("darwin", OsIcon::MacOs),
             ("windows", OsIcon::Windows),
@@ -235,6 +244,16 @@ impl OsIcon {
             ("rocky", OsIcon::Rocky),
             ("alpine", OsIcon::Alpine),
             ("arch", OsIcon::Arch),
+            ("fedora", OsIcon::Fedora),
+            ("opensuse", OsIcon::OpenSuse),
+            ("suse", OsIcon::OpenSuse),
+            ("alma", OsIcon::AlmaLinux),
+            ("kali", OsIcon::Kali),
+            ("mint", OsIcon::Mint),
+            ("manjaro", OsIcon::Manjaro),
+            ("gentoo", OsIcon::Gentoo),
+            ("nixos", OsIcon::NixOs),
+            ("deepin", OsIcon::Deepin),
         ];
 
         let platform = platform.to_lowercase();
@@ -249,11 +268,20 @@ impl OsIcon {
 impl IconNamed for OsIcon {
     fn path(self) -> SharedString {
         match self {
+            Self::AlmaLinux => "icons/os/almalinux.svg",
             Self::Alpine => "icons/os/alpine.svg",
             Self::Arch => "icons/os/arch.svg",
             Self::CentOs => "icons/os/centos.svg",
             Self::Debian => "icons/os/debian.svg",
+            Self::Deepin => "icons/os/deepin.svg",
+            Self::Fedora => "icons/os/fedora.svg",
+            Self::Gentoo => "icons/os/gentoo.svg",
+            Self::Kali => "icons/os/kali.svg",
             Self::MacOs => "icons/os/macos.svg",
+            Self::Manjaro => "icons/os/manjaro.svg",
+            Self::Mint => "icons/os/mint.svg",
+            Self::NixOs => "icons/os/nixos.svg",
+            Self::OpenSuse => "icons/os/opensuse.svg",
             Self::RedHat => "icons/os/redhat.svg",
             Self::Rocky => "icons/os/rocky.svg",
             Self::Ubuntu => "icons/os/ubuntu.svg",

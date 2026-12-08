@@ -295,17 +295,37 @@ fn network_labels(networks: &[Host]) -> Vec<SharedString> {
 
 /// 目标操作系统。名字沿用发行版本身的名称，不译——`platform_tag()` 取的是这里的
 /// 第一个词，和数据库里存的主机平台保持同一种风格。
-const OS_PLATFORMS: [&str; 9] = [
+const OS_PLATFORMS: [&str; 18] = [
     "Ubuntu",
     "Debian",
+    "Linux Mint",
+    "Deepin",
+    "Fedora",
     "CentOS",
     "RedHat",
     "Rocky",
-    "Alpine",
+    "AlmaLinux",
+    "openSUSE",
     "Arch",
+    "Manjaro",
+    "Gentoo",
+    "NixOS",
+    "Alpine",
+    "Kali",
     "macOS",
-    "Windows OpenSSH",
+    "Windows",
 ];
+
+/// 平台字段对应的下拉下标。老库里 Windows 那档存的是 `Windows OpenSSH`，
+/// 改名之后仍要认得 —— 不然编辑旧主机时下拉落回第一档，一存就把平台改写了。
+fn platform_index(platform: &str) -> usize {
+    OS_PLATFORMS
+        .iter()
+        .position(|candidate| {
+            *candidate == platform || (*candidate == "Windows" && platform == "Windows OpenSSH")
+        })
+        .unwrap_or(0)
+}
 
 /// 保险箱里属于某一档的那些凭据。
 fn of_kind(vault: &[Credential], kind: CredentialKind) -> Vec<Credential> {
@@ -528,10 +548,7 @@ impl HostForm {
                     host.hostname.to_string(),
                     host.port.to_string(),
                     host.user.to_string(),
-                    OS_PLATFORMS
-                        .iter()
-                        .position(|candidate| *candidate == host.platform.as_ref())
-                        .unwrap_or(0),
+                    platform_index(host.platform.as_ref()),
                     host.auth_method.index(),
                     host.password.to_string(),
                 ),

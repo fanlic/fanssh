@@ -745,3 +745,15 @@
             ]
         );
     }
+
+    /// Windows 那档改名后旧主机编辑时仍要落在正确的档：老库里存的是
+    /// `Windows OpenSSH`，不认得它下拉就落回第一档，一存把平台改写了。
+    #[test]
+    fn legacy_windows_platform_still_selects_windows_row() {
+        let windows_ix = OS_PLATFORMS.iter().position(|p| *p == "Windows").unwrap();
+        assert_eq!(platform_index("Windows"), windows_ix);
+        assert_eq!(platform_index("Windows OpenSSH"), windows_ix);
+        assert_eq!(platform_index("Ubuntu"), 0);
+        // 认不出的自由文本落回第一档，与改名前行为一致。
+        assert_eq!(platform_index("FreeBSD 14"), 0);
+    }

@@ -118,6 +118,7 @@
     fn windows_hosts_fall_back_to_relay_instead_of_cp() {
         // Windows OpenSSH 的登录 shell 是 cmd，没有 /bin/sh 与 cp。
         assert!(is_windows_platform("Windows OpenSSH"));
+        assert!(is_windows_platform("Windows"));
         assert!(is_windows_platform("windows"));
         assert!(!is_windows_platform("Ubuntu"));
         assert!(!is_windows_platform("macOS"));

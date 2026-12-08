@@ -255,6 +255,10 @@ const OWNED: &[(&str, &[u8])] = &[
     // 上面那些是 Lucide 的线条图标，这一组是各家自己的商标，两套东西
     // 画法不同（一个描边、一个实心），混在一个目录里迟早有人照错样子加。
     (
+        "icons/os/almalinux.svg",
+        include_bytes!("../assets/icons/os/almalinux.svg"),
+    ),
+    (
         "icons/os/alpine.svg",
         include_bytes!("../assets/icons/os/alpine.svg"),
     ),
@@ -271,12 +275,44 @@ const OWNED: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/os/debian.svg"),
     ),
     (
+        "icons/os/deepin.svg",
+        include_bytes!("../assets/icons/os/deepin.svg"),
+    ),
+    (
+        "icons/os/fedora.svg",
+        include_bytes!("../assets/icons/os/fedora.svg"),
+    ),
+    (
+        "icons/os/gentoo.svg",
+        include_bytes!("../assets/icons/os/gentoo.svg"),
+    ),
+    (
+        "icons/os/kali.svg",
+        include_bytes!("../assets/icons/os/kali.svg"),
+    ),
+    (
         "icons/os/linux.svg",
         include_bytes!("../assets/icons/os/linux.svg"),
     ),
     (
         "icons/os/macos.svg",
         include_bytes!("../assets/icons/os/macos.svg"),
+    ),
+    (
+        "icons/os/manjaro.svg",
+        include_bytes!("../assets/icons/os/manjaro.svg"),
+    ),
+    (
+        "icons/os/mint.svg",
+        include_bytes!("../assets/icons/os/mint.svg"),
+    ),
+    (
+        "icons/os/nixos.svg",
+        include_bytes!("../assets/icons/os/nixos.svg"),
+    ),
+    (
+        "icons/os/opensuse.svg",
+        include_bytes!("../assets/icons/os/opensuse.svg"),
     ),
     (
         "icons/os/redhat.svg",

@@ -52,11 +52,20 @@
             AppIcon::Zap.path(),
             AppIcon::Logo.path(),
             AppIcon::LogoSlim.path(),
+            OsIcon::AlmaLinux.path(),
             OsIcon::Alpine.path(),
             OsIcon::Arch.path(),
             OsIcon::CentOs.path(),
             OsIcon::Debian.path(),
+            OsIcon::Deepin.path(),
+            OsIcon::Fedora.path(),
+            OsIcon::Gentoo.path(),
+            OsIcon::Kali.path(),
             OsIcon::MacOs.path(),
+            OsIcon::Manjaro.path(),
+            OsIcon::Mint.path(),
+            OsIcon::NixOs.path(),
+            OsIcon::OpenSuse.path(),
             OsIcon::RedHat.path(),
             OsIcon::Rocky.path(),
             OsIcon::Ubuntu.path(),
@@ -79,10 +88,22 @@
 
     #[test]
     fn platform_marks_match_versions_and_legacy_spellings() {
-        // 现在表单里那九档。
+        // 现在表单里那十八档。
         assert_eq!(OsIcon::from_platform("Ubuntu"), OsIcon::Ubuntu);
         assert_eq!(OsIcon::from_platform("macOS"), OsIcon::MacOs);
+        assert_eq!(OsIcon::from_platform("Windows"), OsIcon::Windows);
+        // 改名前的老写法仍要认得，老库里存的就是它。
         assert_eq!(OsIcon::from_platform("Windows OpenSSH"), OsIcon::Windows);
+        assert_eq!(OsIcon::from_platform("Fedora 41"), OsIcon::Fedora);
+        assert_eq!(OsIcon::from_platform("openSUSE Leap 15.6"), OsIcon::OpenSuse);
+        assert_eq!(OsIcon::from_platform("SUSE Linux Enterprise"), OsIcon::OpenSuse);
+        assert_eq!(OsIcon::from_platform("AlmaLinux 9"), OsIcon::AlmaLinux);
+        assert_eq!(OsIcon::from_platform("Kali"), OsIcon::Kali);
+        assert_eq!(OsIcon::from_platform("Linux Mint 22"), OsIcon::Mint);
+        assert_eq!(OsIcon::from_platform("Manjaro"), OsIcon::Manjaro);
+        assert_eq!(OsIcon::from_platform("Gentoo"), OsIcon::Gentoo);
+        assert_eq!(OsIcon::from_platform("NixOS 24.11"), OsIcon::NixOs);
+        assert_eq!(OsIcon::from_platform("Deepin 23"), OsIcon::Deepin);
         // 带版本号，以及老库里一格写好几家的写法 —— 认头一个。
         assert_eq!(OsIcon::from_platform("Ubuntu 24.04"), OsIcon::Ubuntu);
         assert_eq!(
