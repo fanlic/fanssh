@@ -1,3 +1,5 @@
+> **FanSSH 二开分支**：本仓库是 [WinSSH Pro](https://github.com/lantongxue/winssh-pro)（Rust + GPUI 原生渲染）的个人二次开发版本，上游同步自 `lantongxue/winssh-pro`。原 Tauri 2 + React 版 FanSSH 已归档。动手前请先读 [AGENTS.md](AGENTS.md)。
+
 <div align="center">
 
 <img src="assets/logo.png" width="88" alt="WinSSH Pro" />
