@@ -32,7 +32,7 @@ const _: &str = include_str!("../../../locales/app.yml");
 
 /// 建表语句。`CREATE TABLE IF NOT EXISTS` 是幂等的，每次启动都跑一遍；
 /// 老用户的库文件已存在时原样保留，新字段通过 [`MIGRATIONS`] 补齐。
-const SCHEMA: [&str; 15] = [
+const SCHEMA: [&str; 16] = [
     "CREATE TABLE IF NOT EXISTS host_groups (
         id         INTEGER PRIMARY KEY,
         name       TEXT    NOT NULL UNIQUE,
@@ -101,6 +101,18 @@ const SCHEMA: [&str; 15] = [
         description  TEXT    NOT NULL DEFAULT '',
         tags         TEXT    NOT NULL DEFAULT '',
         variables    TEXT    NOT NULL DEFAULT '',
+        created_at   TEXT    NOT NULL DEFAULT '',
+        updated_at   TEXT    NOT NULL DEFAULT ''
+    )",
+    // 笔记。全局的随手记：不属于某台主机、也不跟着会话走（对应左侧栏的
+    // NotesView），和 snippets 一样按下"新建"那一刻才决定写什么。与 hosts
+    // 之间无外键。
+    "CREATE TABLE IF NOT EXISTS notes (
+        id           TEXT    PRIMARY KEY,
+        title        TEXT    NOT NULL,
+        category     TEXT    NOT NULL DEFAULT 'general',
+        body         TEXT    NOT NULL DEFAULT '',
+        tags         TEXT    NOT NULL DEFAULT '',
         created_at   TEXT    NOT NULL DEFAULT '',
         updated_at   TEXT    NOT NULL DEFAULT ''
     )",

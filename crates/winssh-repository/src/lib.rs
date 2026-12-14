@@ -12,6 +12,7 @@ pub mod clash_subscription_repository;
 pub mod command_history_repository;
 pub mod credential_repository;
 pub mod host_repository;
+pub mod note_repository;
 pub mod setting_repository;
 pub mod snippet_repository;
 pub mod trusted_host_repository;
@@ -21,6 +22,7 @@ pub use clash_subscription_repository::{ClashSubscriptionRepository, FetchedMeta
 pub use command_history_repository::CommandHistoryRepository;
 pub use credential_repository::CredentialRepository;
 pub use host_repository::HostRepository;
+pub use note_repository::NoteRepository;
 pub use setting_repository::SettingRepository;
 pub use snippet_repository::SnippetRepository;
 pub use trusted_host_repository::TrustedHostRepository;

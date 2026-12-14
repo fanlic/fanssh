@@ -16,6 +16,7 @@ mod credential_vault;
 mod docker;
 mod forwards;
 mod host_explorer;
+mod notes;
 mod snippet_vault;
 
 pub use clash::{ClashView, ClashViewEvent};
@@ -26,6 +27,7 @@ pub use forwards::{ForwardsHandler, ForwardsView};
 // 三档转发的配色：列表卡片与表单弹窗共用同一套，别处画徽章也借它。
 pub(crate) use forwards::kind_tone;
 pub use host_explorer::{FocusSearch, HostExplorerEvent, HostExplorerView};
+pub use notes::{NotesView, NotesViewEvent};
 pub use snippet_vault::{SnippetVaultEvent, SnippetVaultView};
 
 use gpui_kit::component::{
@@ -57,6 +59,8 @@ pub enum SidebarView {
     Hosts,
     /// 命令片段：常用命令与脚本，可直接发到会话里。
     Snippets,
+    /// 笔记：全局随手记，按分类与标签管理。
+    Notes,
     /// Clash 订阅：机场给的那份 yml 管起来，按需起一个 mihomo 子进程。
     Clash,
     /// 保险箱：账号密码、SSH 私钥与 API 令牌。
@@ -65,12 +69,13 @@ pub enum SidebarView {
 
 impl SidebarView {
     /// 自上而下的排列顺序。活动栏上的侧边栏视图导航条目。
-    pub const ALL: [SidebarView; 3] = [Self::Hosts, Self::Snippets, Self::Clash];
+    pub const ALL: [SidebarView; 4] = [Self::Hosts, Self::Snippets, Self::Notes, Self::Clash];
 
     pub fn id(&self) -> &'static str {
         match self {
             Self::Hosts => "hosts",
             Self::Snippets => "snippets",
+            Self::Notes => "notes",
             Self::Clash => "clash",
             Self::Keys => "keys",
         }
@@ -81,6 +86,7 @@ impl SidebarView {
         match self {
             Self::Hosts => t!("sidebar.hosts"),
             Self::Snippets => t!("sidebar.snippets"),
+            Self::Notes => t!("sidebar.notes"),
             Self::Clash => t!("clash.view.title"),
             Self::Keys => t!("sidebar.keys"),
         }
@@ -91,6 +97,7 @@ impl SidebarView {
         match self {
             Self::Hosts => AppIcon::Server,
             Self::Snippets => AppIcon::CodeXml,
+            Self::Notes => AppIcon::Note,
             Self::Clash => AppIcon::Route,
             Self::Keys => AppIcon::ShieldCheck,
         }

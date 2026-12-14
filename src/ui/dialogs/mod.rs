@@ -23,6 +23,7 @@ mod forward_form;
 mod host_trust;
 mod key_generator;
 mod mihomo_download;
+mod note_form;
 mod password_generator;
 mod remote_copy;
 mod session_group;
@@ -50,6 +51,7 @@ pub use forward_form::{ForwardFormDialog, ForwardSavedHandler};
 pub use host_trust::{HostTrustDialog, TrustDecision, TrustDecisionHandler};
 pub use key_generator::KeyGeneratorDialog;
 pub use mihomo_download::MihomoDownloadDialog;
+pub use note_form::{NoteFormDialog, NoteSavedHandler};
 pub use password_generator::PasswordGeneratorDialog;
 pub use remote_copy::{
     RemoteCopyChannel, RemoteCopyDialog, RemoteCopyHandler, RemoteCopyRequest, RemoteCopyTarget,

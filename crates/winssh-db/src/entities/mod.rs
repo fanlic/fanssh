@@ -12,6 +12,7 @@ pub mod command_history;
 pub mod credential;
 pub mod host;
 pub mod host_group;
+pub mod note;
 pub mod setting;
 pub mod snippet;
 pub mod trusted_host;

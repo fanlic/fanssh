@@ -174,6 +174,10 @@ const OWNED: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/monitor.svg"),
     ),
     (
+        "icons/notebook-pen.svg",
+        include_bytes!("../assets/icons/notebook-pen.svg"),
+    ),
+    (
         "icons/pencil.svg",
         include_bytes!("../assets/icons/pencil.svg"),
     ),

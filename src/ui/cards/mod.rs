@@ -7,6 +7,7 @@
 mod clash_node_card;
 mod credential_card;
 mod host_card;
+mod note_card;
 mod snippet_card;
 
 pub use clash_node_card::{CLASH_NODE_CARD_HEIGHT, ClashNodeCard};
@@ -15,4 +16,5 @@ pub use credential_card::{
 };
 pub use host_card::{HOST_CARD_HEIGHT, HostCard};
 pub(crate) use host_card::protocol_icon;
+pub use note_card::{NoteAction, NoteCard};
 pub use snippet_card::{SnippetAction, SnippetCard};

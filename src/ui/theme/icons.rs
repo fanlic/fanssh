@@ -57,6 +57,8 @@ pub enum AppIcon {
     /// 带 `<>` 的文件：一份 SSH 私钥。和 [`Self::CodeXml`] 分开 ——
     /// 那个裸尖括号说的是"一段命令"，这个带着文件外框，说的是"一份文本文件"。
     FileCode,
+    /// 翻开的笔记本加一支笔：笔记侧边栏。全局随手记，不属于哪台主机。
+    Note,
     /// 带加号的文件：新建远端文件。
     FilePlus,
     /// 带加号的文件夹：新建目录。
@@ -151,6 +153,7 @@ impl IconNamed for AppIcon {
             Self::CodeXml => "icons/code-xml.svg",
             Self::Download => "icons/download.svg",
             Self::FileCode => "icons/file-code.svg",
+            Self::Note => "icons/notebook-pen.svg",
             Self::FilePlus => "icons/file-plus.svg",
             Self::FolderPlus => "icons/folder-plus.svg",
             Self::FolderSync => "icons/folder-sync.svg",

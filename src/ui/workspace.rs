@@ -31,8 +31,8 @@ use gpui_kit::{
 };
 
 use crate::service::{
-    AssistantService, ClashSubscriptionService, CredentialService, HostService, SnippetService,
-    TrustedHostService,
+    AssistantService, ClashSubscriptionService, CredentialService, HostService, NoteService,
+    SnippetService, TrustedHostService,
 };
 use crate::ui::{
     bars::{ActivityAction, ActivityBar, CommandBar, SessionActivityBar},
@@ -44,7 +44,8 @@ use crate::ui::{
     theme::AppIcon,
     views::{
         ClashView, ClashViewEvent, CredentialVaultEvent, CredentialVaultView, HostExplorerEvent,
-        HostExplorerView, SessionTool, SidebarView, SnippetVaultEvent, SnippetVaultView,
+        HostExplorerView, NotesView, NotesViewEvent, SessionTool, SidebarView, SnippetVaultEvent,
+        SnippetVaultView,
     },
     windows::{
         CredentialVaultWindow, LlmConfigWindow, SettingsWindow, TrustedHostsWindow,
@@ -161,6 +162,8 @@ pub struct Workspace {
     credential_service: CredentialService,
     /// 命令片段视图。同样常驻：它持有搜索词、选中的分类与那份快照。
     snippet_vault: Entity<SnippetVaultView>,
+    /// 笔记视图。常驻，持有搜索词、分类筛选与快照。
+    notes_view: Entity<NotesView>,
     /// Clash 订阅视图。同样常驻：它持有搜索词、那份订阅快照，以及中心区
     /// 那块详情面板的实体（换订阅时换的是它看哪一条，不另开一页）。
     clash_view: Entity<ClashView>,
@@ -335,6 +338,14 @@ impl Workspace {
         )
         .detach();
 
+        // 笔记和片段一样住在同一座库里，全局数据，不跟着会话走。
+        let notes_view =
+            cx.new(|cx| NotesView::new(NoteService::open(), window, cx));
+        cx.subscribe(&notes_view, |this, _, event: &NotesViewEvent, cx| match event {
+            NotesViewEvent::Collapse => this.toggle_sidebar(cx),
+        })
+        .detach();
+
         // Clash 订阅也住在同一座库里，同上只是再取一个业务入口。它要一份 Dock
         // 的弱引用：列表里点一条订阅，中心区那块详情面板要从这儿开出来。
         let clash_view = cx.new(|cx| {
@@ -446,6 +457,7 @@ impl Workspace {
             credential_vault,
             credential_service,
             snippet_vault,
+            notes_view,
             clash_view,
             command_palette,
             view: SidebarView::Hosts,
@@ -997,6 +1009,7 @@ impl Workspace {
         match self.view {
             SidebarView::Hosts => self.host_explorer.clone().into_any_element(),
             SidebarView::Snippets => self.snippet_vault.clone().into_any_element(),
+            SidebarView::Notes => self.notes_view.clone().into_any_element(),
             SidebarView::Clash => self.clash_view.clone().into_any_element(),
             SidebarView::Keys => self.credential_vault.clone().into_any_element(),
         }

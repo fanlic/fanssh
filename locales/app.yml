@@ -131,6 +131,9 @@ sidebar.hosts:
 sidebar.snippets:
   en: Snippets
   zh-CN: 命令片段
+sidebar.notes:
+  en: Notes
+  zh-CN: 笔记
 sidebar.clash:
   en: Clash
   zh-CN: Clash
@@ -3998,6 +4001,20 @@ credential_form.cancel:
   en: Cancel
   zh-CN: 取消
 
+# ── 笔记模型（crates/winssh-domain/src/note.rs） ─────────────────────────
+note.category_general:
+  en: General
+  zh-CN: 通用
+note.category_server:
+  en: Servers
+  zh-CN: 主机备忘
+note.category_command:
+  en: Commands
+  zh-CN: 命令配置
+note.category_troubleshooting:
+  en: Troubleshooting
+  zh-CN: 问题排查
+
 # ── 命令片段模型（src/snippet.rs） ───────────────────────────────────────
 snippet.category_docker:
   en: Docker & K8s
@@ -4215,6 +4232,99 @@ snippet_params.run:
   en: Send
   zh-CN: 发送
 snippet_params.cancel:
+  en: Cancel
+  zh-CN: 取消
+
+# ── 笔记视图与表单（src/ui/views/notes.rs、dialogs/note_form.rs） ─────────
+notes_view.search_placeholder:
+  en: Search titles, bodies and tags
+  zh-CN: 搜索标题、正文与标签
+notes_view.filter_all:
+  en: All (%{count})
+  zh-CN: 全部 (%{count})
+notes_view.new_note:
+  en: New note
+  zh-CN: 新建笔记
+notes_view.copy:
+  en: Copy body
+  zh-CN: 复制正文
+notes_view.copied:
+  en: Copied "%{name}"
+  zh-CN: 已复制「%{name}」
+notes_view.edit:
+  en: Edit
+  zh-CN: 编辑
+notes_view.delete:
+  en: Delete
+  zh-CN: 删除
+notes_view.cancel:
+  en: Cancel
+  zh-CN: 取消
+notes_view.delete_title:
+  en: Delete note
+  zh-CN: 删除笔记
+notes_view.delete_confirm:
+  en: Delete "%{name}"? This cannot be undone.
+  zh-CN: 删除「%{name}」？此操作不可撤销。
+notes_view.delete_failed:
+  en: "Could not delete note: %{error}"
+  zh-CN: 删除笔记失败：%{error}
+notes_view.load_failed:
+  en: "Could not load notes: %{error}"
+  zh-CN: 加载笔记失败：%{error}
+notes_view.empty:
+  en: No notes yet
+  zh-CN: 还没有笔记
+notes_view.empty_hint:
+  en: Keep server details, commands and fixes here — global, not tied to any host.
+  zh-CN: 在这里记下主机信息、常用命令与排错办法——全局保存，不绑定某台主机。
+notes_view.no_match:
+  en: No notes match your filters
+  zh-CN: 没有符合条件的笔记
+
+note_form.title_new:
+  en: New note
+  zh-CN: 新建笔记
+note_form.title_edit:
+  en: Edit note
+  zh-CN: 编辑笔记
+note_form.subtitle:
+  en: Saved locally, available across all sessions
+  zh-CN: 本地保存，所有会话都能查看
+note_form.field_title:
+  en: Title
+  zh-CN: 标题
+note_form.title_placeholder:
+  en: e.g. Production Redis details
+  zh-CN: 例如：生产环境 Redis 信息
+note_form.field_category:
+  en: Category
+  zh-CN: 分类
+note_form.field_tags:
+  en: Tags (press Enter to add)
+  zh-CN: 标签（按回车添加）
+note_form.tag_placeholder:
+  en: Add a tag
+  zh-CN: 添加标签
+note_form.field_body:
+  en: Body
+  zh-CN: 正文
+note_form.body_placeholder:
+  en: Write anything worth remembering…
+  zh-CN: 记下任何值得留存的内容……
+note_form.required_title:
+  en: A title is required
+  zh-CN: 请填写标题
+note_form.save_failed:
+  en: "Could not save note: %{error}"
+  zh-CN: 保存笔记失败：%{error}
+note_form.save:
+  en: Save
+  zh-CN: 保存
+note_form.create:
+  en: Create
+  zh-CN: 创建
+note_form.cancel:
   en: Cancel
   zh-CN: 取消
 
@@ -5617,6 +5727,11 @@ credential_service.missing:
 snippet_service.missing:
   en: Snippet %{id} does not exist
   zh-CN: 命令片段 %{id} 不存在
+
+# ── 笔记服务 ─────────────────────────────────────────────────────────────
+note_service.missing:
+  en: Note %{id} does not exist
+  zh-CN: 笔记 %{id} 不存在
 
 # ── 生成 SSH 密钥对 ──────────────────────────────────────────────────────
 keygen.generate_failed:
